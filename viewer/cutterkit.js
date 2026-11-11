@@ -1,13 +1,14 @@
 // Cookie-cutter kits, as code generators.
 //
-// Everything here turns an OUTLINE — a set of point loops — into the OpenSCAD
+// Everything here turns an OUTLINE (a set of point loops) into the BREPcode
 // for one of the four things people sell: a cutter, a cutter with a stamp and
-// a twist knob, a stencil sheet, or a rolling stamp. The geometry rules behind
+// a screw-in knob, a stencil sheet, or a rolling stamp. The geometry rules behind
 // each are in viewer/recipes/cutterkit.md and #cookiecutter; this is the same
 // knowledge in executable form, so the Toolbox button and the AI emit the same
 // verified shapes rather than two dialects that drift apart.
 //
-// PURE. No DOM, no network, no kernel — outline in, source string out. That is
+// PURE. No DOM, no network, no kernel: outline in, source string out. The 2D
+// clipper it draws the walls with is handed in (opts.clip). That is
 // what makes it testable, and a cutter generator that is not tested is a
 // generator that quietly loses an arm off a gingerbread man.
 
@@ -22,7 +23,6 @@ export const DEFAULTS = {
   relief: 1.6,       // how proud stamp detail stands
   plate: 3,          // stamp backing plate
   sheet: 1.2,        // stencil sheet thickness
-  clearance: 0.35,   // bayonet fit, per side
   tolerance: 0.25,   // how far a simplified outline may stray, in mm — see below
   // ---- the choices a cutter designer offers (the Toolbox card's controls) ----
   sharp: false,      // thin the cutting edge: a cleaner cut, a more fragile blade
@@ -64,7 +64,7 @@ const num = (n) => {
   return +v.toFixed(3);
 };
 
-// A loop -> an OpenSCAD points literal. Kept on one line per loop so the
+// A loop -> a points literal. Kept on one line per loop so the
 // generated source stays readable when someone opens it to change a number.
 export function loopLiteral(points) {
   if (!Array.isArray(points) || points.length < 3) {
@@ -165,251 +165,318 @@ export function dedupeLoops(loops) {
   return out;
 }
 
-function loopVars(loops0, tol) {
+// ------------------------------------------------------------ the 2D work
+//
+// The kits are written as BREPcode, so the code opens in the Browser and Design
+// mode like any other model. BREPcode has no 2D offset, so the widths (the
+// blade wall, the rim) are worked out HERE, with a real polygon clipper
+// (`clip`, viewer/cutteroutline.js kitClip), and written into the outlines. A
+// clipper resolves what a hand-rolled offset cannot: where an outline turns in
+// more tightly than the offset (the notches of a tree, the gap between a fish's
+// tail and its body) the shifted edges cross, and the blade came out as slabs
+// that did not meet. The heights stay numbers in the code.
+
+const area = (p) => {
+  let a = 0;
+  for (let i = 0, n = p.length; i < n; i++) { const u = p[i], v = p[(i + 1) % n]; a += u[0] * v[1] - v[0] * u[1]; }
+  return a / 2;
+};
+const fmt = (pts) => loopLiteral(pts);
+const solidsOf = (polys) => polys.filter((p) => area(p) > 0);
+const holesOf = (polys) => polys.filter((p) => area(p) < 0);
+const boxOf = (polys) => {
+  let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
+  for (const p of polys) for (const [x, y] of p) { lo = [Math.min(lo[0], x), Math.min(lo[1], y)]; hi = [Math.max(hi[0], x), Math.max(hi[1], y)]; }
+  return { lo, hi, w: hi[0] - lo[0], h: hi[1] - lo[1] };
+};
+const moved = (polys, dx, dy = 0) => polys.map((p) => p.map(([x, y]) => [num(x + dx), num(y + dy)]));
+const rect = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+
+function needClip(clip) {
+  if (!clip || typeof clip.offset !== "function") {
+    throw new Error("cutter: the kit needs the 2D clipper (cutteroutline.js kitClip) to draw its walls");
+  }
+  return clip;
+}
+
+// The outline as it goes into the kit: duplicates gone, thinned to what a
+// nozzle can print, the solid loops (the shape) and the hole loops (a stamp's
+// raised detail) apart.
+function prepare(loops0, tol) {
   const loops = dedupeLoops(loops0);
   const src = tol === 0 ? loops : simplifyLoops(loops, tol ?? DEFAULTS.tolerance);
-  const solid = src.filter((l) => !l.hole);
-  const holes = src.filter((l) => l.hole);
+  for (const l of src) loopLiteral(l.points);         // throws on a 2-point loop or a NaN
+  const solid = src.filter((l) => !l.hole).map((l) => (area(l.points) > 0 ? l.points : l.points.slice().reverse()));
+  const holes = src.filter((l) => l.hole).map((l) => (area(l.points) > 0 ? l.points : l.points.slice().reverse()));
   if (!solid.length) throw new Error("cutter: that outline has no filled shape to cut around");
-  const lines = [];
-  solid.forEach((l, i) => lines.push(`o${i} = ${loopLiteral(l.points)};`));
-  holes.forEach((l, i) => lines.push(`h${i} = ${loopLiteral(l.points)};`));
-  return { lines, nSolid: solid.length, nHoles: holes.length };
+  return { solid, holes };
 }
 
-// The blade: an outline offset outward and inward, the gap between them being
-// the wall. Every loop gets its own ring — dropping one is deleting part of the
-// model, which is the failure this whole file exists to avoid.
-function bladeModule(opts = {}) {
-  const o = { ...DEFAULTS, ...opts };
-  // PRINTED THE WAY IT STANDS: the rim, the wide part, lies on the plate and
-  // the blade rises from it to the cutting edge. That is the most plastic on
-  // the first layer (it sticks, it cannot tip), no overhang anywhere, and the
-  // edge that cuts is the last thing printed, so it is the cleanest. Turn it
-  // over to use it: the flat that was on the plate is what you press on.
-  //
-  // A sharp edge: the last EDGE_H of the blade, at the top, is one extrusion
-  // line wide. It overlaps the full wall by 0.4 so the two are one body rather
-  // than two stacked on a shared face.
-  const blade = o.sharp
-    ? `module blade(pts) {
-  linear_extrude(H - EDGE_H) difference() {
-    offset(delta = WALL/2) polygon(pts);
-    offset(delta = -WALL/2) polygon(pts);
+// One flat piece of a kit, as code: the solid loops extruded h mm from z, the
+// holes cut through them. Each region gets its own pair of names, so the code
+// reads as a list of outlines and the calls that stand them up.
+function regionCode(name, polys, comment) {
+  const solids = solidsOf(polys), holes = holesOf(polys);
+  if (!solids.length) return null;
+  const lines = [`// ${comment}`];
+  lines.push(`const ${name} = [\n${solids.map((p) => `  ${fmt(p)},`).join("\n")}\n];`);
+  lines.push(`const ${name}Holes = [${holes.length ? `\n${holes.map((p) => `  ${fmt(p)},`).join("\n")}\n` : ""}];`);
+  return lines.join("\n");
+}
+const SLAB = `// a flat piece: the outlines stood up h mm from z, the holes cut through
+const slab = (outlines, holes, h, z = 0) => {
+  const solid = union(...outlines.map((p) => linearExtrude({ h }, polygon(p))));
+  const cut = holes.length ? difference(solid, ...holes.map((p) => translate([0, 0, -1], linearExtrude({ h: h + 2 }, polygon(p))))) : solid;
+  return z ? translate([0, 0, z], cut) : cut;
+};`;
+
+// Opened up the cutter, the layers it is made of: blade, sharp edge, rim,
+// comfort tier, bars. Every region is worked out together for all the pieces,
+// so two pieces close together share one rim rather than one's rim covering
+// the other's opening.
+function cutterRegions(clip, solid, o) {
+  const half = o.wall / 2;
+  const out = clip.offset(solid, half), inn = clip.offset(solid, -half);
+  const regions = [];
+  regions.push({ key: "blade", polys: clip.subtract(out, inn), h: o.sharp ? "H - EDGE_H" : "H", z: 0,
+    comment: `the blade: the outline grown and shrunk by half the ${o.wall} mm wall` });
+  if (o.sharp) {
+    regions.push({ key: "edge", polys: clip.subtract(clip.offset(solid, Math.min(o.edge, o.wall) - half), inn), h: "EDGE_H + 0.4", z: "H - EDGE_H - 0.4",
+      comment: `the cutting edge: the last ${o.edgeHeight} mm of blade, one ${Math.min(o.edge, o.wall)} mm line wide, thinned from the outside` });
   }
-  // the cutting edge, thinned from the OUTSIDE so the inside stays the outline
-  translate([0, 0, H - EDGE_H - 0.4]) linear_extrude(EDGE_H + 0.4) difference() {
-    offset(delta = EDGE - WALL/2) polygon(pts);
-    offset(delta = -WALL/2) polygon(pts);
-  }
-}`
-    : `module blade(pts) {
-  linear_extrude(H) difference() {
-    offset(delta = WALL/2) polygon(pts);
-    offset(delta = -WALL/2) polygon(pts);
-  }
-}`;
-  const flange = o.handle === "none"
-    ? `module flange(pts) { }   // no rim: the bare blade`
-    : `module flange(pts) {
-  // on the plate, the blade standing in it. offset(r) rounds every corner the
-  // outline turns outward at, so a star's rim has soft points, not spikes.
-  linear_extrude(RIM_H) difference() {
-    offset(r = RIM) polygon(pts);
-    polygon(pts);   // ends INSIDE the blade's wall, not flush with its inner face
-  }${o.handle === "comfort" ? `
-  // the comfort tier: a narrower step on the rim, sunk 0.4 into it
-  translate([0, 0, RIM_H - 0.4]) linear_extrude(RIM_H * 0.6 + 0.4) difference() {
-    offset(r = RIM * 0.55) polygon(pts);
-    polygon(pts);
-  }` : ""}
-}`;
-  // Centre bars: strips across the opening at the rim's height, cut to the
-  // inside of the outline. They stop a big cutter flexing and give the fingers
-  // something to lift it by. On the plate with the rim, so they print flat.
-  const bars = o.bars > 0
-    ? `
-module bars(pts) {
-  linear_extrude(RIM_H) intersection() {
-    offset(delta = WALL/2) polygon(pts);
-    union() {
-      square([SPAN * 2, BAR_W], center = true);${o.bars > 1 ? "\n      square([BAR_W, SPAN * 2], center = true);" : ""}
+  if (o.handle !== "none") {
+    // ends INSIDE the blade's wall, not flush with its inner face: one body, not two touching
+    regions.push({ key: "rim", polys: clip.subtract(clip.offset(solid, o.rim, true), solid), h: "RIM_H", z: 0,
+      comment: `the rim you press on: ${o.rim} mm round the outline, corners rounded; it lies on the plate` });
+    if (o.handle === "comfort") {
+      regions.push({ key: "comfort", polys: clip.subtract(clip.offset(solid, o.rim * 0.55, true), solid), h: "RIM_H * 0.6 + 0.4", z: "RIM_H - 0.4",
+        comment: "the comfort step on the rim, sunk 0.4 into it" });
     }
   }
-}`
-    : "";
-  return blade + "\n" + flange + bars;
+  if (o.bars > 0) {
+    const b = boxOf(solid), w = o.barWidth / 2, pad = 2;
+    const cy = (b.lo[1] + b.hi[1]) / 2, cx = (b.lo[0] + b.hi[0]) / 2;
+    const strips = [rect(b.lo[0] - pad, cy - w, b.hi[0] + pad, cy + w)];
+    if (o.bars > 1) strips.push(rect(cx - w, b.lo[1] - pad, cx + w, b.hi[1] + pad));
+    regions.push({ key: "bars", polys: clip.intersect(clip.offset(strips, 0), out), h: "RIM_H", z: 0,
+      comment: o.bars > 1 ? "centre bars, a cross over the opening at the rim's height" : "a centre bar across the opening at the rim's height" });
+  }
+  return regions.filter((r) => solidsOf(r.polys).length);
 }
 
-function header(opts) {
+function normalise(opts = {}) {
   const o = { ...DEFAULTS, ...opts };
-  // the wall never goes under the nozzle floor, whatever a dial says
-  o.wall = Math.max(0.8, +o.wall || DEFAULTS.wall);
+  o.wall = Math.max(0.8, +o.wall || DEFAULTS.wall);        // never under the nozzle floor, whatever a dial says
   o.height = Math.max(6, +o.height || DEFAULTS.height);
   if (!HANDLES.some((h) => h.id === o.handle)) o.handle = DEFAULTS.handle;
-  if (o.handle === "wide" && !(opts && "rim" in opts)) o.rim = 10;
+  if (o.handle === "wide" && !("rim" in opts)) o.rim = 10;
   o.bars = [0, 1, 2].includes(+o.bars) ? +o.bars : 0;
-  return { o, text: `$fn = 48;
-H = ${num(o.height)};        // blade height
-WALL = ${num(o.wall)};       // blade thickness — 0.8 is the floor at a 0.4 nozzle
-RIM = ${num(o.rim)};         // the rim: on the plate when printed, under your hand when cutting
-RIM_H = ${num(o.rimHeight)};
-`
-    + (o.sharp ? `EDGE = ${num(Math.min(o.edge, o.wall))};      // the cutting edge, one line wide
-EDGE_H = ${num(o.edgeHeight)};      // ...over the last of the blade
-` : "")
-    + (o.bars ? `BAR_W = ${num(o.barWidth)};       // centre bars across the opening
-SPAN = ${num(o.size)};       // long enough to cross it
-` : "") };
+  return o;
+}
+
+const heights = (o) => `const H = ${num(o.height)};        // blade height
+const RIM_H = ${num(o.rimHeight)};    // rim thickness${o.sharp ? `\nconst EDGE_H = ${num(o.edgeHeight)};   // the thinned cutting edge, the last of the blade` : ""}`;
+
+const TURNED = `// It prints as it stands: rim on the plate, blade up, no supports. You turn it
+// over to cut, so it is drawn MIRRORED here and the cookie comes out the way
+// round it was picked.`;
+
+function cutterBody(clip, solid, o, prefix = "") {
+  const regions = cutterRegions(clip, solid, o);
+  const code = regions.map((r) => regionCode(`${prefix}${r.key}`, r.polys, r.comment)).filter(Boolean);
+  const calls = regions.map((r) => `slab(${prefix}${r.key}, ${prefix}${r.key}Holes, ${r.h}${r.z ? `, ${r.z}` : ""})`);
+  return { code: code.join("\n\n"), calls };
 }
 
 // ---------------------------------------------------------------- 1. cutter
 export function cutterScad(loops, opts = {}) {
-  // the bars have to reach across whatever came in, sized or not
-  let span = 0;
-  for (const l of loops) for (const [x, y] of l.points) span = Math.max(span, Math.abs(x), Math.abs(y));
-  const { o, text } = header({ ...opts, size: Math.max(+opts.size || 0, span * 2, 10) });
-  // the blade goes round the outside: interior detail is the stamp's, not a hole in the wall
-  const outer = loops.filter((l) => !l.hole);
-  const { lines, nSolid } = loopVars(o.mirror ? mirrorLoops(outer) : outer, opts.tolerance);
-  const calls = Array.from({ length: nSolid }, (_, i) => `blade(o${i}); flange(o${i});${o.bars ? ` bars(o${i});` : ""}`);
-  return `// Cookie cutter\n${text}\n${lines.join("\n")}\n\n${bladeModule(o)}\n\n${calls.join("\n")}\n`;
+  const clip = needClip(opts.clip);
+  const o = normalise(opts);
+  const { solid } = prepare(o.mirror ? loops : mirrorLoops(loops), opts.tolerance);
+  const body = cutterBody(clip, solid, o);
+  const b = boxOf(solid);
+  return `// Cookie cutter${opts.label ? `: ${opts.label}` : ""}, ${Math.round(Math.max(b.w, b.h))} mm across
+${TURNED}
+// The wall (${num(o.wall)} mm) and the rim (${num(o.rim)} mm) are drawn into the outlines
+// below; the heights are numbers to change. Toolbox › Cookie cutter makes another.
+${heights(o)}
+
+${body.code}
+
+${SLAB}
+
+return union(
+${body.calls.map((c) => `  ${c},`).join("\n")}
+);
+`;
 }
 
 // ------------------------------------------------- 2. cutter + stamp + knob
-export function stampScad(loops, opts = {}) {
-  const { o, text } = header({ ...opts, bars: 0 });   // a stamp drops through the opening: no bars across it
-  const { lines, nSolid, nHoles } = loopVars(o.mirror ? mirrorLoops(loops) : loops, opts.tolerance);
-  const blades = Array.from({ length: nSolid }, (_, i) => `blade(o${i}); flange(o${i});`);
-  // The stamp face: the outline shrunk so it drops inside the blade, with the
-  // holes raised as the detail that presses into the dough.
-  const detail = nHoles
-    ? Array.from({ length: nHoles }, (_, i) => `      polygon(h${i});`).join("\n")
-    : `      // no interior detail in this outline — a ring reads well on its own\n`
-      + `      difference() { offset(delta=-4) polygon(o0); offset(delta=-5.2) polygon(o0); }`;
-  return `// Cutter + stamp + twist knob — three parts, printed flat
-${text}
-PLATE = ${num(o.plate)};     // stamp backing
-RELIEF = ${num(o.relief)};   // how proud the detail stands — 1.2-1.8 presses well
-CLR = ${num(o.clearance)};   // bayonet clearance PER SIDE; under 0.25 will not turn
-POST = 6; LUG = 2.2; LUGH = 2.4; BOSS_R = 11; BOSS_H = 14;
-
-${lines.join("\n")}
-
-${bladeModule(o)}
-
-// ---- the cutter ----
-${blades.join("\n")}
-
-// ---- the stamp, set aside so both print flat on one plate ----
-translate([${num(o.size * 1.15)}, 0, 0]) {
-  difference() {
-    union() {
-      linear_extrude(PLATE) offset(delta = -0.5) polygon(o0);   // clears the blade
-      translate([0,0,PLATE]) linear_extrude(RELIEF) union() {
-${detail}
-      }
-      translate([0,0,PLATE]) cylinder(h = BOSS_H, r = BOSS_R);
+//
+// The knob SCREWS in: a coarse 12 mm thread (2.5 mm pitch, 0.5 mm play) that
+// prints standing up on both parts, which a quarter-turn bayonet's lugs and
+// slots did not do cleanly. The stamp prints FACE DOWN: the detail is the first
+// layers, so the face that meets the dough is the crispest surface on it, and
+// the boss for the knob rises from its back. Printed face down and used face
+// down it is the right way round as drawn; the cutter, turned over to use, is
+// drawn mirrored so the two fit together.
+const THREAD = { d: 12, pitch: 2.5, fit: 0.5 };
+function bossSpot(clip, plate, r) {
+  // the middle of the widest part of the plate: a crescent's centre is not on it
+  for (const rr of [r, r * 0.75, r * 0.55]) {
+    const room = clip.offset(plate, -rr);
+    const big = solidsOf(room).sort((a, b) => area(b) - area(a))[0];
+    if (!big) continue;
+    let cx = 0, cy = 0, a = 0;
+    for (let i = 0, n = big.length; i < n; i++) {
+      const [x0, y0] = big[i], [x1, y1] = big[(i + 1) % n], k = x0 * y1 - x1 * y0;
+      a += k; cx += (x0 + x1) * k; cy += (y0 + y1) * k;
     }
-    translate([0,0,PLATE+2]) cylinder(h = BOSS_H, r = POST+CLR);
-    for (a = [0,180]) rotate([0,0,a])
-      translate([-(POST+LUG+CLR), -(2.4+CLR), PLATE+BOSS_H-LUGH-1.2])
-        cube([POST+LUG+CLR, (2.4+CLR)*2, LUGH+2]);
-    translate([0,0,PLATE+BOSS_H-LUGH*2-1.2-CLR])
-      cylinder(h = LUGH+2*CLR, r = POST+LUG+CLR);
+    const c = a ? [cx / (3 * a), cy / (3 * a)] : big[0];
+    return { at: inside(c, big) ? c : big[0], r: rr };
   }
+  const b = boxOf(plate);
+  return { at: [(b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2], r: r * 0.55 };
 }
 
-// ---- the knob: quarter-turn bayonet, no threads, no supports ----
-translate([${num(o.size * 2.1)}, 0, 0]) {
-  cylinder(h = 10, r = 11);
-  translate([0,0,10]) cylinder(h = 12, r = POST);
-  for (a = [0,180]) rotate([0,0,a])
-    translate([-(POST+LUG), -2.4, 19.5]) cube([POST+LUG, 4.8, LUGH]);
-}
+export function stampScad(loops, opts = {}) {
+  const clip = needClip(opts.clip);
+  const o = normalise({ ...opts, bars: 0 });          // a stamp drops through the opening: no bars across it
+  const forCutter = prepare(o.mirror ? loops : mirrorLoops(loops), opts.tolerance);
+  const forStamp = prepare(o.mirror ? mirrorLoops(loops) : loops, opts.tolerance);
+  const body = cutterBody(clip, forCutter.solid, o);
+  const b = boxOf(clip.offset(forCutter.solid, o.handle === "none" ? o.wall : o.rim, true));
+  const stampX = num(b.hi[0] + 12 - boxOf(forStamp.solid).lo[0]);
+  // the plate clears the blade's inside face by 0.5
+  const plate = clip.offset(forStamp.solid, -(o.wall / 2 + 0.5));
+  const ring = clip.subtract(clip.offset(forStamp.solid, -4), clip.offset(forStamp.solid, -5.2));
+  const detail = forStamp.holes.length ? clip.intersect(clip.offset(forStamp.holes, 0), plate) : ring;
+  const detailCode = regionCode("stampDetail", detail, forStamp.holes.length ? "the raised detail that presses into the dough" : "no detail in this outline: a ring reads well on its own");
+  const sb = boxOf(plate);
+  const boss = bossSpot(clip, plate, 11);
+  const knobX = num(stampX + sb.hi[0] + 24);
+  return `// Cutter + stamp + knob${opts.label ? `: ${opts.label}` : ""}: three parts, each printed flat
+${TURNED}
+// The stamp prints FACE DOWN (its detail is the first layers, the crispest
+// face on it) and the knob SCREWS into the boss on its back: a coarse 12 mm
+// thread, 2.5 mm pitch, with 0.5 mm of play so a printed thread turns.
+${heights(o)}
+const PLATE = ${num(o.plate)};     // stamp backing
+const RELIEF = ${num(o.relief)};   // how proud the detail stands: 1.2-1.8 presses well
+const BOSS_R = ${num(boss.r)}; const BOSS_H = 12; const HOLE = 10;
+const THREAD = { d: ${THREAD.d}, pitch: ${THREAD.pitch} };
+
+${body.code}
+
+${regionCode("stampPlate", plate, "the stamp plate: the outline shrunk to drop inside the blade")}
+
+${detailCode ? `${detailCode}\n\n` : ""}${SLAB}
+
+const cutter = union(
+${body.calls.map((c) => `  ${c},`).join("\n")}
+);
+
+// the stamp, face down: detail first, the plate on it, the boss on its back
+const stamp = difference(
+  union(
+${detailCode ? "    slab(stampDetail, stampDetailHoles, RELIEF),\n" : ""}    slab(stampPlate, stampPlateHoles, PLATE + 0.2, RELIEF - 0.2),
+    translate([${num(boss.at[0])}, ${num(boss.at[1])}, RELIEF + PLATE - 0.2], cylinder({ r: BOSS_R, h: BOSS_H + 0.2, $fn: 64 })),
+  ),
+  translate([${num(boss.at[0])}, ${num(boss.at[1])}, RELIEF + PLATE + BOSS_H - HOLE], thread({ ...THREAD, length: HOLE + 0.01, internal: true, fit: ${THREAD.fit} })),
+);
+
+// the knob: a fluted grip on the plate, the threaded stud standing up out of it
+const knobPart = union(
+  difference(
+    cylinder({ r: 14, h: 12, $fn: 64 }),
+    ...Array.from({ length: 8 }, (_, i) => rotate([0, 0, i * 45], translate([16.2, 0, -1], cylinder({ r: 3.4, h: 14, $fn: 24 })))),
+  ),
+  translate([0, 0, 11.8], thread({ ...THREAD, length: HOLE - 1 })),
+);
+
+// three parts, kept apart: a slicer sees three objects
+return group(
+  cutter,
+  translate([${stampX}, 0, 0], stamp),
+  translate([${knobX}, 0, 0], knobPart),
+);
 `;
 }
 
 // -------------------------------------------------------- 3. stencil sheet
 export function stencilScad(loops, opts = {}) {
+  const clip = needClip(opts.clip);
   const o = { ...DEFAULTS, ...opts };
   const cols = Math.max(1, Math.round(o.cols ?? 4));
   const rows = Math.max(1, Math.round(o.rows ?? 3));
   const cell = num(o.cell ?? 26);
-  const { lines, nSolid } = loopVars(loops, opts.tolerance);
-  const motif = Array.from({ length: nSolid }, (_, i) => `      polygon(o${i});`).join("\n");
-  // The motif is scaled to sit inside its cell with a margin, so neighbours
-  // never merge into one another.
-  return `// Stencil sheet — ${cols} x ${rows}
-// ${cols * rows} motifs. The polygon boolean is what costs the time here:
-// about 45 s at 24 motifs, so keep the grid small while you are iterating.
-$fn = 32;
-T = ${num(o.sheet)};      // 1.0-1.5mm: thinner warps, thicker blurs the powder edge
-COLS = ${cols}; ROWS = ${rows}; PITCH = ${cell};
-FIT = ${num((o.cell ?? 26) * 0.78 / (o.size || 70))};   // motif scaled into its cell
+  // the motif, scaled into its cell with a margin so neighbours never merge
+  const { solid } = prepare(scaleLoops(loops, cell * 0.78), opts.tolerance);
+  const motif = clip.offset(solid, 0);
+  return `// Stencil sheet${opts.label ? `: ${opts.label}` : ""}, ${cols} x ${rows}
+// The shape is cut through a thin sheet ${cols * rows} times. Keep the grid small
+// while you are trying things: every copy is another cut.
+const T = ${num(o.sheet)};      // 1.0-1.5 mm: thinner warps, thicker blurs the powder edge
+const COLS = ${cols}; const ROWS = ${rows}; const PITCH = ${cell};
 
-${lines.join("\n")}
+${regionCode("motif", motif, `the shape, ${num(cell * 0.78)} mm across`)}
 
-module motif() {
-  scale([FIT, FIT]) union() {
-${motif}
-  }
+const holes = [];
+for (let c = 0; c < COLS; c++) for (let r = 0; r < ROWS; r++) {
+  const at = [-PITCH * COLS / 2 + PITCH * (c + 0.5), -PITCH * ROWS / 2 + PITCH * (r + 0.5), -1];
+  for (const p of motif) holes.push(translate(at, linearExtrude({ h: T + 2 }, polygon(p))));
 }
 
-linear_extrude(T) difference() {
-  translate([-PITCH*COLS/2, -PITCH*ROWS/2]) square([PITCH*COLS, PITCH*ROWS]);
-  for (c = [0:COLS-1]) for (r = [0:ROWS-1])
-    translate([-PITCH*COLS/2 + PITCH*(c+0.5), -PITCH*ROWS/2 + PITCH*(r+0.5)]) motif();
-}
+return difference(
+  translate([-PITCH * COLS / 2, -PITCH * ROWS / 2, 0], cube([PITCH * COLS, PITCH * ROWS, T])),
+  ...holes,
+);
 `;
 }
 
 // --------------------------------------------------------- 4. rolling stamp
 export function rollerScad(loops, opts = {}) {
+  const clip = needClip(opts.clip);
   const o = { ...DEFAULTS, ...opts };
   const R = num(o.radius ?? 18);
   const len = num(o.length ?? 60);
   const around = Math.max(2, Math.round(o.around ?? 4));
   const along = Math.max(1, Math.round(o.along ?? 3));
-  const { lines, nSolid } = loopVars(loops, opts.tolerance);
-  const motif = Array.from({ length: nSolid }, (_, i) => `      polygon(o${i});`).join("\n");
-  return `// Rolling stamp — ${around} around x ${along} along
-// Circumference is 2*PI*R = ${num(2 * Math.PI * (o.radius ?? 18))}mm, so ${around} motifs
-// land every ${num((2 * Math.PI * (o.radius ?? 18)) / around)}mm. Match the motif to
-// that spacing or the pattern jumps where it wraps.
-$fn = 48;
-R = ${R}; LEN = ${len}; N = ${around}; M = ${along};
-RELIEF = ${num(o.relief ?? 1.4)};
-AXLE = ${num(o.axle ?? 4.2)};     // for a 4mm rod
-FIT = ${num((o.motifFit ?? 12) / (o.size || 70))};
+  const fit = num(o.motifFit ?? 12);
+  // rolled out, the barrel prints the motif the other way round: drawn mirrored
+  const { solid } = prepare(scaleLoops(o.mirror ? loops : mirrorLoops(loops), fit), opts.tolerance);
+  const motif = clip.offset(solid, 0);
+  const circ = 2 * Math.PI * R;
+  return `// Rolling stamp${opts.label ? `: ${opts.label}` : ""}, ${around} around x ${along} along
+// The barrel is ${num(circ)} mm round, so ${around} motifs land every ${num(circ / around)} mm.
+// Match the motif to that spacing or the pattern jumps where it wraps. It is
+// drawn mirrored: rolled out, it prints the way round it was picked.
+const R = ${R}; const LEN = ${len}; const N = ${around}; const M = ${along};
+const RELIEF = ${num(o.relief ?? 1.4)};
+const AXLE = ${num(o.axle ?? 4.2)};     // for a 4 mm rod
 
-${lines.join("\n")}
+${regionCode("motif", motif, `the shape, ${fit} mm across`)}
 
-module motif() {
-  scale([FIT, FIT]) union() {
-${motif}
-  }
+${SLAB}
+
+const marks = [];
+for (let i = 0; i < N; i++) for (let k = 0; k < M; k++) {
+  // sinks 0.5 INTO the barrel: resting exactly on it is the coincident-face trap
+  marks.push(rotate([i * 360 / N, 0, 0], translate([LEN / (M + 1) * (k + 1), 0, R - 0.5], slab(motif, motifHoles, RELIEF + 0.5))));
 }
 
-difference() {
-  union() {
-    rotate([0,90,0]) cylinder(h = LEN, r = R);
-    for (i = [0:N-1]) rotate([i*360/N, 0, 0])
-      for (k = [0:M-1])
-        // sinks 0.5 INTO the barrel: resting exactly on it is the
-        // coincident-face trap that leaves a hole
-        translate([LEN/(M+1)*(k+1), 0, R-0.5]) linear_extrude(RELIEF) motif();
-  }
-  rotate([0,90,0]) translate([0,0,-1]) cylinder(h = LEN+2, r = AXLE/2);
-}
+return difference(
+  union(rotate([0, 90, 0], cylinder({ r: R, h: LEN, $fn: 96 })), ...marks),
+  rotate([0, 90, 0], translate([0, 0, -1], cylinder({ r: AXLE / 2, h: LEN + 2, $fn: 32 }))),
+);
 `;
 }
 
 export const KINDS = [
-  { id: "cutter", label: "Cutter", blurb: "blade + rim, the classic", make: cutterScad },
-  { id: "stamp", label: "Cutter + stamp + knob", blurb: "three parts, twist-in handle", make: stampScad },
-  { id: "stencil", label: "Stencil sheet", blurb: "repeating grid, cut through", make: stencilScad },
-  { id: "roller", label: "Rolling stamp", blurb: "motif repeated around a roller", make: rollerScad },
+  { id: "cutter", label: "Cutter", short: "Cutter", blurb: "blade + rim, the classic", make: cutterScad },
+  { id: "stamp", label: "Cutter + stamp", short: "+ Stamp", blurb: "with a screw-in knob", make: stampScad },
+  { id: "stencil", label: "Stencil sheet", short: "Stencil", blurb: "repeating grid, cut through", make: stencilScad },
+  { id: "roller", label: "Rolling stamp", short: "Roller", blurb: "motif round a roller", make: rollerScad },
 ];
 
 // What the user is about to wait for, and why.

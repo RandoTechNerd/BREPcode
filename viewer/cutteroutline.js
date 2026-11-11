@@ -102,6 +102,22 @@ export const makeOffsetter = (CS) => (pts, amount, fn = 24, rounded = true) => {
   } catch { return null; }
 };
 
+// The 2D sums the cutter kits are made of (viewer/cutterkit.js takes this as
+// `clip`): grow or shrink a set of loops as one region, take one region from
+// another, keep where two overlap. Each answer is a list of loops, counter-
+// clockwise round what is solid and clockwise round a hole, so the kit can
+// extrude the first and cut the second.
+export const kitClip = (CS) => {
+  const region = (k, polys) => k(new CS(polys.map((p) => wind(p, area2(p) >= 0)), "Positive"));
+  const out = (cs) => cs.toPolygons().filter((p) => p.length >= 3 && Math.abs(area2(p)) > 1e-4)
+    .map((p) => p.map(([x, y]) => [+x.toFixed(3), +y.toFixed(3)]));
+  return {
+    offset: (polys, d, round = false) => scope((k) => out(d ? k(region(k, polys).offset(d, round ? "Round" : "Miter", 2, 32)) : region(k, polys))),
+    subtract: (a, b) => scope((k) => out(k(region(k, a).subtract(region(k, b))))),
+    intersect: (a, b) => scope((k) => out(k(region(k, a).intersect(region(k, b))))),
+  };
+};
+
 export const OUTLINE = {
   wall: 0.9,      // the blade
   bridge: 1.5,    // gaps under 3 mm close up: dough does not go into them, and two blades that near are one lump

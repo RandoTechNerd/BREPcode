@@ -1,68 +1,57 @@
 ---
 tag: cutterkit
-title: Cutter kits — stamp, twist knob, stencil sheet, rolling stamp
-match: cutter and stamp, cutter + stamp, cookie stamp, dough stamp, fondant stamp, imprint stamp, embosser, cookie embosser, stencil sheet, cocoa stencil, dusting stencil, rolling stamp, rolling pin cutter, roller stamp, embossing roller, cutter set, cutter kit, twist knob, stamp handle
+title: Cutter kits — stamp, screw-in knob, stencil sheet, rolling stamp
+match: cutter and stamp, cutter + stamp, cookie stamp, dough stamp, fondant stamp, imprint stamp, embosser, cookie embosser, stencil sheet, cocoa stencil, dusting stencil, rolling stamp, rolling pin cutter, roller stamp, embossing roller, cutter set, cutter kit, twist knob, screw-in knob, stamp handle
 ---
 
 The four things people sell. Blade fundamentals — wall thickness, overlaps, why
 an outline goes patchy — are in **#cookiecutter**. Every block below was built
 before it was written; the times are measured.
 
-## 1 · Cutter + stamp with a twist-in knob
+## 1 · Cutter + stamp with a screw-in knob
 
-Cutter, stamp, knob. **The knob is a bayonet, not a screw** — a printed thread
-this size is fussy, slow to build and prints badly on a vertical wall. A
-quarter-turn bayonet (two lugs drop through slots, turn under a shelf) prints
-flat, needs no supports and holds hard.
-
-```
-$fn = 48;
-POST = 6;      // post radius
-LUG  = 2.2;    // how far each lug sticks out past the post
-LUGH = 2.4;    // lug thickness
-CLR  = 0.35;   // clearance per side — see the note below
-
-module knob() {
-  cylinder(h = 10, r = 11);                          // the grip
-  translate([0,0,10]) cylinder(h = 12, r = POST);    // the post
-  for (a = [0, 180]) rotate([0,0,a])
-    translate([-(POST+LUG), -2.4, 19.5]) cube([POST+LUG, 4.8, LUGH]);
-}
-knob();
-```
-
-*472 facets, instant. 22 mm across, 22 mm tall.*
-
-The socket goes on the BACK of the stamp plate. Three cuts, in this order: the
-bore the post drops into, the slots the lugs pass through, and the chamber they
-turn into under the shelf.
+Cutter, stamp, knob. **The knob screws in.** A coarse 12 mm thread (2.5 mm
+pitch) prints standing up on both parts, with no supports, and `thread()`
+models it exactly; the 0.5 mm `fit` on the inside thread is what lets a printed
+thread turn. This is what Toolbox › Cookie cutter makes.
 
 ```
-$fn = 48;
-POST = 6; LUG = 2.2; LUGH = 2.4; CLR = 0.35;
-BOSS_R = 11; BOSS_H = 14; PLATE = 3;
-
-difference() {
-  union() {
-    cylinder(h = PLATE, r = 26);                     // the stamp plate
-    translate([0,0,PLATE]) cylinder(h = BOSS_H, r = BOSS_R);
-  }
-  translate([0,0,PLATE+2]) cylinder(h = BOSS_H, r = POST+CLR);          // bore
-  for (a = [0,180]) rotate([0,0,a])                                     // entry slots
-    translate([-(POST+LUG+CLR), -(2.4+CLR), PLATE+BOSS_H-LUGH-1.2])
-      cube([POST+LUG+CLR, (2.4+CLR)*2, LUGH+2]);
-  translate([0,0,PLATE+BOSS_H-LUGH*2-1.2-CLR])                          // turn chamber
-    cylinder(h = LUGH+2*CLR, r = POST+LUG+CLR);
-}
+const THREAD = { d: 12, pitch: 2.5 };
+// the knob: a fluted grip on the plate, the threaded stud standing up out of it
+return union(
+  difference(
+    cylinder({ r: 14, h: 12, $fn: 64 }),
+    ...Array.from({ length: 8 }, (_, i) => rotate([0, 0, i * 45], translate([16.2, 0, -1], cylinder({ r: 3.4, h: 14, $fn: 24 })))),
+  ),
+  translate([0, 0, 11.8], thread({ ...THREAD, length: 9 })),
+);
 ```
 
-*952 facets. Checked against the solid boss — 9,739 mm³ vs 11,660 — so 1,921 mm³
-of cavity really is cut. A socket that failed to bore weighs the same as a solid
-one, which is the check worth doing.*
+The boss goes on the BACK of the stamp, and the stamp prints FACE DOWN: its
+detail is the first layers, so the face that meets the dough is the crispest
+surface on it. The hole is tapped from the top, a millimetre deeper than the
+stud is long.
 
-**CLR = 0.35 per side is the whole game.** Under about 0.25 the knob will not
-turn on an FDM print; over about 0.5 it rattles. Say the number in your reply so
-the user can change it for their printer rather than reprinting blind.
+```
+const THREAD = { d: 12, pitch: 2.5 };
+const RELIEF = 1.6, PLATE = 3, BOSS_H = 12, HOLE = 10;
+return difference(
+  union(
+    translate([0, 0, RELIEF - 0.2], cylinder({ r: 26, h: PLATE + 0.2, $fn: 96 })),   // the plate, on the detail
+    translate([0, 0, RELIEF + PLATE - 0.2], cylinder({ r: 11, h: BOSS_H + 0.2, $fn: 64 })),
+  ),
+  translate([0, 0, RELIEF + PLATE + BOSS_H - HOLE], thread({ ...THREAD, length: HOLE + 0.01, internal: true, fit: 0.5 })),
+);
+```
+
+**fit 0.5 is the whole game.** Much under 0.4 and a printed thread binds; over
+about 0.7 the knob wobbles. Say the number in your reply so the user can change
+it for their printer rather than reprinting blind.
+
+**Which way round.** A cutter is turned over to cut, so draw its outline
+MIRRORED and the cookie comes out the way round it was picked. The stamp is
+printed face down and used face down, so it is drawn as it is; mirror it too and
+it will not fit its own cutter.
 
 ## 2 · The stamp face
 

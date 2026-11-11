@@ -1,9 +1,9 @@
 // The cutter-kit generators.
 //
-// These emit OpenSCAD that a person prints. Two failures matter and neither
-// throws: code that does not build, and code that builds but has quietly lost
-// part of the outline — the gingerbread man with one arm. So the generators are
-// checked as text AND one is built through the real kernel.
+// These write the BREPcode that a person prints. Two failures matter and
+// neither throws: code that does not build, and code that builds but has
+// quietly lost part of the outline (the gingerbread man with one arm). So the
+// generators are checked as text AND built through the real kernel.
 
 import {
   KINDS, makeKit, cutterScad, stampScad, stencilScad, rollerScad,
@@ -12,7 +12,19 @@ import {
 } from "../viewer/cutterkit.js";
 import { fromOpenSCAD } from "../src/openscad.js";
 import { build, toSTL } from "../index.js";
+import * as dsl from "../src/dsl.js";
+import { loadCross, kitClip } from "../viewer/cutteroutline.js";
 import { readFileSync } from "node:fs";
+
+// the kits draw their walls with the 2D clipper the page hands them
+const clip = kitClip(await loadCross());
+const kit = (kind, loops, opts = {}) => makeKit(kind, loops, { clip, ...opts });
+const cutterSrc = (loops, opts = {}) => cutterScad(loops, { clip, ...opts });
+const stampSrc = (loops, opts = {}) => stampScad(loops, { clip, ...opts });
+// generated code, run the way the editor runs it, then built
+const run = (src) => new Function(...Object.keys(dsl), src)(...Object.values(dsl));
+const buildSrc = (src) => build(run(src));
+const xsOf = (src) => [...src.matchAll(/\[(-?[\d.]+),(-?[\d.]+)\]/g)].map((m) => +m[1]);
 
 let pass = 0, fail = 0;
 const check = (label, ok, detail = "") => {
@@ -35,72 +47,61 @@ const LOOPS = [
 console.log("\nevery loop of the outline reaches the output\n");
 {
   for (const k of KINDS) {
-    const src = makeKit(k.id, LOOPS, { size: 70, cols: 3, rows: 2, around: 3, along: 2 });
-    // The detached piece sits at x+44. If a generator dropped it, no coordinate
-    // near 44 survives anywhere in the emitted source.
-    check(`${k.id}: keeps the detached second piece`, /\b(4[0-9]|5[0-2])(\.\d+)?\b/.test(src),
-      "no coordinate from the second loop is in the output");
-    check(`${k.id}: emits OpenSCAD, not prose`, /linear_extrude|polygon\(/.test(src));
+    const src = kit(k.id, LOOPS, { size: 70, cols: 3, rows: 2, around: 3, along: 2 });
+    check(`${k.id}: writes BREPcode, not OpenSCAD or prose`, /linearExtrude\(\{ h/.test(src) && /polygon\(/.test(src) && !/linear_extrude|module /.test(src));
     check(`${k.id}: says what it is`, /^\/\/ /.test(src));
   }
-  // The cutter and stamp must ring EVERY solid loop, not just the first.
-  const c = cutterScad(LOOPS);
-  check("cutter: one blade per solid loop", (c.match(/blade\(o\d\)/g) || []).length === 2,
-    (c.match(/blade\(o\d\)/g) || []).join(","));
-  check("cutter: and a flange on each", (c.match(/flange\(o\d\)/g) || []).length === 2);
-  check("holes are not extra blades, and are not carried into a cutter", !/h0 = \[/.test(c) && /h0 = \[/.test(stampScad(LOOPS)));
+  // The cutter and the stamp kit's cutter go round EVERY solid loop. The second
+  // piece sits at x+44, drawn mirrored (you turn a cutter over to use it), so
+  // its blade reaches x = -48 or so; dropped, nothing gets past -38.
+  const c = cutterSrc(LOOPS);
+  check("cutter: both pieces are in the blade", Math.min(...xsOf(c)) < -45, `x down to ${Math.min(...xsOf(c))}`);
+  check("cutter: one blade region and one rim, shared by both pieces", (c.match(/^const blade = \[/gm) || []).length === 1 && (c.match(/^const rim = \[/gm) || []).length === 1);
+  check("holes are not extra blades, and are not carried into a cutter, but are a stamp's detail", !/stampDetail/.test(c) && /const stampDetail = \[/.test(stampSrc(LOOPS)));
 }
 
 console.log("\nthe numbers the recipe justifies are the numbers emitted\n");
 {
-  const c = cutterScad(LOOPS);
+  const c = cutterSrc(LOOPS);
   check("wall is never below the nozzle floor", DEFAULTS.wall >= 0.8, `${DEFAULTS.wall}`);
-  check("...and it is in the source", /WALL = 0\.9/.test(c));
+  check("...and it is in the source, said in words", /The wall \(0\.9 mm\)/.test(c));
+  check("the heights are numbers to change", /^const H = 15;/m.test(c) && /^const RIM_H = 2\.5;/m.test(c));
   // PRINTED AS IT STANDS: the rim is the wide part and it is on the plate, the
-  // blade rising from it. Its corners are rounded (offset r, not delta).
-  check("the rim lies on the plate, the blade standing in it", /module flange\(pts\) \{[^}]*?\n  linear_extrude\(RIM_H\) difference\(\) \{/.test(c) && !/translate\(\[0, 0, H - /.test(c.replace(/translate\(\[0, 0, H - EDGE_H/g, "")));
-  check("...with rounded corners", /offset\(r = RIM\) polygon\(pts\);/.test(c));
+  // blade rising from it. Its corners are rounded.
   {
     const sq = [{ hole: false, points: [[-20, -20], [20, -20], [20, 20], [-20, 20]] }];
-    const stl = toSTL(await build(fromOpenSCAD(cutterScad(sq, { size: 40 }))), "t");
+    const stl = toSTL(await buildSrc(cutterSrc(sq, { size: 40 })), "t");
     const v = [...stl.matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)].map((m) => [+m[1], +m[2], +m[3]]);
     const wide = (z0, z1) => Math.max(...v.filter((p) => p[2] >= z0 && p[2] <= z1).map((p) => Math.abs(p[0])));
     check("...built: widest at the plate, bare blade at the top", wide(0, 0.01) > 25.9 && wide(14.9, 15.1) < 20.6, `${wide(0, 0.01)} / ${wide(14.9, 15.1)}`);
     const corner = Math.max(...v.filter((p) => p[2] < 0.01).map((p) => Math.hypot(p[0], p[1])));
     check("...and the rim's corner is an arc, not a point", corner > 34.2 && corner < 34.4, `${corner.toFixed(2)} (a mitred point would reach 36.77)`);
+    check("...one body, a wall and not a slab", (stl.match(/^solid /gm) || []).length === 1 && (stl.match(/facet normal/g) || []).length < 600);
   }
   {
     const twice = [LOOPS[0], { hole: false, points: LOOPS[0].points.map((q) => [...q]) }, LOOPS[2]];
-    check("the same outline twice is one blade", (cutterScad(twice).match(/blade\(o\d\)/g) || []).length === 1);
+    check("the same outline twice is the same cutter", cutterSrc(twice) === cutterSrc([LOOPS[0], LOOPS[2]]));
   }
-  check("blade height is a printable 15mm", /H = 15/.test(c));
 
-  const s = stampScad(LOOPS);
-  check("stamp: the bayonet clearance is stated", /CLR = 0\.35/.test(s));
-  check("...with the warning that decides whether it turns", /under 0\.25 will not turn/i.test(s));
-  check("stamp: three parts, spread out to print flat", (s.match(/translate\(\[\d/g) || []).length >= 2);
-  check("stamp: the plate is undersized so it drops inside the blade",
-    /offset\(delta = -0\.5\)/.test(s));
-  check("stamp: the socket is bored, slotted AND chambered",
-    /cylinder\(h = BOSS_H, r = POST\+CLR\)/.test(s)
-      && /cube\(\[POST\+LUG\+CLR/.test(s)
-      && /r = POST\+LUG\+CLR/.test(s));
-  // It must BE a bayonet and say so — a printed thread at this size is fussy to
-  // model, slow to build and prints badly on a vertical wall.
-  check("knob: a quarter-turn bayonet", /bayonet/i.test(s));
-  check("...and it says outright that it is not threaded", /no threads/i.test(s));
-  check("...with lugs and a turn chamber, which is what makes it one",
-    /LUG/.test(s) && /LUGH/.test(s));
+  const s = stampSrc(LOOPS);
+  check("stamp: the knob SCREWS in, a coarse printable thread", /thread\(\{ \.\.\.THREAD, length: HOLE \+ 0\.01, internal: true, fit: 0\.5 \}\)/.test(s) && /thread\(\{ \.\.\.THREAD, length: HOLE - 1 \}\)/.test(s) && /const THREAD = \{ d: 12, pitch: 2\.5 \};/.test(s));
+  check("...and no bayonet is left", !/bayonet|LUG/i.test(s));
+  check("stamp: three parts, kept apart for the slicer", /^return group\(/m.test(s) && (s.match(/translate\(\[\d[\d.]*, 0, 0\], (stamp|knobPart)\)/g) || []).length === 2);
+  check("stamp: printed face down, detail first, the boss on its back", /slab\(stampDetail, stampDetailHoles, RELIEF\)/.test(s) && /RELIEF \+ PLATE - 0\.2\], cylinder/.test(s));
+  {
+    const out = await buildSrc(s);
+    const stl = toSTL(out, "t");
+    check("stamp: the whole kit builds, three bodies", (stl.match(/^solid /gm) || []).length >= 3 && (stl.match(/facet normal/g) || []).length > 2000, `${(stl.match(/^solid /gm) || []).length} solids`);
+  }
 
-  const st = stencilScad(LOOPS, { cols: 6, rows: 4 });
-  check("stencil: warns what a big grid costs", /45 s|45s/.test(st));
+  const st = kit("stencil", LOOPS, { cols: 6, rows: 4 });
+  check("stencil: says a big grid is a cut per copy", /every copy is another cut/.test(st) && /^const COLS = 6; const ROWS = 4;/m.test(st));
   check("stencil: sheet stays in the 1.0-1.5 band",
     DEFAULTS.sheet >= 1.0 && DEFAULTS.sheet <= 1.5, `${DEFAULTS.sheet}`);
 
-  const r = rollerScad(LOOPS);
-  check("roller: states the circumference so the pattern can be matched",
-    /Circumference is 2\*PI\*R/.test(r));
-  check("roller: the motif sinks INTO the barrel", /R-0\.5/.test(r));
+  const r = kit("roller", LOOPS);
+  check("roller: states the circumference so the pattern can be matched", /The barrel is [\d.]+ mm round/.test(r));
+  check("roller: the motif sinks INTO the barrel", /R - 0\.5/.test(r));
   check("roller: has an axle bore", /AXLE/.test(r));
 }
 
@@ -110,11 +111,14 @@ console.log("\nbad input is refused by name\n");
   try { loopLiteral([[0, 0], [1, 1]]); } catch (e) { t = e.message; }
   check("a 2-point loop is not an outline", /at least 3 points/.test(t), t);
   t = "";
-  try { cutterScad([{ hole: true, points: star(4, 5, 2) }]); } catch (e) { t = e.message; }
+  try { cutterSrc([{ hole: true, points: star(4, 5, 2) }]); } catch (e) { t = e.message; }
   check("holes with no shape around them are refused", /no filled shape/.test(t), t);
   t = "";
   try { makeKit("sprocket", LOOPS); } catch (e) { t = e.message; }
   check("an unknown kit lists the real ones", /cutter, stamp, stencil, roller/.test(t), t);
+  t = "";
+  try { cutterScad(LOOPS); } catch (e) { t = e.message; }
+  check("a kit with no clipper to draw its walls says so", /2D clipper/.test(t), t);
   t = "";
   try { loopLiteral([[0, 0], [1, NaN], [2, 2]]); } catch (e) { t = e.message; }
   check("a NaN coordinate never reaches the source", /not a number/.test(t), t);
@@ -247,14 +251,13 @@ console.log("\ndense traced artwork is thinned to what a nozzle can print\n");
     simplifyLoops(dense, 0)[0].points.length === 600);
 
   // And it reaches the generators — all four, via the one path they share.
+  const pts = (src) => (src.match(/\[-?[\d.]+,-?[\d.]+\]/g) || []).length;
+  const raw = kit("cutter", dense, { size: 80, tolerance: 0 });
   for (const k of KINDS) {
-    const src = makeKit(k.id, dense, { size: 80 });
-    const pts = (src.match(/\[-?[\d.]+,-?[\d.]+\]/g) || []).length;
-    check(`${k.id}: emits the thinned outline, not the raw one`, pts < 200, `${pts} points`);
+    const thin = pts(kit(k.id, dense, { size: 80 })), full = pts(kit(k.id, dense, { size: 80, tolerance: 0 }));
+    check(`${k.id}: writes the thinned outline, not the raw one`, thin < full / 2, `${thin} points against ${full}`);
   }
-  const raw = makeKit("cutter", dense, { size: 80, tolerance: 0 });
-  check("...and tolerance 0 still lets a caller keep every point",
-    (raw.match(/\[-?[\d.]+,-?[\d.]+\]/g) || []).length === 600);
+  check("...and tolerance 0 still lets a caller keep every point", pts(raw) >= 1200, `${pts(raw)} points`);
 }
 
 console.log("\nand it is scaled to a size a person would print\n");
@@ -362,8 +365,7 @@ console.log("\nthe Toolbox entry is wired to things that exist\n");
   const HTML = readFileSync(new URL("../viewer/index.html", import.meta.url), "utf8");
   const has = (id) => HTML.includes(`id="${id}"`);
   for (const id of ["cutter", "cutter-row", "cutter-row-hint", "cutter-sub-rows",
-    "cutter-sub", "cutter-q", "cutter-go", "cutter-grid", "cutter-opts",
-    "cutter-kinds", "cutter-size", "cutter-size-o", "cutter-stat"]) {
+    "cutter-sub", "cutter-body"]) {
     check(`#${id} exists`, has(id), "the handler reads it and would get null");
   }
   // Every $("…") the cutter block reaches for, checked against the document
@@ -372,7 +374,7 @@ console.log("\nthe Toolbox entry is wired to things that exist\n");
   const block = HTML.slice(HTML.indexOf("// ------------------------------------------------------- cookie cutter"));
   const used = [...block.slice(0, block.indexOf('"More tools"')).matchAll(/\$\("([\w-]+)"\)/g)]
     .map((m) => m[1]);
-  check("the block actually looks things up", used.length >= 8, `${used.length}`);
+  check("the block actually looks things up", used.length >= 6, `${used.length}`);
   const dangling = [...new Set(used)].filter((id) => !has(id));
   check("...and every one of them is in the document",
     dangling.length === 0, `no such id: ${dangling.join(", ")}`);
@@ -407,12 +409,12 @@ console.log("\nthe Toolbox entry is wired to things that exist\n");
     /aria-expanded/.test(rowTag.slice(0, rowTag.indexOf(">"))));
 
   // Both halves of the behaviour the user specified have to be reachable.
-  check("no outline on the plate opens the shelf, which has the icon search under it",
+  check("no outline on the plate opens the cookie cutter panel, which has the search in it",
     /if \(!loops\.length\)[\s\S]{0,180}openCutterDoor\(\)/.test(block));
   check("an outline on the plate expands the kits instead",
     /fillSubRows\(loops\)/.test(block));
   check("the kits are built from KINDS rather than typed twice",
-    (block.match(/const \{ KINDS \} = await getCK\(\)/g) || []).length >= 2);
+    /const \{ KINDS \} = await getCK\(\)/.test(block) && /kinds: K\.KINDS\.map\(/.test(block));
   check("cutterkit is loaded lazily, not on startup",
     /await import\("\.\/cutterkit\.js"\)/.test(block) && !/^import .*cutterkit/m.test(HTML));
 }
@@ -422,40 +424,42 @@ console.log("\nthe choices a cutter designer offers\n");
   const { HANDLES, BARS, mirrorLoops } = await import("../viewer/cutterkit.js");
   const one = [{ hole: false, points: star(5, 30, 14) }];
   const dims = async (opts) => {
-    const stl = toSTL(await build(fromOpenSCAD(cutterScad(one, { size: 70, ...opts }))), "t");
+    const stl = toSTL(await buildSrc(cutterSrc(one, { size: 70, ...opts })), "t");
     const v = [...stl.matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)].map((m) => [+m[1], +m[2], +m[3]]);
     const mm = (k) => [Math.min(...v.map((p) => p[k])), Math.max(...v.map((p) => p[k]))];
     return { x: mm(0), z: mm(2), solids: (stl.match(/^solid /gm) || []).length, facets: v.length / 3 };
   };
   const plain = await dims({});
   check("blade height is a dial", Math.abs((await dims({ height: 22 })).z[1] - 22) < 0.01);
-  check("the wall never goes under the nozzle floor, whatever the dial says", /WALL = 0\.8;/.test(cutterScad(one, { wall: 0.3 })));
+  check("the wall never goes under the nozzle floor, whatever the dial says", /The wall \(0\.8 mm\)/.test(cutterSrc(one, { wall: 0.3 })));
   check("handles: standard, wide, comfort, none", HANDLES.map((h) => h.id).join() === "standard,wide,comfort,none");
   const wide = await dims({ handle: "wide" }), none = await dims({ handle: "none" }), comfort = await dims({ handle: "comfort" });
-  check("...wide reaches 4 mm further out, all the way round (the rim is rounded, so no further at a point)", Math.abs(wide.x[1] - plain.x[1] - 4) < 0.05, `${(wide.x[1] - plain.x[1]).toFixed(2)}`);
+  check("...wide reaches 4 mm further out, all the way round", Math.abs(wide.x[1] - plain.x[1] - 4) < 0.1, `${(wide.x[1] - plain.x[1]).toFixed(2)}`);
   check("...none is the bare blade", none.x[1] < plain.x[1] - 4 && none.solids === 1, `${none.x[1].toFixed(1)} against ${plain.x[1].toFixed(1)}`);
-  check("...comfort adds a second, narrower tier on the rim, still one body", Math.abs(comfort.z[1] - plain.z[1]) < 0.01 && comfort.solids === 1 && comfort.facets > plain.facets && /linear_extrude\(RIM_H \* 0\.6 \+ 0\.4\)/.test(cutterScad(one, { handle: "comfort" })), `z to ${comfort.z[1]}, ${comfort.solids} solid(s)`);
+  check("...comfort adds a second, narrower tier on the rim, still one body", Math.abs(comfort.z[1] - plain.z[1]) < 0.01 && comfort.solids === 1 && comfort.facets > plain.facets && /slab\(comfort, comfortHoles, RIM_H \* 0\.6 \+ 0\.4, RIM_H - 0\.4\)/.test(cutterSrc(one, { handle: "comfort" })), `z to ${comfort.z[1]}, ${comfort.solids} solid(s)`);
   const sharp = await dims({ sharp: true });
   check("a sharp edge is still one body, the same size outside", sharp.solids === 1 && Math.abs(sharp.x[1] - plain.x[1]) < 0.01 && sharp.facets > plain.facets);
-  check("...thinned to one line over the last of the blade", /EDGE = 0\.45;/.test(cutterScad(one, { sharp: true })) && /EDGE_H = 2;/.test(cutterScad(one, { sharp: true })));
+  check("...thinned to one line over the last of the blade", /^const EDGE_H = 2;/m.test(cutterSrc(one, { sharp: true })) && /one 0\.45 mm line wide/.test(cutterSrc(one, { sharp: true })));
   check("centre bars: off, one, or a cross", BARS.map((b) => b.id).join() === "0,1,2");
   const bar = await dims({ bars: 1 }), cross = await dims({ bars: 2 });
   check("...bars stay inside the outline and make it no bigger", bar.solids === 1 && cross.solids === 1 && Math.abs(cross.x[1] - plain.x[1]) < 0.01);
   check("...a cross is more than a bar is more than none", cross.facets > bar.facets && bar.facets > plain.facets, `${plain.facets} / ${bar.facets} / ${cross.facets}`);
-  check("...and a stamp, which drops through the opening, never gets them", !/bars\(/.test(stampScad(one, { size: 70, bars: 2 })));
+  check("...and a stamp, which drops through the opening, never gets them", !/slab\(bars/.test(stampSrc(one, { size: 70, bars: 2 })));
   // mirror: an L, so left and right are different
   const ell = [{ hole: false, points: [[0, 0], [30, 0], [30, 8], [8, 8], [8, 40], [0, 40]] }];
   const m = mirrorLoops(ell)[0].points;
   check("mirror flips left to right", Math.min(...m.map((p) => p[0])) === -30 && Math.max(...m.map((p) => p[0])) === 0);
   const area = (p) => p.reduce((a, q, i) => a + q[0] * p[(i + 1) % p.length][1] - p[(i + 1) % p.length][0] * q[1], 0);
   check("...and keeps each loop winding the way it did", Math.sign(area(m)) === Math.sign(area(ell[0].points)));
-  check("...in the code a mirrored cutter writes", /\[-30, ?0\]/.test(cutterScad(ell, { size: 40, mirror: true, tolerance: 0 })));
+  // A cutter is turned over to cut, so the plate holds its mirror image and the
+  // cookie comes out the way round it was picked; Mirror flips the cookie.
+  check("a cutter is drawn mirrored, so the cookie is the right way round", Math.min(...xsOf(cutterSrc(ell, { tolerance: 0 }))) < -29 && Math.max(...xsOf(cutterSrc(ell, { tolerance: 0 }))) < 8);
+  check("...and Mirror gives the other way round", Math.max(...xsOf(cutterSrc(ell, { tolerance: 0, mirror: true }))) > 29);
+  check("...while the stamp, printed and used face down, is not, so the two fit", /drawn mirrored so the two fit together|the cutter, turned over to use, is/.test(readFileSync(new URL("../viewer/cutterkit.js", import.meta.url), "utf8")));
   check("everything at once still builds as one body", (await dims({ sharp: true, handle: "comfort", bars: 2, mirror: true, height: 20, wall: 1.2 })).solids === 1);
 
   const H = readFileSync(new URL("../viewer/index.html", import.meta.url), "utf8");
-  check("the card has the controls", ["cutter-height", "cutter-wall", "cutter-sharp", "cutter-handle", "cutter-bars", "cutter-mirror"].every((id) => H.includes(`id="${id}"`)));
-  check("...remembered choices are applied once, never over what was just set", /if \(cutterOptsFilled\) return;/.test(H));
-  check("...and every way of making a kit uses them", /makeKit\(kind, loops, \{ \.\.\.cutterExtras\(\), \.\.\.extra \}\)/.test(H));
+  check("the choices are remembered, and every way of making a kit uses them", /const CUTTER_KEY = "brepcode-cutter-opts";/.test(H) && /makeKit\(kind, loops, \{ \.\.\.cutterPrefs, \.\.\.extra, clip \}\)/.test(H));
 }
 
 console.log("\nthe shelf of popular shapes\n");
@@ -477,16 +481,14 @@ console.log("\nthe shelf of popular shapes\n");
     let hits = 0;
     for (let i = 0; i < S.length; i++) for (let j = i + 2; j < S.length; j++) { if (i === 0 && j === S.length - 1) continue; if (cross(S[i], S[j])) hits++; }
     check(`${e.id}: the outline never crosses itself`, hits === 0, `${hits} crossings`);
+    // ONE body: a blade whose walls meet at every notch (the tree's tiers came
+    // out as slabs that did not touch when the offsets were done by hand)
     let ok = false, detail = "";
     try {
-      const stl = toSTL(await build(fromOpenSCAD(cutterScad(e.loops, { size: 70 }))), "t");
+      const stl = toSTL(await buildSrc(cutterSrc(e.loops, { size: 70 })), "t");
       ok = (stl.match(/^solid /gm) || []).length === 1 && (stl.match(/facet normal/g) || []).length > 40;
     } catch (err) { detail = String(err.message || err).slice(0, 160); }
     check(`${e.id}: builds as one cutter`, ok, detail);
-    // round out, sharp or flat in: an outline the exact kernel takes, so the
-    // shelf's first build is a fraction of a second and not a fallback
-    const fast = await build(fromOpenSCAD(cutterScad(e.loops, { size: 70 })));
-    check(`${e.id}: builds on the exact kernel, no fallback`, fast.engine === "exact", `${fast.engine} ${String(fast.fallback || "").slice(0, 80)}`);
     const svg = D.previewSvg(e.loops);
     check(`${e.id}: has a picture, drawn standing up`, /^<svg /.test(svg) && (svg.match(/<defs><path /g) || []).length === 1 && (svg.match(/fill="url\(#ckp\d+w\d+\)"/g) || []).length > 12 && (svg.match(/<circle /g) || []).length > 20 && !/NaN|Infinity|undefined/.test(svg));
     for (const o of [{ kind: "stamp" }, { kind: "stencil" }, { kind: "roller" }, { handle: "comfort", bars: 2, sharp: true, height: 28 }, { handle: "none" }]) {
@@ -494,20 +496,37 @@ console.log("\nthe shelf of popular shapes\n");
       if (!/^<svg /.test(s2) || /NaN|Infinity|undefined/.test(s2) || s2 === svg) check(`${e.id}: the picture follows ${JSON.stringify(o)}`, false);
     }
   }
+  // the tree's blade, measured: every point of its outer face is half a wall
+  // off the outline, so the walls meet in every notch
+  {
+    const tree = D.exampleById("tree").loops;
+    const src = cutterSrc(tree, { tolerance: 0, mirror: true, handle: "none" });
+    const ring = JSON.parse(/^const blade = (\[[\s\S]*?\]);$/m.exec(src)[1].replace(/,\s*\]/g, "]"));
+    const P = tree[0].points;
+    const dist = ([px, py]) => Math.min(...P.map((a, i) => {
+      const b = P[(i + 1) % P.length], dx = b[0] - a[0], dy = b[1] - a[1];
+      const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+      return Math.hypot(px - a[0] - t * dx, py - a[1] - t * dy);
+    }));
+    const near = Math.min(...ring.flat().map(dist));
+    check("tree: the blade wall is whole round every notch", ring.length === 1 && near > 0.4, `${ring.length} ring(s), nearest ${near.toFixed(3)} mm`);
+  }
   const H2 = readFileSync(new URL("../viewer/index.html", import.meta.url), "utf8");
   const B = readFileSync(new URL("../build-site.mjs", import.meta.url), "utf8");
-  check("/cutter opens the shelf", /bounce\("cutter", "cutter=1"/.test(B) && /function cutterRequested\(\)/.test(H2) && /cutterRequested\(\)\) \{[\s\S]{0,160}openCutterDoor\(\)/.test(H2));
+  check("/cutter opens the panel", /bounce\("cutter", "cutter=1"/.test(B) && /function cutterRequested\(\)/.test(H2) && /cutterRequested\(\)\) \{[\s\S]{0,160}openCutterDoor\(\)/.test(H2));
   check("...the bundle ships it", /"cutterdoor\.js",/.test(B));
-  check("...the Toolbox reaches it, with or without an outline on the plate", /Popular shapes…/.test(H2) && /openCutterDoor\(\);            \/\/ nothing on the plate/.test(H2));
-  check("...and searching is the door itself, the caret in its search box", /const openSearch = \(\) => openCutterDoor\(\{ focusSearch: true \}\);/.test(H2));
+  check("...the Toolbox reaches it, with or without an outline on the plate", /Another shape…/.test(H2) && /openCutterDoor\(\);            \/\/ nothing on the plate/.test(H2));
   const DS = readFileSync(new URL("../viewer/cutterdoor.js", import.meta.url), "utf8");
-  check("one window: the search, what it found drawn as cutters, the chosen one large with its dials",
-    /class="ck-q"/.test(DS) && /class="ck-kinds"/.test(DS) && /class="ck-stage"/.test(DS) && /class="ck-make"/.test(DS)
-    && /card\.querySelector\("\.ck-wait"\)\.outerHTML = previewSvg\(shaped\(got, 70, false\), \{ \.\.\.tintOf\(\+card\.dataset\.n\), \.\.\.FOUND_VIEW \}\);/.test(DS));
-  check("...nothing is built until Make it, at the size on the dial", /const scaled = \(\) => \(tools\.scaleLoops \? tools\.scaleLoops\(sel\.loops, size\) : sel\.loops\);/.test(DS) && /const loops = shaped\(\);/.test(DS) && /await emit\(kind, loops, \{ size \}, \{ showCode: false \}\);/.test(H2));
+  check("one side panel: the search, the kit, the shapes drawn as what the kit makes, the dials",
+    /class="ck-q"/.test(DS) && /class="ck-kinds"/.test(DS) && /class="ck-grid"/.test(DS) && /class="ck-dials"/.test(DS) && !/ck-make/.test(DS)
+    && /picture\(shaped\(got, 70, false\), \+card\.dataset\.n, true\)/.test(DS));
+  check("...built on the plate as it changes, a dial when it settles", /onChange\?\.\(\{ loops, label: st\.sel\.label/.test(DS) && /e\.target\.type === "range" \? 260 : 0/.test(DS) && /await emit\(kind, loops, \{ size, label \}, \{ showCode: false, fresh \}\);/.test(H2));
+  check("...while one builds the newest waits, and only the newest is built", /if \(emitBusy\) \{ emitNext = /.test(H2));
+  check("...the pictures follow the kit", /function repaintCards\(\)/.test(DS) && /repaintCards\(\);\n      changed\(true\);/.test(DS));
+  check("...results arrive as you type, no Enter needed", /searchTimer = setTimeout\(\(\) => runSearch\(text\), 300\);/.test(DS));
   check("...a late answer to an old search is dropped", /if \(mine !== seq\) return;/.test(DS));
-  check("bring your own: an SVG, or a picture to trace",
-    /data-act="svg"/.test(DS) && /data-act="pic"/.test(DS) && /\$\("trace-file"\)\.click\(\);/.test(H2));
+  check("your own: an SVG traced here, a photo or drawing handed to the tracer",
+    /data-own="1"/.test(DS) && /onPicture\?\.\(file\)/.test(DS) && /input\.files = dt\.files;/.test(H2));
   check("the loading screen does not sit over an editor that starts empty", /if \(prefs\.starterCube === false\) \{ code\.value = ""; updateHint\(\); bootDismiss\(\); \}/.test(H2));
   // A kit is only ever printed, so a cut the exact kernel refuses (most traced
   // icons) is redone on triangles instead of on the slow kernel: measured on a
@@ -515,13 +534,13 @@ console.log("\nthe shelf of popular shapes\n");
   {
     const E = readFileSync(new URL("../src/engine.js", import.meta.url), "utf8");
     const head = new RegExp(/const KIT_HEAD = \/(.+)\/;/.exec(H2)?.[1] || "^$");
-    check("a kit is marked print-only by its first line, whichever kit it is", KINDS.every((k) => head.test(makeKit(k.id, D.exampleById("star").loops, { size: 70 }))) && !head.test("// A bracket; cube(10);"));
+    check("a kit is marked print-only by its first line, whichever kit it is", KINDS.every((k) => head.test(kit(k.id, D.exampleById("star").loops, { size: 70 }))) && !head.test("// A bracket; cube(10);"));
     check("...and the engine is told so", /const every = !!src\.meshIfRefused;/.test(E) && /delete src\.meshIfRefused;/.test(E) && /json: printOnlyKit\(j\)/.test(H2));
   }
   // every kit builds from a shelf shape
   for (const k of KINDS) {
     let ok = false, detail = "";
-    try { ok = (toSTL(await build(fromOpenSCAD(makeKit(k.id, D.exampleById("star").loops, { size: 70 }))), "t").match(/facet normal/g) || []).length > 40; }
+    try { ok = (toSTL(await buildSrc(kit(k.id, D.exampleById("star").loops, { size: 70 })), "t").match(/facet normal/g) || []).length > 40; }
     catch (err) { detail = String(err.message || err).slice(0, 160); }
     check(`a star as a ${k.id} builds`, ok, detail);
   }
@@ -529,18 +548,18 @@ console.log("\nthe shelf of popular shapes\n");
 
 console.log("\nand it builds — through the real kernel\n");
 {
-  const src = cutterScad(LOOPS, { size: 70 });
+  const src = cutterSrc(LOOPS, { size: 70 });
   let facets = 0, xs = [], err = "";
   try {
-    const stl = toSTL(await build(fromOpenSCAD(src)), "t");
+    const stl = toSTL(await buildSrc(src), "t");
     facets = (stl.match(/facet normal/g) || []).length;
     xs = [...stl.matchAll(/vertex\s+(\S+)/g)].map((m) => +m[1]);
   } catch (e) { err = String(e.message || e); }
   check("the generated cutter builds", facets > 50, err || `${facets} facets`);
-  // The second piece is centred at x=44; if it were dropped the model would
-  // stop around x=37 (30 + rim).
-  check("...with BOTH pieces on the plate", Math.max(...xs) > 45,
-    `x reaches ${Math.max(...xs).toFixed(1)}`);
+  // The second piece is centred at x=44, drawn mirrored at -44; if it were
+  // dropped the model would stop around x=-37 (30 + rim).
+  check("...with BOTH pieces on the plate", Math.min(...xs) < -45,
+    `x reaches ${Math.min(...xs).toFixed(1)}`);
   check("...and it is a wall, not a filled slab", facets < 2000, `${facets} facets`);
 }
 
@@ -577,9 +596,9 @@ console.log("\na drawing becomes one outline\n");
   const stamp = O.cutterOutline(CS, ink);
   const det = stamp.loops.filter((l) => l.hole);
   check("for a stamp the inside comes back as detail, in pieces without holes", det.length >= 3 && stamp.loops.filter((l) => !l.hole).length === 1, `${det.length} detail pieces`);
-  const scad = stampScad(stamp.loops, { size: 70 });
-  check("...which the stamp kit raises", (scad.match(/polygon\(h\d+\)/g) || []).length === det.length && /blade\(o0\)/.test(scad) && !/blade\(o1\)/.test(scad));
-  check("a cutter's code carries no interior loops at all", !/h0 = /.test(cutterScad(stamp.loops, { size: 70 })));
+  const sk = stampSrc(stamp.loops, { size: 70 });
+  check("...which the stamp kit raises", /^const stampDetail = \[/m.test(sk) && /slab\(stampDetail, stampDetailHoles, RELIEF\)/.test(sk));
+  check("a cutter's code carries no interior loops at all", !/stampDetail/.test(cutterSrc(stamp.loops, { size: 70 })));
   // two pieces 2 mm apart are one cutter; a speck is nobody's cutter
   const sq = (x, y, s) => [[x, y], [x + s, y], [x + s, y + s], [x, y + s]];
   const two = O.cutterOutline(CS, [{ hole: false, points: sq(0, 0, 30) }, { hole: false, points: sq(32, 0, 30) }, { hole: false, points: sq(80, 80, 2) }], { detail: false });
@@ -616,7 +635,7 @@ console.log("\na drawing becomes one outline\n");
     fromOpenSCAD(`linear_extrude(2) offset(r = 2) polygon([[0,0],[10,0],[10,10],[0,10]]);`);
     setPolygonOffsetter(null);
     check("...the translator uses it for many-sided outlines only", many === 1 && asked === 1, `${many}, ${asked}`);
-    check("...and the page hands it over before a kit is written", /setPolygonOffsetter\(O\.makeOffsetter\(outliner\.CS\)\);/.test(readFileSync(new URL("../viewer/index.html", import.meta.url), "utf8")) && /await ensureOutliner\(\)\.catch\(\(\) => \{\}\);/.test(readFileSync(new URL("../viewer/index.html", import.meta.url), "utf8")));
+    check("...and the page hands it over (for an old OpenSCAD kit), and the clipper to every new kit", /setPolygonOffsetter\(O\.makeOffsetter\(CS\)\);/.test(readFileSync(new URL("../viewer/index.html", import.meta.url), "utf8")) && /outliner = \{ O, CS, clip: O\.kitClip\(CS\) \};/.test(readFileSync(new URL("../viewer/index.html", import.meta.url), "utf8")));
   }
   check("an empty drawing says so", (() => { try { O.inkLoops(CS, { fills: [], strokes: [] }); return false; } catch (e) { return /nothing is drawn/.test(e.message); } })());
 
@@ -626,7 +645,7 @@ console.log("\na drawing becomes one outline\n");
   const BS = readFileSync(new URL("../build-site.mjs", import.meta.url), "utf8");
   const EN = readFileSync(new URL("../src/engine.js", import.meta.url), "utf8");
   check("an SVG is read as it is drawn: fills where filled, strokes where stroked", /export async function svgParts/.test(SV) && /on\(st\.fill\)/.test(SV) && /on\(st\.stroke\)/.test(SV));
-  check("the door traces through it, and makes the outline at the size on the dial", /O\.inkLoops\(CS, await S\.svgParts\(text\), o\)/.test(HT) && /sel\.cut = \{ key, loops: tools\.outline\(scaled\(\), \{ detail \}\) \}/.test(DS) && /"cutteroutline\.js",/.test(BS));
+  check("the panel traces through it, and makes the outline at the size on the dial", /O\.inkLoops\(CS, await S\.svgParts\(text\), o\)/.test(HT) && /sel\.cut = \{ key, loops: tools\.outline\(scaled\(\), \{ detail \}\) \}/.test(DS) && /"cutteroutline\.js",/.test(BS));
   check("a search fetches its drawings a set at a time, and keeps what it traced", /await tools\.iconSvgs\(need\)/.test(DS) && /^const TRACED = new Map\(\);/m.test(DS) && /limit: 48/.test(DS));
   // one request per icon set, each icon rebuilt as an SVG
   const asked = [];

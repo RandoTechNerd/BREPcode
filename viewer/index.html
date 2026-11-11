@@ -795,7 +795,7 @@
        (--dock-clear, measured in JS), the way a maximised window stops at the
        taskbar. Covering them left no way to reach any other window. */
     .card.expanded {
-      position: fixed !important; inset: 0 0 var(--dock-clear, 76px) 0 !important; flex: none !important;
+      position: fixed !important; inset: var(--top-clear, 0px) 0 var(--dock-clear, 76px) 0 !important; flex: none !important;
       width: auto !important; height: auto !important;
       max-width: none !important; max-height: none !important;
       border-radius: 0 0 12px 12px; z-index: 50;
@@ -810,7 +810,7 @@
       border-radius: 12px; transition: left .12s ease, top .12s ease, width .12s ease, height .12s ease;
     }
     #snap-ghost.on { display: block; }
-    .card.expanded > header { cursor: default; }
+    .card.expanded > header { cursor: grab; }
     .card.floating { position: fixed; margin: 0; }
     /* resize handle in the bottom-right corner of every card */
     .card { position: relative; }
@@ -2628,48 +2628,26 @@
     #shelf-foot { padding: 8px 12px; border-top: 1px solid var(--border); }
     #shelf-foot small { font-size: 11px; color: var(--muted2); line-height: 1.45; }
 
-    /* ---------- cookie cutter ---------- */
-    #cutter-body { padding: 10px 14px; overflow-y: auto; max-height: min(62vh, 540px); width: 320px; }
-    #cutter-search { display: flex; gap: 6px; }
-    #cutter-q {
-      flex: 1; min-width: 0; padding: 5px 8px; border-radius: 6px;
-      border: 1px solid var(--border); background: var(--input-bg, var(--panel));
-      color: inherit; font: inherit; font-size: 12.5px;
-    }
-    #cutter-search .hist-btn { font-size: 12.5px; flex: none; }
-    /* Fixed cell size and object-fit: contain, so a wide icon and a tall one
-       both sit centred in the same square instead of stretching. */
-    #cutter-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr));
-      gap: 4px; margin-top: 8px; max-height: 210px; overflow-y: auto;
-    }
-    #cutter-grid:empty { margin-top: 0; }
-    #cutter-grid button {
-      aspect-ratio: 1; display: grid; place-items: center; padding: 4px;
-      border: 1px solid transparent; border-radius: 6px; background: none; cursor: pointer;
-    }
-    #cutter-grid button:hover { background: var(--hover-strong); }
-    #cutter-grid button.active { border-color: var(--accent); background: var(--hover-strong); }
-    #cutter-grid img { width: 100%; height: 100%; object-fit: contain; }
-    #cutter-opts { margin-top: 10px; border-top: 1px solid var(--border); padding-top: 8px; }
-    #cutter-kinds { display: flex; flex-direction: column; gap: 3px; margin-top: 6px; }
-    #cutter-kinds button {
-      display: flex; flex-direction: column; align-items: flex-start; gap: 1px;
-      width: 100%; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px;
-      background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
-    }
-    #cutter-kinds button:hover { background: var(--hover-strong); }
-    #cutter-kinds b { font-size: 12.5px; font-weight: 600; }
-    #cutter-kinds small { font-size: 11px; color: var(--muted2); }
-    #cutter-stat { margin-top: 8px; font-size: 11.5px; color: var(--muted2); min-height: 16px; }
-    #cutter-foot { padding: 8px 14px; border-top: 1px solid var(--border); }
-    #cutter-foot small { font-size: 11px; color: var(--muted2); line-height: 1.4; }
+    /* ---------- cookie cutter: a side panel, the cutter built on the plate beside it ---------- */
+    #cutter { width: min(400px, calc(100vw - 40px)); }
+    #cutter-body { height: calc(100vh - var(--top-clear, 60px) - 24px); max-height: 980px; }
 
     /* The Toolbox submenu. Indented and hairlined on the left so it reads as
        belonging to the row above it rather than as four more top-level tools. */
     #cutter-sub-rows { display: none; flex-direction: column; }
     /* ---------- makeup tray (the brepcode.com/makeup app, in a window) ---------- */
-    #makeup-body { padding: 0; width: min(980px, 94vw); height: min(80vh, 820px); display: flex; overflow: hidden; }
+    /* the settings only: the tray itself is drawn on the plate beside it. The
+       window wears the app's own colours, header included, so it reads as one
+       side panel rather than a page framed inside a window. */
+    #makeup { --mk-bg: #ffffff; --mk-ink: #2b2333; --mk-muted: #7a6f86; --mk-line: #ece4ef;
+      width: min(440px, calc(100vw - 40px)); background: var(--mk-bg); border-color: var(--mk-line); }
+    @media (prefers-color-scheme: dark) { #makeup { --mk-bg: #1f1a24; --mk-ink: #f1eaf5; --mk-muted: #a99db4; --mk-line: #322a3a; } }
+    #makeup > header { background: var(--mk-bg); border-bottom-color: var(--mk-line); }
+    #makeup > header strong { color: var(--mk-ink); }
+    #makeup > header .sub, #makeup > header button { color: var(--mk-muted); }
+    #makeup > header button:hover { color: var(--mk-ink); background: color-mix(in srgb, var(--mk-ink) 8%, transparent); }
+    #makeup > .resize-grip { --grip: var(--mk-line); }
+    #makeup-body { padding: 0; width: auto; flex: 1 1 auto; height: calc(100vh - var(--top-clear, 60px) - 24px); max-height: 980px; display: flex; overflow: hidden; background: var(--mk-bg); }
     #makeup-frame { flex: 1; width: 100%; height: 100%; border: 0; display: block; background: var(--bg, #fff); }
     #makeup.expanded #makeup-body { width: auto; height: auto; flex: 1 1 auto; }
     #makeup.expanded { display: flex; flex-direction: column; }
@@ -4989,10 +4967,6 @@
       </div>
     </section>
 
-    <!-- cookie cutter — the icon-search half of the Toolbox entry.
-         When there is already an outline on the plate the Toolbox expands a
-         submenu instead and this card never opens; it exists for the other
-         case, where the shape has to come from somewhere first. -->
     <!-- makeup tray: the brepcode.com/makeup app in a window (loaded on first
          open). It talks to this page by postMessage only, so the same window
          works when the app is served from another origin (the desktop app). -->
@@ -5006,54 +4980,15 @@
       </div>
     </section>
 
+    <!-- cookie cutter: the search, the kit, the shapes and the dials in one side
+         panel (viewer/cutterdoor.js mounts into the body on first open); the
+         cutter itself is built on the plate as they change -->
     <section id="cutter" class="card" aria-label="Cookie cutter">
       <header>
         <div><strong>Cookie cutter</strong><span class="sub" id="cutter-sub">pick a shape</span></div>
         <button class="close-btn" data-close="cutter" title="Close">&times;</button>
       </header>
-      <div class="card-body" id="cutter-body">
-        <div id="cutter-search">
-          <input id="cutter-q" type="search" placeholder="heart, star, gingerbread, salmon…"
-                 autocomplete="off" spellcheck="false" />
-          <button id="cutter-go" class="hist-btn">Search</button>
-        </div>
-        <div id="cutter-grid" aria-live="polite"></div>
-        <div id="cutter-opts" hidden>
-          <div class="mat-row"><span>Size (mm)</span>
-            <input type="range" id="cutter-size" min="30" max="160" value="70" />
-            <output id="cutter-size-o">70</output>
-          </div>
-          <!-- The cutter itself: what a cutter designer lets you choose. Kept
-               to the choices that change the print; each has a default that
-               makes a good cutter untouched. -->
-          <div class="mat-row" title="How tall the blade stands. 15 mm suits rolled dough; go taller for thick dough or fondant."><span>Blade height</span>
-            <input type="range" id="cutter-height" min="8" max="30" step="0.5" value="15" />
-            <output id="cutter-height-o">15 mm</output>
-          </div>
-          <div class="mat-row" title="How thick the blade wall is. 0.9 mm is two passes of a 0.4 nozzle; thicker is stiffer."><span>Blade wall</span>
-            <input type="range" id="cutter-wall" min="0.8" max="2" step="0.1" value="0.9" />
-            <output id="cutter-wall-o">0.9 mm</output>
-          </div>
-          <label class="mat-row" title="Thin the last 2 mm of the blade to one line: a cleaner cut, a more fragile edge"><span>Sharp edge</span>
-            <input type="checkbox" id="cutter-sharp" />
-          </label>
-          <label class="mat-row" title="The rim you press on"><span>Handle</span>
-            <select id="cutter-handle"></select>
-          </label>
-          <label class="mat-row" title="Bars across the opening: they stiffen a big cutter and give you something to lift it by. Not used with a stamp, which has to drop through."><span>Centre bars</span>
-            <select id="cutter-bars"></select>
-          </label>
-          <label class="mat-row" title="Flip the shape left to right. A stamp presses its picture backwards, so lettering wants this on."><span>Mirror</span>
-            <input type="checkbox" id="cutter-mirror" />
-          </label>
-          <div id="cutter-kinds"></div>
-        </div>
-        <div id="cutter-stat"></div>
-      </div>
-      <div id="cutter-foot">
-        <small>Icons from <a href="https://iconify.design" target="_blank" rel="noopener">Iconify</a> —
-        check the licence of the set before selling prints.</small>
-      </div>
+      <div class="card-body" id="cutter-body"></div>
     </section>
 
     <!-- Landing strip for a shared link. Someone who opens one is not a user
@@ -8149,8 +8084,9 @@
       // Printed layer lines, as a choice: 0 (the default) is the smooth,
       // well-lit plastic most pictures want; the dial brings the lines in.
       layerLines: 0,
-      // what the model stands on: "grid", or one of STAGES
-      stage: "grid",
+      // what the model stands on: "grid", or one of STAGES. The bright studio
+      // is the default: a picture of a thing you could pick up, not a viewport
+      stage: "studio",
       texture: 0, texDepth: 50, texScale: 30, texRot: 0, texOffX: 0, texOffY: 0,
       flat: false, wire: false,
       outline: true, outlineCol: "#0d1117", outlineAngle: 20, outlineWidth: 1.5,
@@ -8244,6 +8180,15 @@
       }
       mat.lights3 = true;
       delete mat.lights2;
+      try { localStorage.setItem("brepcode-material", JSON.stringify(mat)); } catch { /* private mode */ }
+    }
+    // The studio became the default stage the day after it arrived. A saved
+    // blob from that day carries stage "grid" only because every save writes
+    // the whole set, so it moves to the studio once; a stage picked after
+    // this (stage2 set) is the visitor's own.
+    if (!mat.stage2) {
+      if (mat.stage === "grid") mat.stage = MAT_DEFAULTS.stage;
+      mat.stage2 = true;
       try { localStorage.setItem("brepcode-material", JSON.stringify(mat)); } catch { /* private mode */ }
     }
     // SOLID UNLESS YOU SAID OTHERWISE. A see-through spool tried once (funfetti
@@ -10009,7 +9954,17 @@
       const b = $("buttons")?.getBoundingClientRect();
       return b && b.height ? Math.max(0, Math.round(innerHeight - b.top)) + 8 : 76;
     }
-    const syncDockClear = () => document.documentElement.style.setProperty("--dock-clear", `${dockClear()}px`);
+    // ...and how much of the top the Code | Design switch needs: a maximised
+    // window starts under it, so its header (and the drag that un-maximises
+    // it) is never hidden behind the switch.
+    function topClear() {
+      const r = $("mode-switch")?.getBoundingClientRect();
+      return r && r.height && getComputedStyle($("mode-switch")).display !== "none" ? Math.round(r.bottom) + 6 : 0;
+    }
+    const syncDockClear = () => {
+      document.documentElement.style.setProperty("--dock-clear", `${dockClear()}px`);
+      document.documentElement.style.setProperty("--top-clear", `${topClear()}px`);
+    };
     const ZM = 8;
     function zoneRect(z) {
       const W = innerWidth, H = innerHeight, clear = dockClear();
@@ -10023,7 +9978,7 @@
       const swR = $("mode-switch")?.getBoundingClientRect();
       const swB = swR?.height ? Math.round(swR.bottom + ZM) : ZM;
       switch (z) {
-        case "max": return R(0, 0, W, H - clear);
+        case "max": return R(0, topClear(), W, H - clear);
         case "left": return R(ZM, ZM, half - ZM / 2, botL);
         case "right": return R(half + ZM / 2, ZM, W - ZM, botR);
         case "topleft": return R(ZM, ZM, half - ZM / 2, midL - ZM / 2);
@@ -10696,7 +10651,33 @@
         // scroll flick in the Toolbox would otherwise pick the whole window up
         // and carry it across the screen.
         if (e.target.closest("#tools-menu, #more-menu, #shape-menu")) return;
-        if (card.classList.contains("maxed") || card.classList.contains("expanded")) return;
+        if (card.classList.contains("maxed")) return;
+        // Maximised: pulling the header down brings the window back to its
+        // own size under the pointer and carries on as a drag, the way a
+        // desktop window does. A plain click (or the double-click) does not.
+        if (card.classList.contains("expanded")) {
+          const x0 = e.clientX, y0 = e.clientY, fx = e.clientX / innerWidth;
+          try { headerEl.setPointerCapture(e.pointerId); } catch { /* synthetic pointers throw */ }
+          const off = () => { headerEl.removeEventListener("pointermove", watch); headerEl.removeEventListener("pointerup", off); headerEl.removeEventListener("pointercancel", off); };
+          const watch = (ev) => {
+            if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 8) return;
+            off();
+            toggleExpand(card);
+            const r = card.getBoundingClientRect();
+            const w = Math.min(r.width || 420, innerWidth - 24);
+            if (!card.classList.contains("floating")) { card.style.width = `${w}px`; card.classList.add("floating"); markDockShared(); }
+            card.style.left = `${Math.round(Math.min(Math.max(ev.clientX - w * fx, 8), innerWidth - w - 8))}px`;
+            card.style.top = `${Math.round(Math.max(ev.clientY - 18, 0))}px`;
+            startDrag(ev);
+          };
+          headerEl.addEventListener("pointermove", watch);
+          headerEl.addEventListener("pointerup", off);
+          headerEl.addEventListener("pointercancel", off);
+          return;
+        }
+        startDrag(e);
+      });
+      function startDrag(e) {
         card._preRoomy = null;                     // moved by hand: its own size now
         const rect = card.getBoundingClientRect();
         if (!card.classList.contains("floating")) {
@@ -10775,7 +10756,7 @@
         headerEl.addEventListener("pointermove", move);
         headerEl.addEventListener("pointerup", up);
         headerEl.addEventListener("pointercancel", up);
-      });
+      }
       // (There used to be a SECOND dblclick listener here, re-docking the
       // window. Both fired on the same double-click and undid each other:
       // drag a window somewhere, expand it, restore it, and it came back in
@@ -22285,12 +22266,53 @@ let SIMPLIFY_TARGET = 10000;
     }
     function openMakeupTray() {
       const card = $("makeup"), frame = $("makeup-frame");
+      const reopen = !card.classList.contains("open") && !!frame.src;
       if (!frame.src) frame.src = makeupSrc();
-      const wasOpen = card.classList.contains("open");
+      if (!card.classList.contains("open")) makeupFramed = false;
       toggleCard(card, null, true);
-      // a whole app: it opens filling the screen (the max button gives it back
-      // its own size); a column-sized window squeezes it into its phone layout
-      if (!wasOpen && !card.classList.contains("expanded")) toggleExpand(card);
+      // opened again: the app sends its tray over again (the plate may hold
+      // something else by now)
+      if (reopen) frame.contentWindow?.postMessage({ type: "makeup:host", canSend: !!orcaTab || !!window.brepcodeDesktop?.openInSlicer, label: orcaTab ? "Send to plate" : "Open in slicer", plate: true }, "*");
+    }
+    // The tray on THIS plate. The app (in the window) is only the settings; every
+    // build it posts one binary STL per distinct mesh and where each piece sits,
+    // and here that becomes an assembly: BREPcode's own explode, Parts list,
+    // export and Send to plate then work on it. While a build is running the
+    // newest design waits, and only the newest is built next.
+    let makeupPending = null, makeupBusy = false, makeupFramed = false;
+    const makeupCode = (m) => {
+      const n = (v) => +(+v).toFixed(3);
+      const mesh = (p) => `importedMesh(${JSON.stringify(p.file)})`;
+      const rows = m.parts.map((p) => `  ${JSON.stringify(p.name)}: { shape: ${p.clear ? `glass(${p.clear}, ${mesh(p)})` : mesh(p)}, color: "${p.color}",`
+        + `${p.spool ? ` finish: "${p.spool}",` : ""} place: { translate: [${n(-m.width / 2)}, ${n(-m.depth / 2)}, ${n(p.z)}] }, explode: [0, 0, ${p.level * 40}] },`);
+      const title = String(m.title || "").replace(/\s+/g, " ").slice(0, 60);
+      return `// Makeup tray: ${title}\n`
+        + `// Made in Toolbox › Makeup tray, which rewrites this as you change it.\n`
+        + `// Original model and idea by @catchthatgloww (instagram.com/catchthatgloww).\n`
+        + `return assembly({\n${rows.join("\n")}\n});\n`;
+    };
+    async function showMakeupModel(m) {
+      if (makeupBusy) { makeupPending = m; return; }
+      makeupBusy = true;
+      try {
+        for (const f of m.files || []) dsl.registerImport(f.name, new Uint8Array(f.bytes));
+        if (!makeupFramed) {
+          framedRadius = 0;                  // a new model: frame it, whatever was there before
+          toggleCard(panel, openBtn, false);   // the tray is what to look at, not its code
+          makeupFramed = true;
+        }
+        modelName = `Makeup tray`; paintName();
+        await applyGeneratedCode(makeupCode(m), { show: "none" });
+        if (m.explode > 0) window.brepscript.assembly?.setExplode(m.explode);
+        // a tray more or a tray less is worth a refit (the usual rule waits for 1.8x),
+        // in the clear of the window it came from; a camera the user moved stays put
+        frameModel(modelGroup, { grow: 1.12 });
+      } catch (err) {
+        setStatus("err", `Makeup tray: ${err.message || err}`);
+      } finally {
+        makeupBusy = false;
+        if (makeupPending) { const next = makeupPending; makeupPending = null; showMakeupModel(next); }
+      }
     }
     // Last tray designed in the app (it saves a small picture on this origin).
     function paintMakeupThumb() {
@@ -22310,8 +22332,14 @@ let SIMPLIFY_TARGET = 10000;
       const reply = (msg) => frame.contentWindow.postMessage(msg, "*");
       if (d.type === "makeup:hello") {
         const canSend = !!orcaTab || !!window.brepcodeDesktop?.openInSlicer;
-        reply({ type: "makeup:host", canSend, label: orcaTab ? "Send to plate" : "Open in slicer" });
+        reply({ type: "makeup:host", canSend, label: orcaTab ? "Send to plate" : "Open in slicer", plate: true });
         paintMakeupThumb();
+      } else if (d.type === "makeup:model" && Array.isArray(d.parts)) {
+        showMakeupModel(d);
+      } else if (d.type === "makeup:explode") {
+        window.brepscript.assembly?.setExplode(+d.t || 0);
+        clearTimeout(showMakeupModel.fit);
+        showMakeupModel.fit = setTimeout(() => frameModel(modelGroup, { grow: 1.12 }), 250);
       } else if (d.type === "makeup:thumb") {
         paintMakeupThumb();
       } else if (d.type === "makeup:send" && typeof d.base64 === "string") {
@@ -25343,10 +25371,11 @@ let SIMPLIFY_TARGET = 10000;
     // ------------------------------------------------------- cookie cutter
     //
     // One Toolbox row with two behaviours, chosen by what is already on the
-    // plate. There IS an outline — a traced photo, a polygon someone wrote —
-    // so the four kits expand under the row and cut around it at the size it
-    // already is. There is not, so the shape has to come from somewhere: the
-    // card opens on Iconify and the kits appear once one is picked.
+    // plate. There IS an outline (a traced photo, a polygon someone wrote) and
+    // the four kits expand under the row and cut around it at the size it
+    // already is. There is not, and the cookie cutter panel opens: a shelf of
+    // shapes and a search, the kit and the dials, the cutter built on the plate
+    // beside it as they change (viewer/cutterdoor.js).
     //
     // The outline is read from the SOURCE, not from the built mesh. Slicing
     // geometry would need the kernel, a finished build, and a guess about
@@ -25355,13 +25384,9 @@ let SIMPLIFY_TARGET = 10000;
     {
       const cutterCard = $("cutter"), cutterRow = $("cutter-row");
       const subRows = $("cutter-sub-rows"), rowHint = $("cutter-row-hint");
-      const grid = $("cutter-grid"), stat = $("cutter-stat"), opts = $("cutter-opts");
-      const sizeIn = $("cutter-size"), sizeOut = $("cutter-size-o");
 
       let CK = null;                          // the generators, loaded on first use
       const getCK = async () => (CK ??= await import("./cutterkit.js"));
-      let iconSrc = null;                     // the chosen icon's SVG text
-      let iconLoops = null;                   // ...as loops, at the current size
 
       const span = (loops) => {
         let lo = Infinity, hi = -Infinity, lo2 = Infinity, hi2 = -Infinity;
@@ -25372,126 +25397,108 @@ let SIMPLIFY_TARGET = 10000;
         return Math.round(Math.max(hi - lo, hi2 - lo2));
       };
 
-      // The cutter's own choices (blade, handle, bars, mirror), remembered
-      // between visits. Every way of making a kit goes through emit(), so an
-      // outline already on the plate gets them as well as a searched icon.
+      // The cutter's own choices (size, blade, handle, bars, mirror, kit),
+      // remembered between visits. The panel sets them; the kits under the
+      // Toolbox row read them too, so an outline already on the plate gets
+      // the same blade as a searched icon.
       const CUTTER_KEY = "brepcode-cutter-opts";
       const cutterPrefs = (() => { try { return JSON.parse(localStorage.getItem(CUTTER_KEY)) || {}; } catch { return {}; } })();
-      const cutterExtras = () => ({
-        height: +$("cutter-height").value, wall: +$("cutter-wall").value, sharp: $("cutter-sharp").checked,
-        handle: $("cutter-handle").value || "standard", bars: +$("cutter-bars").value || 0, mirror: $("cutter-mirror").checked,
-      });
-      const paintCutterOpts = () => {
-        $("cutter-height-o").textContent = `${+$("cutter-height").value} mm`;
-        $("cutter-wall-o").textContent = `${(+$("cutter-wall").value).toFixed(1)} mm`;
+      const savePrefsCutter = (o) => {
+        Object.assign(cutterPrefs, o);
+        try { localStorage.setItem(CUTTER_KEY, JSON.stringify(cutterPrefs)); } catch { /* a preference only */ }
       };
-      let cutterOptsFilled = false;         // the remembered choices are applied once, not over what was just set
-      async function fillCutterOpts() {
-        if (cutterOptsFilled) return;
-        const { HANDLES, BARS } = await getCK();
-        cutterOptsFilled = true;
-        const fill = (sel, items) => {
-          if (sel.options.length) return;
-          for (const it of items) {
-            const o = document.createElement("option");
-            o.value = String(it.id);
-            o.textContent = it.blurb ? `${it.label}: ${it.blurb}` : it.label;
-            sel.appendChild(o);
-          }
-        };
-        fill($("cutter-handle"), HANDLES);
-        fill($("cutter-bars"), BARS);
-        if (Number.isFinite(+cutterPrefs.height)) $("cutter-height").value = cutterPrefs.height;
-        if (Number.isFinite(+cutterPrefs.wall)) $("cutter-wall").value = cutterPrefs.wall;
-        $("cutter-sharp").checked = !!cutterPrefs.sharp;
-        $("cutter-mirror").checked = !!cutterPrefs.mirror;
-        if (HANDLES.some((h) => h.id === cutterPrefs.handle)) $("cutter-handle").value = cutterPrefs.handle;
-        if (BARS.some((b) => b.id === +cutterPrefs.bars)) $("cutter-bars").value = String(+cutterPrefs.bars);
-        paintCutterOpts();
-      }
-      for (const id of ["cutter-height", "cutter-wall", "cutter-sharp", "cutter-handle", "cutter-bars", "cutter-mirror"]) {
-        $(id).addEventListener("input", () => {
-          paintCutterOpts();
-          try { localStorage.setItem(CUTTER_KEY, JSON.stringify(cutterExtras())); } catch { /* a preference only */ }
-        });
-      }
-      async function emit(kind, loops, extra = {}, { showCode = true } = {}) {
-        const { makeKit } = await getCK();
-        try {
-          await fillCutterOpts();
-          framedRadius = 0;             // a new model: frame it, whatever was there before
-          await ensureOutliner().catch(() => {});
-          // from the door the cutter is what to look at: the editor steps aside
-          if (!showCode) toggleCard(panel, openBtn, false);
-          applyGeneratedCode(makeKit(kind, loops, { ...cutterExtras(), ...extra }), showCode ? {} : { show: "none" });
-          if (showCode) toggleCard(panel, openBtn, true);
-        } catch (err) {
-          // A refused outline is the interesting failure — holes with nothing
-          // around them, a two-point loop — and it says which, so say it
-          // rather than leaving a button that looks broken.
-          setStatus("err", String(err.message || err));
-        }
-      }
 
-      // The front door (viewer/cutterdoor.js): a shelf of popular shapes, each
-      // one click from being a cutter on the plate, and "Design your own",
-      // which is the search card below. From brepcode.com/cutter, and from
-      // the Toolbox row when there is no outline on the plate to start from.
-      let outliner = null;                    // cutteroutline.js and its 2D kernel, once a drawing is traced
-      // The kit's offset()s, done by that 2D kernel: a rim grown round a tight
-      // notch then has no inside-out loop to print as a spur. Loaded before a
-      // kit is written, and when a saved kit is what the page opens on.
+      // The kit's 2D work (walls, rims, bars, a drawing's silhouette) is done
+      // by Clipper, through manifold-3d's CrossSection (viewer/cutteroutline.js).
+      let outliner = null;
       async function ensureOutliner() {
         if (!outliner) {
           const O = await import("./cutteroutline.js");
-          outliner = { O, CS: await O.loadCross() };
-          setPolygonOffsetter(O.makeOffsetter(outliner.CS));
+          const CS = await O.loadCross();
+          outliner = { O, CS, clip: O.kitClip(CS) };
+          // a saved kit from before kits were BREPcode is OpenSCAD: its offset()s
+          // get the same clipper, so a rim round a tight notch has no spur
+          setPolygonOffsetter(O.makeOffsetter(CS));
         }
         return outliner;
       }
       if (KIT_HEAD.test(code.value)) ensureOutliner().catch(() => {});
+
+      // Write the kit and build it. The panel calls this on every change; while
+      // one is building the newest waits, and only the newest is built next.
+      let emitBusy = false, emitNext = null;
+      async function emit(kind, loops, extra = {}, { showCode = true, fresh = true } = {}) {
+        if (emitBusy) { emitNext = [kind, loops, extra, { showCode, fresh }]; return; }
+        emitBusy = true;
+        try {
+          const [{ makeKit }, { clip }] = await Promise.all([getCK(), ensureOutliner()]);
+          if (fresh) framedRadius = 0;    // a new shape or kit: frame it, whatever was there before
+          const src = makeKit(kind, loops, { ...cutterPrefs, ...extra, clip });
+          await applyGeneratedCode(src, showCode ? {} : { show: "none" });
+          if (showCode) toggleCard(panel, openBtn, true);
+        } catch (err) {
+          // A refused outline is the interesting failure (holes with nothing
+          // around them, a two-point loop) and it says which, so say it
+          // rather than leaving a panel that looks broken.
+          setStatus("err", String(err.message || err));
+        } finally {
+          emitBusy = false;
+          if (emitNext) { const n = emitNext; emitNext = null; emit(...n); }
+        }
+      }
+
+      // ---- the panel
+      let studio = null;
       async function openCutterDoor({ focusSearch = false } = {}) {
-        let D;
-        try { D = await import("./cutterdoor.js"); } catch { openSearchCard(); return; }
-        const K = await getCK();
-        await fillCutterOpts();
-        D.showCutterDoor({
-          kinds: K.KINDS.map((k) => ({ id: k.id, label: k.label, blurb: k.blurb })),
-          handles: K.HANDLES, bars: K.BARS, opts: cutterExtras(), focusSearch,
-          // the search and the tracing happen in the door itself, so what it
-          // finds is drawn as cutters there, not as a strip of icons in a card
-          tools: {
-            searchIcons: K.searchIcons, iconSvg: K.iconSvg, iconSvgs: K.iconSvgs, iconPreview: K.iconPreview, scaleLoops: K.scaleLoops,
-            // a drawing's ink (fills, and strokes at their width) as one region,
-            // then its silhouette at print size: viewer/cutteroutline.js
-            svgToLoops: async (text, o) => {
-              const [S, { O, CS }] = await Promise.all([import("./svg.js"), ensureOutliner()]);
-              return O.inkLoops(CS, await S.svgParts(text), o);
+        const [D, K] = await Promise.all([import("./cutterdoor.js"), getCK()]);
+        const first = !studio;
+        if (first) {
+          studio = D.mountCutterStudio($("cutter-body"), {
+            kinds: K.KINDS.map((k) => ({ id: k.id, label: k.label, short: k.short, blurb: k.blurb })),
+            handles: K.HANDLES, bars: K.BARS, opts: cutterPrefs,
+            // the search and the tracing happen in the panel itself, so what it
+            // finds is drawn as cutters there, not as a strip of icons
+            tools: {
+              searchIcons: K.searchIcons, iconSvg: K.iconSvg, iconSvgs: K.iconSvgs, iconPreview: K.iconPreview, scaleLoops: K.scaleLoops,
+              // a drawing's ink (fills, and strokes at their width) as one region,
+              // then its silhouette at print size: viewer/cutteroutline.js
+              svgToLoops: async (text, o) => {
+                const [S, { O, CS }] = await Promise.all([import("./svg.js"), ensureOutliner()]);
+                return O.inkLoops(CS, await S.svgParts(text), o);
+              },
+              outline: (loops, o) => (outliner ? outliner.O.cutterOutline(outliner.CS, loops, o).loops : loops),
             },
-            outline: (loops, o) => (outliner ? outliner.O.cutterOutline(outliner.CS, loops, o).loops : loops),
-          },
-          onMake: async ({ loops, label, kind, size, opts: o }) => {
-            // what was chosen in the door is what the Toolbox remembers
-            $("cutter-height").value = o.height;
-            $("cutter-sharp").checked = !!o.sharp;
-            $("cutter-mirror").checked = !!o.mirror;
-            $("cutter-handle").value = o.handle;
-            $("cutter-bars").value = String(o.bars);
-            $("cutter-height").dispatchEvent(new Event("input"));
-            const what = K.KINDS.find((k) => k.id === kind)?.label || "Cutter";
-            modelName = `${label} ${what.toLowerCase()}`.slice(0, 60); ownName(modelName); paintName();
-            // from the door the cutter is what to look at: the editor stays
-            // as it was rather than opening over half of it
-            await emit(kind, loops, { size }, { showCode: false });
-            hint.innerHTML = `<b>${esc(label)}</b>, as a ${esc(what.toLowerCase())}, ${size} mm across. It prints as it stands: rim on the plate, no supports. Change its numbers in the code, or open <b>Toolbox › Cookie cutter</b> for another.`;
-          },
-          // a photo or a drawing goes to the tracer; the outline it leaves on
-          // the plate is what Toolbox › Cookie cutter then cuts round
-          onPicture: () => {
-            $("trace-file").click();
-            hint.innerHTML = "Trace the picture, then open <b>Toolbox › Cookie cutter</b>: it makes the cutter from the outline on the plate.";
-          },
-        });
+            onTitle: (t) => { $("cutter-sub").textContent = t; },
+            onChange: async ({ loops, label, kind, size, opts: o, fresh }) => {
+              savePrefsCutter(o);
+              const what = K.KINDS.find((k) => k.id === kind)?.label || "Cutter";
+              modelName = `${label} ${what.toLowerCase()}`.slice(0, 60); ownName(modelName); paintName();
+              await emit(kind, loops, { size, label }, { showCode: false, fresh });
+              hint.innerHTML = `<b>${esc(label)}</b>, as a ${esc(what.toLowerCase())}, ${size} mm across. It prints as it stands: rim on the plate, no supports. It is drawn mirrored, because you turn it over to cut.`;
+            },
+            // a photo or a drawing goes to the tracer; the outline it leaves on
+            // the plate is what Toolbox › Cookie cutter then cuts round
+            onPicture: (file) => {
+              const input = $("trace-file");
+              if (file) {
+                const dt = new DataTransfer();
+                dt.items.add(file);
+                input.files = dt.files;
+                input.dispatchEvent(new Event("change", { bubbles: true }));
+              } else input.click();
+              hint.innerHTML = "Trace the picture, then open <b>Toolbox › Cookie cutter</b>: it makes the cutter from the outline on the plate.";
+            },
+          });
+        }
+        const wasOpen = cutterCard.classList.contains("open");
+        toggleCard(cutterCard, null, true);
+        // the cutter is what to look at: the editor steps aside, and an empty
+        // plate (or one holding something else) gets the chosen shape at once
+        if (!wasOpen) {
+          toggleCard(panel, openBtn, false);
+          if (!KIT_HEAD.test(code.value)) studio.start();
+        }
+        if (focusSearch) studio.focusSearch();
       }
       window.brepscript = window.brepscript || {};
       window.brepscript.openCutterDoor = openCutterDoor;
@@ -25513,19 +25520,9 @@ let SIMPLIFY_TARGET = 10000;
           });
           subRows.appendChild(b);
         }
-        const other = document.createElement("button");
-        other.innerHTML = `<svg viewBox="0 0 16 16" width="14" height="14" fill="none"
-          stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.3" /><path d="M10.2 10.2 14 14" /></svg>
-          <span><b>Search an icon instead…</b><small>ignore what is on the plate</small></span>`;
-        other.addEventListener("click", () => {
-          toolsMenu.classList.remove("open");
-          subRows.classList.remove("open");
-          openSearch();
-        });
-        subRows.appendChild(other);
         const shelf = document.createElement("button");
-        shelf.innerHTML = `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 1.8l1.8 3.9 4.2.5-3.1 2.9.8 4.2L8 11.2 4.3 13.3l.8-4.2L2 6.2l4.2-.5z"/></svg>
-          <span><b>Popular shapes…</b><small>star, heart, tree and more, ready made</small></span>`;
+        shelf.innerHTML = `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="7" cy="7" r="4.3" /><path d="M10.2 10.2 14 14" /></svg>
+          <span><b>Another shape…</b><small>popular shapes, or search for one</small></span>`;
         shelf.addEventListener("click", () => {
           toolsMenu.classList.remove("open");
           subRows.classList.remove("open");
@@ -25534,14 +25531,6 @@ let SIMPLIFY_TARGET = 10000;
         subRows.appendChild(shelf);
       }
 
-      // Searching is the door, with the caret in its search box. The small
-      // card is only what is left if the door's module cannot be loaded.
-      function openSearchCard() {
-        toggleCard(cutterCard, null, true);
-        $("cutter-q").focus();
-      }
-      const openSearch = () => openCutterDoor({ focusSearch: true });
-
       cutterRow.addEventListener("click", async (e) => {
         e.stopPropagation();
         const { loopsFromCode } = await getCK();
@@ -25549,7 +25538,7 @@ let SIMPLIFY_TARGET = 10000;
         if (!loops.length) {
           toolsMenu.classList.remove("open");
           subRows.classList.remove("open");
-          openCutterDoor();            // nothing on the plate to cut around: the shelf, with the search under it
+          openCutterDoor();            // nothing on the plate to cut around: the panel
           return;
         }
         const open = !subRows.classList.contains("open");
@@ -25569,7 +25558,7 @@ let SIMPLIFY_TARGET = 10000;
         if (open) subRows.lastElementChild?.scrollIntoView({ block: "nearest" });
       });
       // The hint advertises what the row will DO, so it has to be right before
-      // the menu is on screen — not after someone has clicked to find out.
+      // the menu is on screen, not after someone has clicked to find out.
       $("tools-btn").addEventListener("click", async () => {
         subRows.classList.remove("open");
         cutterRow.setAttribute("aria-expanded", "false");
@@ -25578,100 +25567,11 @@ let SIMPLIFY_TARGET = 10000;
         const loops = loopsFromCode(code.value);
         const solid = loops.filter((l) => !l.hole).length;
         rowHint.textContent = !loops.length
-          ? "search an icon — blade, stamp, stencil or roller"
+          ? "shapes and search: blade, stamp, stencil or roller"
           : solid > 1
             ? `${solid} pieces on the plate, ${span(loops)} mm across`
             : `cut around the ${span(loops)} mm outline on the plate`;
       });
-
-      // ---- icon search
-      let searchSeq = 0;
-      async function runSearch() {
-        const q = $("cutter-q").value.trim();
-        if (!q) return;
-        const mine = ++searchSeq;
-        stat.textContent = "Searching…";
-        grid.textContent = "";
-        try {
-          const { searchIcons, iconPreview } = await getCK();
-          const names = await searchIcons(q);
-          if (mine !== searchSeq) return;     // a later search already answered
-          stat.textContent = names.length
-            ? `${names.length} icon${names.length === 1 ? "" : "s"} — pick one`
-            : `nothing for "${q}" — try a plainer word`;
-          for (const name of names) {
-            const b = document.createElement("button");
-            b.title = name;
-            const img = document.createElement("img");
-            img.src = iconPreview(name, 48);
-            img.alt = name;
-            img.loading = "lazy";
-            b.appendChild(img);
-            b.addEventListener("click", () => pickIcon(name, b));
-            grid.appendChild(b);
-          }
-        } catch (err) {
-          if (mine !== searchSeq) return;
-          stat.textContent = `Icon search failed — ${err.message || err}`;
-        }
-      }
-      $("cutter-go").addEventListener("click", runSearch);
-      $("cutter-q").addEventListener("keydown", (e) => {
-        if (e.key === "Enter") { e.preventDefault(); runSearch(); }
-      });
-
-      async function reloops() {
-        const { svgToLoops } = await import("./svg.js");
-        iconLoops = await svgToLoops(iconSrc, { maxSize: +sizeIn.value });
-        return iconLoops;
-      }
-
-      async function pickIcon(name, btn) {
-        for (const b of grid.querySelectorAll("button")) b.classList.toggle("active", b === btn);
-        stat.textContent = `Loading ${name}…`;
-        try {
-          const { iconSvg } = await getCK();
-          iconSrc = await iconSvg(name);
-          await reloops();
-          $("cutter-sub").textContent = name;
-          opts.hidden = false;
-          await fillKinds();
-          const { pieceNote } = await getCK();
-          // Say the cost BEFORE the click, not after: this is the difference
-          // between a wait and an apparent hang.
-          stat.textContent = pieceNote(iconLoops)
-            || `${iconLoops.length} loop${iconLoops.length === 1 ? "" : "s"} — pick a kit`;
-        } catch (err) {
-          // The common one is an outline-only icon, which has nothing to cut
-          // around. svgToLoops says exactly that, so pass it through.
-          opts.hidden = true;
-          stat.textContent = String(err.message || err);
-        }
-      }
-
-      async function fillKinds() {
-        const { KINDS } = await getCK();
-        await fillCutterOpts();
-        const box = $("cutter-kinds");
-        box.textContent = "";
-        for (const k of KINDS) {
-          const b = document.createElement("button");
-          b.innerHTML = "<b></b><small></small>";
-          b.querySelector("b").textContent = k.label;
-          b.querySelector("small").textContent = k.blurb;
-          b.addEventListener("click", async () => {
-            // Re-derive at the CURRENT slider value: the size can have moved
-            // since the icon was picked, and generating the old one would
-            // quietly ignore the control the user just used.
-            await reloops();
-            toggleCard(cutterCard, null, false);
-            emit(k.id, iconLoops, { size: +sizeIn.value });
-          });
-          box.appendChild(b);
-        }
-      }
-
-      sizeIn.addEventListener("input", () => { sizeOut.value = sizeIn.value; });
     }
 
     // "More tools" (⋮) overflow menu — the collapsed header buttons on narrow

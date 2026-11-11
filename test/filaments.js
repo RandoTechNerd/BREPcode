@@ -533,7 +533,8 @@ console.log("\na printed part looks printed, and a studio is somewhere to look a
   check("...that scale the light sliders rather than replace them", /keyLight\.intensity \*= st\.direct;/.test(HTML));
   check("...hide the grid and the CAD edge lines, and ink the dimensions",
     /!gridExploded && !stageOn\(\)/.test(HTML) && /outlineGroup\.visible = !st;/.test(HTML) && /dimMaterial\.color\.set\(ink \?\? DIM_INK\);/.test(HTML));
-  check("...and the workshop grid is still the default", /stage: "grid",/.test(HTML));
+  check("...and the bright studio is the default, the workshop grid a choice", /stage: "studio",/.test(HTML) && /<option value="grid">Workshop grid<\/option>/.test(HTML));
+  check("...which a saved blob from before moves to once, not every visit", /if \(!mat\.stage2\) \{/.test(HTML) && /mat\.stage2 = true;/.test(HTML));
 }
 
 console.log(`\n${pass} passed, ${fail} failed\n`);

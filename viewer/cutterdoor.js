@@ -1,16 +1,16 @@
-// The cookie-cutter front door (brepcode.com/cutter, ?cutter=1, and the Toolbox).
+// The cookie cutter panel (brepcode.com/cutter, ?cutter=1, and the Toolbox).
 //
 // Someone who arrives wanting a cookie cutter should see cookie cutters: a
-// shelf of popular shapes, each a picture of the cutter it makes, one click
-// from being on the plate. Under them, "Design your own": the icon search and
-// the choice of kit (cutter, cutter and stamp, stencil, roller), which is the
-// same card the Toolbox opens.
+// shelf of popular shapes, each a picture of what it makes, and the real
+// cutter building on the plate the moment one is picked. The search, the kit
+// (cutter, cutter and stamp, stencil, roller) and the dials are all in the one
+// side panel; whatever changes there, the plate follows.
 //
-// The shapes are DRAWN HERE, from a few lines of arithmetic each, not traced
-// from anyone's artwork: nothing to license, nothing to download, and each one
-// is a single clean outline, which is what makes a cutter that prints first
-// time. A star's points are rounded off a little and no neck is thinner than
-// the blade can cut, for the same reason.
+// The shelf's shapes are DRAWN HERE, from a few lines of arithmetic each, not
+// traced from anyone's artwork: nothing to license, nothing to download, and
+// each one is a single clean outline, which is what makes a cutter that prints
+// first time. A star's points are rounded off a little and no neck is thinner
+// than the blade can cut, for the same reason.
 //
 // PURE where it counts: EXAMPLES and previewSvg() touch no DOM, so the shapes
 // are tested as geometry (closed, simple, a sensible size) and built through
@@ -363,90 +363,50 @@ const tintOf = (i) => ({ tint: TINTS[i % TINTS.length][0], top: TINTS[i % TINTS.
 // shelf's shapes are known at a glance and keep the showier low angle.
 const FOUND_VIEW = { squash: 0.78, height: 8 };
 
-const STUDIO = "radial-gradient(120% 95% at 50% 12%, #ffffff 0%, #f4f2ef 46%, #dfdcd6 100%)";
 const CSS = `
-#ck-door { position: fixed; inset: 0; z-index: 100200; display: flex; align-items: center; justify-content: center;
-  background: rgba(6, 8, 14, .68); backdrop-filter: blur(10px) saturate(1.2); padding: 18px; }
-#ck-door .ck-box { width: min(1120px, 100%); height: min(820px, 100%); display: flex; flex-direction: column; border-radius: 22px; overflow: hidden;
-  background: linear-gradient(180deg, #171d2c 0%, #10141f 100%); color: #e9eefb; border: 1px solid rgba(255, 255, 255, .09);
-  box-shadow: 0 40px 120px rgba(0, 0, 0, .62), inset 0 1px 0 rgba(255, 255, 255, .07); font: 14px system-ui, sans-serif; }
-#ck-door .ck-head { display: flex; align-items: center; gap: 18px; padding: 18px 22px 16px; border-bottom: 1px solid rgba(255, 255, 255, .07); flex: none; }
-#ck-door .ck-title { flex: none; }
-#ck-door h2 { margin: 0; font-size: 21px; font-weight: 700; letter-spacing: -.01em; }
-#ck-door .ck-sub { color: #93a1bd; margin: 2px 0 0; font-size: 12.5px; }
-#ck-door .ck-search { flex: 1; position: relative; min-width: 0; }
-#ck-door .ck-search svg { position: absolute; left: 14px; top: 50%; transform: translateY(-50%); color: #93a1bd; pointer-events: none; }
-#ck-door .ck-q { width: 100%; box-sizing: border-box; height: 44px; border-radius: 14px; padding: 0 14px 0 42px; font: 15px system-ui, sans-serif;
-  color: #f2f5fd; background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .11); outline: none; transition: border-color .15s, box-shadow .15s, background .15s; }
-#ck-door .ck-q::placeholder { color: #7f8dab; }
-#ck-door .ck-q:focus { border-color: #7f9bff; background: rgba(255, 255, 255, .09); box-shadow: 0 0 0 4px rgba(96, 130, 255, .2); }
-#ck-door .ck-x { flex: none; width: 36px; height: 36px; border-radius: 12px; border: 0; background: rgba(255, 255, 255, .06); color: #b8c3da; font-size: 20px; cursor: pointer; line-height: 1; }
-#ck-door .ck-x:hover { background: rgba(255, 255, 255, .13); color: #fff; }
-#ck-door .ck-main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 356px; }
-#ck-door .ck-left { min-height: 0; overflow: auto; padding: 16px 20px 20px 22px; }
-#ck-door .ck-bar { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; min-height: 26px; color: #93a1bd; font-size: 12.5px; }
-#ck-door .ck-bar b { color: #e9eefb; font-size: 13px; font-weight: 650; }
-#ck-door .ck-chip { border: 1px solid rgba(255, 255, 255, .14); background: transparent; color: #cfd8ec; border-radius: 999px; padding: 4px 11px; font: 600 12px system-ui, sans-serif; cursor: pointer; }
-#ck-door .ck-chip:hover { background: rgba(255, 255, 255, .08); }
-#ck-door .ck-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(148px, 1fr)); gap: 14px; }
-#ck-door .ck-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 8px 11px; cursor: pointer;
-  border-radius: 18px; border: 0; background: ${STUDIO}; color: #1b2230; font: inherit;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 8px 22px rgba(0, 0, 0, .34);
-  transition: transform .16s cubic-bezier(.2, .8, .2, 1), box-shadow .16s ease; }
-#ck-door .ck-card:hover, #ck-door .ck-card:focus-visible { transform: translateY(-3px); outline: none;
-  box-shadow: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 16px 34px rgba(0, 0, 0, .46); }
-#ck-door .ck-card[aria-pressed="true"] { box-shadow: 0 0 0 3px #7f9bff, 0 0 0 7px rgba(110, 140, 255, .24), 0 16px 34px rgba(0, 0, 0, .46); }
-#ck-door .ck-card svg, #ck-door .ck-card .ck-wait { width: 132px; height: 132px; }
-#ck-door .ck-card .ck-wait { display: block; border-radius: 14px; background: linear-gradient(100deg, rgba(27, 34, 48, .05) 30%, rgba(27, 34, 48, .12) 50%, rgba(27, 34, 48, .05) 70%) 0 0 / 300% 100%; animation: ck-wait 1.1s linear infinite; }
-@keyframes ck-wait { to { background-position: -150% 0; } }
-#ck-door .ck-card b { font-size: 13.5px; font-weight: 650; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#ck-door .ck-card small { font-size: 11.5px; color: #636d7d; text-align: center; }
-#ck-door .ck-card.ck-bad { opacity: .38; cursor: not-allowed; transform: none; }
-#ck-door .ck-empty { color: #93a1bd; padding: 40px 10px; text-align: center; }
-#ck-door .ck-hero { min-height: 0; overflow: auto; padding: 16px 22px 18px 16px; border-left: 1px solid rgba(255, 255, 255, .07); background: rgba(255, 255, 255, .025);
-  display: flex; flex-direction: column; gap: 12px; }
-#ck-door .ck-stage { position: relative; flex: none; border-radius: 20px; background: ${STUDIO}; display: flex; align-items: center; justify-content: center;
-  aspect-ratio: 1 / .78; box-shadow: 0 1px 0 rgba(255, 255, 255, .9) inset, 0 14px 34px rgba(0, 0, 0, .42); overflow: hidden; }
-#ck-door .ck-stage svg { width: auto; height: 100%; max-width: 100%; }
-#ck-door .ck-tag { position: absolute; left: 12px; bottom: 10px; right: 12px; display: flex; justify-content: space-between; gap: 8px;
-  font: 600 11px system-ui, sans-serif; color: #4d5766; white-space: nowrap; }
-#ck-door .ck-name { font-size: 17px; font-weight: 700; margin: 2px 0 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#ck-door .ck-kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-#ck-door .ck-kinds button { text-align: left; min-width: 0; border: 1px solid rgba(255, 255, 255, .11); background: rgba(255, 255, 255, .03); color: #e9eefb;
-  border-radius: 12px; padding: 7px 10px; font: 600 12.5px system-ui, sans-serif; cursor: pointer; }
-#ck-door .ck-kinds button:hover { background: rgba(255, 255, 255, .08); }
-#ck-door .ck-kinds button[aria-pressed="true"] { background: linear-gradient(180deg, #6f8dff, #4f6ef0); border-color: transparent; color: #fff; box-shadow: 0 6px 16px rgba(79, 110, 240, .4); }
-#ck-door .ck-kinds small { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 400; font-size: 10.5px; opacity: .78; margin-top: 1px; }
-#ck-door .ck-opts { display: grid; grid-template-columns: auto 1fr auto; gap: 7px 10px; align-items: center; font-size: 12.5px; color: #b8c3da; }
-#ck-door .ck-opts output { color: #e9eefb; font-variant-numeric: tabular-nums; min-width: 46px; text-align: right; }
-#ck-door .ck-opts input[type=range] { width: 100%; accent-color: #7f9bff; }
-#ck-door .ck-opts select { grid-column: 2 / 4; background: rgba(255, 255, 255, .06); color: #e9eefb; border: 1px solid rgba(255, 255, 255, .11); border-radius: 9px; padding: 5px 8px; font: inherit; }
-#ck-door .ck-opts select option { color: #111; }
-#ck-door .ck-checks { grid-column: 1 / 4; display: flex; gap: 16px; }
-#ck-door .ck-checks label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-#ck-door .ck-checks input { accent-color: #7f9bff; }
-#ck-door [data-cutter-only][hidden] { display: none; }
-#ck-door .ck-make { margin-top: auto; border: 0; border-radius: 14px; padding: 13px 16px; font: 700 15px system-ui, sans-serif; cursor: pointer; color: #fff;
-  background: linear-gradient(180deg, #7391ff, #4a68ee); box-shadow: 0 10px 26px rgba(74, 104, 238, .45), inset 0 1px 0 rgba(255, 255, 255, .3); transition: transform .12s, filter .12s; }
-#ck-door .ck-make:hover { filter: brightness(1.08); transform: translateY(-1px); }
-#ck-door .ck-note { color: #93a1bd; font-size: 11.5px; line-height: 1.45; margin: 0; }
-#ck-door .ck-own { display: flex; gap: 8px; }
-#ck-door .ck-ghost { flex: 1; border: 1px solid rgba(255, 255, 255, .13); border-radius: 11px; padding: 8px 10px; font: 600 12.5px system-ui, sans-serif;
-  cursor: pointer; background: transparent; color: #cfd8ec; }
-#ck-door .ck-ghost:hover { background: rgba(255, 255, 255, .08); }
-@media (max-width: 860px) {
-  #ck-door { padding: 0; }
-  #ck-door .ck-box { height: 100%; border-radius: 0; }
-  #ck-door .ck-head { flex-wrap: wrap; gap: 10px; padding: 12px 14px; }
-  #ck-door .ck-title { flex: 1; } #ck-door .ck-sub { display: none; }
-  #ck-door .ck-search { order: 3; flex-basis: 100%; }
-  #ck-door .ck-main { display: flex; flex-direction: column; overflow: auto; }
-  #ck-door .ck-left, #ck-door .ck-hero { overflow: visible; padding: 14px; }
-  #ck-door .ck-hero { order: -1; border-left: 0; border-bottom: 1px solid rgba(255, 255, 255, .07); }
-  #ck-door .ck-stage { aspect-ratio: 1 / .62; } #ck-door .ck-stage svg { width: auto; height: 100%; }
-  #ck-door .ck-grid { grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); }
-  #ck-door .ck-card svg, #ck-door .ck-card .ck-wait { width: 104px; height: 104px; }
-}
+#cutter-body.ck { display: flex; flex-direction: column; min-height: 0; padding: 0; overflow: hidden; font-size: 12.5px; }
+.ck .ck-top { flex: none; padding: 10px 12px 8px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid var(--border); }
+.ck .ck-search { position: relative; }
+.ck .ck-search svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--muted2); pointer-events: none; }
+.ck .ck-q { width: 100%; box-sizing: border-box; height: 34px; border-radius: 9px; padding: 0 10px 0 32px; font: inherit; font-size: 13px;
+  color: inherit; background: var(--input-bg, rgba(255, 255, 255, .05)); border: 1px solid var(--border); outline: none; }
+.ck .ck-q:focus { border-color: var(--accent, #5b8cff); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent, #5b8cff) 22%, transparent); }
+.ck .ck-kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; padding: 3px; border-radius: 10px; background: color-mix(in srgb, var(--border) 45%, transparent); }
+.ck .ck-kinds button { min-width: 0; border: 0; border-radius: 7px; padding: 5px 4px; background: none; color: inherit; font: 600 11.5px system-ui, sans-serif;
+  cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .8; }
+.ck .ck-kinds button:hover { opacity: 1; background: var(--hover-strong); }
+.ck .ck-kinds button[aria-pressed="true"] { opacity: 1; background: var(--accent, #4f6ef0); color: #fff; }
+.ck .ck-shelf { flex: 1 1 auto; min-height: 120px; overflow: auto; padding: 8px 12px 12px; }
+.ck .ck-bar { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; color: var(--muted2); font-size: 11.5px; min-height: 16px; }
+.ck .ck-bar b { color: inherit; font-weight: 650; color: var(--text, inherit); }
+.ck .ck-bar button { margin-left: auto; border: 0; background: none; color: var(--accent, #6f8dff); font: inherit; cursor: pointer; padding: 0; }
+.ck .ck-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); gap: 8px; }
+.ck .ck-card { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 4px 7px; min-width: 0;
+  border-radius: 12px; border: 1px solid transparent; background: ${"radial-gradient(120% 95% at 50% 12%, #ffffff 0%, #f1efeb 55%, #dedad3 100%)"};
+  color: #1b2230; font: inherit; cursor: pointer; transition: transform .14s cubic-bezier(.2, .8, .2, 1), box-shadow .14s; }
+.ck .ck-card:hover, .ck .ck-card:focus-visible { transform: translateY(-2px); box-shadow: 0 8px 18px rgba(0, 0, 0, .3); outline: none; }
+.ck .ck-card[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent, #6f8dff), 0 0 0 5px color-mix(in srgb, var(--accent, #6f8dff) 25%, transparent); }
+.ck .ck-card svg, .ck .ck-card .ck-wait { width: 100%; max-width: 104px; aspect-ratio: 1; height: auto; }
+.ck .ck-card .ck-wait { display: grid; place-items: center; }
+.ck .ck-card .ck-wait img { width: 54%; height: 54%; object-fit: contain; opacity: .35; animation: ck-wait 1.1s ease-in-out infinite alternate; }
+@keyframes ck-wait { from { opacity: .18; } to { opacity: .45; } }
+.ck .ck-card b { font-size: 11.5px; font-weight: 650; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ck .ck-card.ck-own { background: none; border: 1.5px dashed var(--border); color: inherit; justify-content: center; }
+.ck .ck-card.ck-own:hover { border-color: var(--accent, #6f8dff); }
+.ck .ck-own .ck-plus { width: 100%; max-width: 104px; aspect-ratio: 1; display: grid; place-items: center; font: 300 40px/1 system-ui, sans-serif; opacity: .7; }
+.ck .ck-own small { font-size: 10.5px; opacity: .7; text-align: center; line-height: 1.25; }
+.ck .ck-empty { color: var(--muted2); padding: 24px 6px; text-align: center; grid-column: 1 / -1; }
+.ck .ck-dials { flex: none; border-top: 1px solid var(--border); padding: 10px 12px 12px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 6px 10px; align-items: center; }
+.ck .ck-dials > span { color: var(--muted); }
+.ck .ck-dials output { font-variant-numeric: tabular-nums; min-width: 44px; text-align: right; }
+.ck .ck-dials input[type=range] { width: 100%; accent-color: var(--accent, #6f8dff); }
+.ck .ck-dials select { grid-column: 2 / 4; min-width: 0; background: var(--input-bg, rgba(255, 255, 255, .05)); color: inherit; border: 1px solid var(--border); border-radius: 7px; padding: 4px 6px; font: inherit; }
+.ck .ck-dials select option { color: #111; }
+.ck .ck-checks { grid-column: 1 / 4; display: flex; gap: 16px; flex-wrap: wrap; }
+.ck .ck-checks label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
+.ck [data-cutter-only][hidden], .ck [data-bars][hidden] { display: none; }
+.ck .ck-note { grid-column: 1 / 4; margin: 2px 0 0; color: var(--muted2); font-size: 11px; line-height: 1.4; }
+.ck .ck-note a { color: inherit; }
 `;
 
 const escHtml = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -454,81 +414,59 @@ const escHtml = (t) => String(t).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<"
 const iconLabel = (name) => { const t = String(name).split(":").pop().replace(/[-_]+/g, " ").trim(); return t.charAt(0).toUpperCase() + t.slice(1); };
 
 // What each searched drawing traced to, kept for as long as the page is open:
-// searching "cat" a second time, or reopening the window, draws at once.
+// searching "cat" a second time, or reopening the panel, draws at once.
 const TRACED = new Map();                                // icon name -> { loops, drawn, cut } or an Error
 
-// showCutterDoor({ kinds, kind, handles, bars, opts, tools, focusSearch, onMake, onPicture }) -> { close }
-//   One window: the search along the top, the shelf (or what the search found)
-//   on the left, each shape already drawn as the cutter it makes, and on the
-//   right the chosen one large, with the kit and the dials. Nothing is built
-//   until "Make it"; the picture follows every dial at once.
+// mountCutterStudio(host, { kinds, handles, bars, opts, tools, onChange, onPicture, onTitle }) -> { focusSearch, start }
+//   The cookie cutter as a side panel, the way the makeup tray is: the search
+//   and the kit along the top, the shapes (the shelf, or what a search found,
+//   each drawn as the thing the chosen kit makes) in the middle, the dials at
+//   the bottom, and the cutter itself built LIVE on the plate beside it. A
+//   click on a shape, a kit, a dial: the plate follows. Nothing to "make".
 //   kinds / handles / bars: cutterkit's KINDS, HANDLES and BARS.
-//   opts: the remembered { height, sharp, handle, bars, mirror }.
-//   tools: { searchIcons, iconSvg, iconPreview, svgToLoops, scaleLoops } (cutterkit.js and svg.js),
-//     and outline(loops, { detail }) (cutteroutline.js): a drawing's ink, at the size it
-//     will be printed, to the silhouette a cutter goes round. Without it loops pass as they are.
-//   onMake({ loops, label, kind, size, opts }): loops are at `size` mm.
-export function showCutterDoor({ kinds = [], kind = null, handles = [], bars = [], opts = {}, tools = {}, focusSearch = false, onMake, onPicture } = {}) {
+//   opts: the remembered { height, sharp, handle, bars, mirror, size, kind }.
+//   tools: { searchIcons, iconSvg, iconSvgs, iconPreview, svgToLoops, scaleLoops,
+//     outline(loops, { detail }) } (cutterkit.js, svg.js, cutteroutline.js).
+//   onChange({ loops, label, kind, size, opts, fresh }): loops are at `size` mm;
+//     fresh is true for a new shape or kit (worth a refit), false for a dial.
+//   onPicture(file?): a photo or a drawing goes to the page's tracer.
+//   onTitle(text): the panel header's subtitle.
+export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], opts = {}, tools = {}, onChange, onPicture, onTitle } = {}) {
   const st = {
-    kind: kind || kinds[0]?.id || "cutter", size: 70,
+    kind: kinds.some((k) => k.id === opts.kind) ? opts.kind : kinds[0]?.id || "cutter",
+    size: Number.isFinite(+opts.size) && +opts.size >= 30 ? +opts.size : 70,
     height: Number.isFinite(+opts.height) ? +opts.height : 15, sharp: !!opts.sharp, mirror: !!opts.mirror,
     handle: opts.handle || "standard", bars: +opts.bars || 0,
     sel: { key: EXAMPLES[0].id, label: EXAMPLES[0].label, loops: EXAMPLES[0].loops, n: 0 },
   };
-  document.getElementById("ck-door")?.remove();
-  if (!document.getElementById("ck-door-css")) {
+  if (!document.getElementById("ck-css")) {
     const css = document.createElement("style");
-    css.id = "ck-door-css";
+    css.id = "ck-css";
     css.textContent = CSS;
     document.head.appendChild(css);
   }
-  const el = document.createElement("div");
-  el.id = "ck-door";
-  el.setAttribute("role", "dialog");
-  el.setAttribute("aria-label", "Cookie cutters");
+  host.classList.add("ck");
   const options = (list, cur) => list.map((o) => `<option value="${escHtml(o.id)}"${String(o.id) === String(cur) ? " selected" : ""}>${escHtml(o.blurb ? `${o.label}: ${o.blurb}` : o.label)}</option>`).join("");
-  el.innerHTML = `<div class="ck-box">
-    <div class="ck-head">
-      <div class="ck-title"><h2>Cookie cutters</h2><p class="ck-sub">Pick a shape or search for one. Make it when it looks right.</p></div>
-      <label class="ck-search"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5 14 14"/></svg>
-        <input class="ck-q" type="search" placeholder="Search thousands of shapes: dinosaur, cat, snowflake, rocket…" autocomplete="off" spellcheck="false" aria-label="Search shapes" /></label>
-      <button type="button" class="ck-x" title="Close (Esc)" aria-label="Close">×</button>
+  host.innerHTML = `
+    <div class="ck-top">
+      <label class="ck-search"><svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="7" cy="7" r="4.6"/><path d="M10.5 10.5 14 14"/></svg>
+        <input class="ck-q" type="search" placeholder="Search shapes: dinosaur, cat, snowflake…" autocomplete="off" spellcheck="false" aria-label="Search shapes" /></label>
+      <div class="ck-kinds" role="group" aria-label="What to make">${kinds.map((k) => `<button type="button" data-kind="${escHtml(k.id)}" title="${escHtml(`${k.label}: ${k.blurb}`)}" aria-pressed="${k.id === st.kind}">${escHtml(k.short || k.label)}</button>`).join("")}</div>
     </div>
-    <div class="ck-main">
-      <div class="ck-left"><div class="ck-bar"></div><div class="ck-grid" aria-live="polite"></div></div>
-      <div class="ck-hero">
-        <div class="ck-stage"><div class="ck-pic"></div><div class="ck-tag"><span class="ck-dims"></span><span>rim down, no supports</span></div></div>
-        <p class="ck-name"></p>
-        <div class="ck-kinds" role="group" aria-label="What to make">${kinds.map((k) => `<button type="button" data-kind="${escHtml(k.id)}" aria-pressed="${k.id === st.kind}">${escHtml(k.label)}<small>${escHtml(k.blurb)}</small></button>`).join("")}</div>
-        <div class="ck-opts">
-          <span>Size</span><input type="range" data-o="size" min="30" max="160" value="${st.size}" aria-label="Size" /><output data-out="size"></output>
-          <span data-cutter-only>Blade</span><input data-cutter-only type="range" data-o="height" min="8" max="30" step="0.5" value="${st.height}" aria-label="Blade height" /><output data-cutter-only data-out="height"></output>
-          <span data-cutter-only>Handle</span><select data-cutter-only data-o="handle" aria-label="Handle">${options(handles, st.handle)}</select>
-          <span data-cutter-only data-bars>Bars</span><select data-cutter-only data-bars data-o="bars" aria-label="Centre bars">${options(bars, st.bars)}</select>
-          <div class="ck-checks"><label data-cutter-only><input type="checkbox" data-o="sharp"${st.sharp ? " checked" : ""} /> Sharp edge</label><label><input type="checkbox" data-o="mirror"${st.mirror ? " checked" : ""} /> Mirror</label></div>
-        </div>
-        <button type="button" class="ck-make">Make it</button>
-        <div class="ck-own">
-          <button type="button" class="ck-ghost" data-act="svg" title="A shape you drew: any SVG with a filled outline">Open an SVG</button>
-          <button type="button" class="ck-ghost" data-act="pic" title="A photo or a drawing (PNG, JPG): it is traced to an outline first">Trace a picture</button>
-        </div>
-        <p class="ck-note">Size, blade, edge, handle and bars stay editable as numbers in the code after it is made.</p>
-        <input type="file" class="ck-file" accept=".svg,image/svg+xml" hidden />
-      </div>
+    <div class="ck-shelf"><div class="ck-bar"></div><div class="ck-grid" aria-live="polite"></div></div>
+    <div class="ck-dials">
+      <span>Size</span><input type="range" data-o="size" min="30" max="160" value="${st.size}" aria-label="Size" /><output data-out="size"></output>
+      <span data-cutter-only>Blade</span><input data-cutter-only type="range" data-o="height" min="8" max="30" step="0.5" value="${st.height}" aria-label="Blade height" /><output data-cutter-only data-out="height"></output>
+      <span data-cutter-only>Handle</span><select data-cutter-only data-o="handle" aria-label="Handle">${options(handles, st.handle)}</select>
+      <span data-cutter-only data-bars>Bars</span><select data-cutter-only data-bars data-o="bars" aria-label="Centre bars">${options(bars, st.bars)}</select>
+      <div class="ck-checks"><label data-cutter-only title="Thin the last 2 mm of the blade to one line: a cleaner cut, a more fragile edge"><input type="checkbox" data-o="sharp"${st.sharp ? " checked" : ""} /> Sharp edge</label><label title="Flip the cookie left to right"><input type="checkbox" data-o="mirror"${st.mirror ? " checked" : ""} /> Mirror</label></div>
+      <p class="ck-note">Built on the plate as you go: export it or send it to your slicer from there. Icons from <a href="https://iconify.design" target="_blank" rel="noopener">Iconify</a>: check a set's licence before selling prints.</p>
     </div>
-  </div>`;
-  const q = (s) => el.querySelector(s);
+    <input type="file" class="ck-file" accept=".svg,image/svg+xml,image/png,image/jpeg,image/webp" hidden />`;
+  const q = (s) => host.querySelector(s);
   const grid = q(".ck-grid"), bar = q(".ck-bar"), input = q(".ck-q");
-  let seq = 0, timer = 0, closed = false;
-  const close = () => { closed = true; seq++; clearTimeout(timer); removeEventListener("keydown", onKey, true); el.remove(); };
-  const onKey = (e) => {
-    if (e.key !== "Escape") return;
-    e.stopPropagation();
-    if (input.value) { input.value = ""; showShelf(); } else close();
-  };
-  addEventListener("keydown", onKey, true);
+  let seq = 0, searchTimer = 0, dialTimer = 0;
 
-  const flip = (loops) => loops.map((l) => ({ ...l, points: l.points.map(([x, y]) => [x === 0 ? 0 : -x, y]).reverse() }));
   const cutterish = () => st.kind === "cutter" || st.kind === "stamp";
   // What will be made: a shelf shape as it is; a drawing (a searched icon,
   // an SVG) as its silhouette AT THIS SIZE, since what is too thin to print
@@ -540,38 +478,45 @@ export function showCutterDoor({ kinds = [], kind = null, handles = [], bars = [
     if (sel.cut?.key !== key) sel.cut = { key, loops: tools.outline(scaled(), { detail }) };
     return sel.cut.loops;
   }
-  function paintHero() {
-    const cut = shaped();
-    const loops = st.mirror ? flip(cut) : cut;
-    q(".ck-pic").innerHTML = previewSvg(loops, { size: 320, ...tintOf(st.sel.n), height: st.height, handle: st.handle, bars: st.kind === "cutter" ? st.bars : 0, sharp: st.sharp, kind: st.kind });
-    const { w, h } = bounds(solidOf(cut));
-    const k = 1;
-    q(".ck-dims").textContent = cutterish() ? `${Math.round(w * k)} × ${Math.round(h * k)} × ${st.height} mm` : `from a ${st.size} mm outline`;
-    q(".ck-name").textContent = st.sel.label;
+  // a card's picture: what the chosen kit makes of that shape
+  const picture = (loops, n, found) => previewSvg(loops, { ...tintOf(n), ...(found ? FOUND_VIEW : {}), kind: st.kind, size: 104 });
+
+  function paint() {
     q('[data-out="size"]').textContent = `${st.size} mm`;
     q('[data-out="height"]').textContent = `${st.height} mm`;
-    for (const n of el.querySelectorAll("[data-cutter-only]")) n.hidden = !cutterish();
-    for (const n of el.querySelectorAll("[data-bars]")) n.hidden = st.kind !== "cutter";   // a stamp drops through the opening
-    q(".ck-make").textContent = `Make this ${(kinds.find((k2) => k2.id === st.kind)?.label || "cutter").toLowerCase()}`;
-    for (const c of grid.querySelectorAll(".ck-card")) c.setAttribute("aria-pressed", String(c.dataset.key === st.sel.key));
+    for (const n of host.querySelectorAll("[data-cutter-only]")) n.hidden = !cutterish();
+    for (const n of host.querySelectorAll("[data-bars]")) n.hidden = st.kind !== "cutter";   // a stamp drops through the opening
+    for (const c of grid.querySelectorAll(".ck-card[data-key]")) c.setAttribute("aria-pressed", String(c.dataset.key === st.sel.key));
+    onTitle?.(`${st.sel.label}, ${st.size} mm`);
   }
-  const select = (sel) => { st.sel = sel; paintHero(); };
-  function make() {
+  function changed(fresh) {
+    paint();
     const loops = shaped();
     if (!loops.some((l) => !l.hole)) return;
-    close();
-    onMake?.({ loops, label: st.sel.label, kind: st.kind, size: st.size, opts: { height: st.height, sharp: st.sharp, handle: st.handle, bars: st.bars, mirror: st.mirror } });
+    onChange?.({ loops, label: st.sel.label, kind: st.kind, size: st.size, fresh,
+      opts: { height: st.height, sharp: st.sharp, handle: st.handle, bars: st.bars, mirror: st.mirror, size: st.size, kind: st.kind } });
   }
+  const select = (sel) => { st.sel = sel; changed(true); };
 
+  const ownCard = `<button type="button" class="ck-card ck-own" data-own="1" title="Your own shape: an SVG you drew, or a photo or drawing to trace"><span class="ck-plus">+</span><b>Your own</b><small>SVG, photo or drawing</small></button>`;
   function showShelf() {
     seq++;
     bar.innerHTML = `<b>Popular shapes</b><span>one outline each, so they print first time</span>`;
-    grid.innerHTML = EXAMPLES.map((e, i) => `<button type="button" class="ck-card" data-key="${e.id}" data-ex="${e.id}" data-n="${i}">${previewSvg(e.loops, tintOf(i))}<b>${e.label}</b><small>${e.blurb}</small></button>`).join("");
-    paintHero();
+    grid.innerHTML = ownCard + EXAMPLES.map((e, i) => `<button type="button" class="ck-card" data-key="${e.id}" data-ex="${e.id}" data-n="${i}">${picture(e.loops, i)}<b>${e.label}</b></button>`).join("");
+    paint();
+  }
+  // the pictures follow the kit: a stencil shows a sheet, a roller a roller
+  function repaintCards() {
+    for (const c of grid.querySelectorAll(".ck-card[data-key]")) {
+      const svg = c.querySelector("svg");
+      if (!svg) continue;
+      const loops = c.dataset.ex ? exampleById(c.dataset.ex).loops : TRACED.get(c.dataset.icon) && shaped(TRACED.get(c.dataset.icon), 70, false);
+      if (loops) svg.outerHTML = picture(loops, +c.dataset.n, !c.dataset.ex);
+    }
   }
 
-  // what a search found, each one fetched and traced in turn so its card
-  // becomes a picture of the cutter rather than of the icon
+  // what a search found: each card shows the icon at once (faint), then the
+  // thing the kit makes of it once it is traced
   const fetched = new Map();                             // icon name -> its SVG text, when a search fetched it in bulk
   const asDrawn = (loops) => {
     const sel = { loops, drawn: true };
@@ -594,88 +539,92 @@ export function showCutterDoor({ kinds = [], kind = null, handles = [], bars = [
     bar.innerHTML = `<b>Searching…</b>`;
     let names = [];
     try { names = await tools.searchIcons(text, { limit: 48 }); }
-    catch (err) { if (mine === seq) { bar.innerHTML = `<b>Search did not answer</b><span>${escHtml(err.message || err)}</span><button type="button" class="ck-chip" data-shelf>Popular shapes</button>`; grid.innerHTML = ""; } return; }
+    catch (err) { if (mine === seq) { bar.innerHTML = `<b>Search did not answer</b><span>${escHtml(err.message || err)}</span><button type="button" data-shelf>Popular shapes</button>`; grid.innerHTML = ownCard; } return; }
     if (mine !== seq) return;
-    bar.innerHTML = `<b>${names.length ? `${names.length} shapes for “${escHtml(text)}”` : `Nothing for “${escHtml(text)}”`}</b><span>${names.length ? "each drawn as the cutter it makes" : "try a plainer word"}</span><button type="button" class="ck-chip" data-shelf>Popular shapes</button>`;
-    grid.innerHTML = names.map((n, i) => `<button type="button" class="ck-card" data-key="${escHtml(n)}" data-icon="${escHtml(n)}" data-n="${i}" title="${escHtml(n)}"><i class="ck-wait"></i><b>${escHtml(iconLabel(n))}</b><small>${escHtml(n.split(":")[0])}</small></button>`).join("")
-      || `<div class="ck-empty">No shapes by that name. Try “cat”, “leaf” or “car”.</div>`;
-    const cards = [...grid.querySelectorAll(".ck-card")];
+    const head = (n) => `<b>${n ? `${n} shapes for “${escHtml(text)}”` : `Nothing for “${escHtml(text)}”`}</b><button type="button" data-shelf>Popular shapes</button>`;
+    bar.innerHTML = head(names.length);
+    grid.innerHTML = ownCard + (names.map((n, i) => `<button type="button" class="ck-card" data-key="${escHtml(n)}" data-icon="${escHtml(n)}" data-n="${i}" title="${escHtml(n)}"><span class="ck-wait"><img alt="" loading="lazy" src="${escHtml(tools.iconPreview ? tools.iconPreview(n, 64) : "")}"></span><b>${escHtml(iconLabel(n))}</b></button>`).join("")
+      || `<div class="ck-empty">No shapes by that name. Try “cat”, “leaf” or “car”.</div>`);
+    paint();
+    const cards = [...grid.querySelectorAll(".ck-card[data-icon]")];
     // every drawing in a handful of requests (one per icon set), not one each
     const need = names.filter((n) => !TRACED.has(n) && !fetched.has(n));
     if (need.length && tools.iconSvgs) {
       try { for (const [n, svg] of await tools.iconSvgs(need)) fetched.set(n, svg); } catch { /* one by one, below */ }
       if (mine !== seq) return;
     }
-    const count = () => { const b = bar.querySelector("b"); if (b) b.textContent = `${grid.querySelectorAll(".ck-card").length} shapes for “${text}”`; };
     let next = 0;
     const worker = async () => {
       while (mine === seq && next < cards.length) {
         const card = cards[next++], got = await trace(card.dataset.icon);
         if (mine !== seq) return;
         // nothing printable in it (an empty drawing, hairlines): it leaves the shelf
-        if (got instanceof Error) { card.remove(); count(); continue; }
-        card.querySelector(".ck-wait").outerHTML = previewSvg(shaped(got, 70, false), { ...tintOf(+card.dataset.n), ...FOUND_VIEW });
-        await new Promise((r) => setTimeout(r));          // the window stays live while 48 are drawn
+        if (got instanceof Error) { card.remove(); bar.innerHTML = head(grid.querySelectorAll(".ck-card[data-icon]").length); continue; }
+        card.querySelector(".ck-wait").outerHTML = picture(shaped(got, 70, false), +card.dataset.n, true);
+        await new Promise((r) => setTimeout(r));          // the panel stays live while 48 are drawn
       }
     };
     for (let i = 0; i < 4; i++) worker();
   }
+  // results start arriving a moment after typing stops, no Enter needed
   input.addEventListener("input", () => {
-    clearTimeout(timer);
+    clearTimeout(searchTimer);
     const text = input.value.trim();
     if (!text) { showShelf(); return; }
-    timer = setTimeout(() => runSearch(text), 320);
+    searchTimer = setTimeout(() => runSearch(text), 300);
   });
   input.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && input.value) { e.stopPropagation(); input.value = ""; showShelf(); return; }
     if (e.key !== "Enter") return;
     e.preventDefault();
-    clearTimeout(timer);
+    clearTimeout(searchTimer);
     if (input.value.trim()) runSearch(input.value.trim());
   });
 
-  el.addEventListener("click", async (e) => {
-    if (e.target === el || e.target.closest(".ck-x")) { close(); return; }
+  host.addEventListener("click", async (e) => {
     if (e.target.closest("[data-shelf]")) { input.value = ""; showShelf(); return; }
     const k = e.target.closest(".ck-kinds button");
     if (k) {
+      if (st.kind === k.dataset.kind) return;
       st.kind = k.dataset.kind;
-      for (const b of el.querySelectorAll(".ck-kinds button")) b.setAttribute("aria-pressed", String(b === k));
-      paintHero();
+      for (const b of host.querySelectorAll(".ck-kinds button")) b.setAttribute("aria-pressed", String(b === k));
+      repaintCards();
+      changed(true);
       return;
     }
     const card = e.target.closest(".ck-card");
-    if (card) {
-      if (card.classList.contains("ck-bad")) return;
-      if (card.dataset.key === st.sel.key) { make(); return; }     // a second click on the chosen one makes it
-      if (card.dataset.ex) { const ex = exampleById(card.dataset.ex); select({ key: ex.id, label: ex.label, loops: ex.loops, n: +card.dataset.n }); return; }
-      const name = card.dataset.icon, got = await trace(name);
-      if (closed || got instanceof Error) return;
-      select({ ...got, key: name, label: iconLabel(name), n: +card.dataset.n });
-      return;
-    }
-    if (e.target.closest(".ck-make")) { make(); return; }
-    const act = e.target.closest("[data-act]")?.dataset.act;
-    if (act === "svg") q(".ck-file").click();
-    if (act === "pic") { close(); onPicture?.(); }
+    if (!card) return;
+    if (card.dataset.own) { q(".ck-file").click(); return; }
+    if (card.dataset.key === st.sel.key) return;
+    if (card.dataset.ex) { const ex = exampleById(card.dataset.ex); select({ key: ex.id, label: ex.label, loops: ex.loops, n: +card.dataset.n }); return; }
+    const name = card.dataset.icon, got = await trace(name);
+    if (got instanceof Error) return;
+    select({ ...got, key: name, label: iconLabel(name), n: +card.dataset.n });
   });
-  el.addEventListener("input", (e) => {
+  host.addEventListener("input", (e) => {
     const o = e.target.dataset?.o;
     if (!o) return;
     if (o === "sharp" || o === "mirror") st[o] = e.target.checked;
     else if (o === "handle") st.handle = e.target.value;
     else st[o] = +e.target.value;
-    paintHero();
+    paint();
+    // a dial being dragged rebuilds when it settles, not on every step
+    clearTimeout(dialTimer);
+    dialTimer = setTimeout(() => changed(false), e.target.type === "range" ? 260 : 0);
   });
   q(".ck-file").addEventListener("change", async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = "";
     if (!file) return;
+    if (!/svg/i.test(file.type) && !/\.svg$/i.test(file.name)) { onPicture?.(file); return; }
     const label = file.name.replace(/\.svg$/i, "");
     try { select({ ...asDrawn(await tools.svgToLoops(await file.text(), { maxSize: 70 })), key: `file:${file.name}`, label, n: 2 }); }
     catch (err) { bar.innerHTML = `<b>${escHtml(label)} could not be used</b><span>${escHtml(err.message || err)}</span>`; }
-    e.target.value = "";
   });
-  document.body.appendChild(el);
   showShelf();
-  if (focusSearch) input.focus(); else grid.querySelector(".ck-card")?.focus();
-  return { close };
+  return {
+    focusSearch: () => input.focus(),
+    // the shape chosen now, on the plate (opening the panel on an empty plate)
+    start: () => changed(true),
+  };
 }
