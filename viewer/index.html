@@ -2667,6 +2667,13 @@
     /* The Toolbox submenu. Indented and hairlined on the left so it reads as
        belonging to the row above it rather than as four more top-level tools. */
     #cutter-sub-rows { display: none; flex-direction: column; }
+    /* ---------- makeup tray (the brepcode.com/makeup app, in a window) ---------- */
+    #makeup-body { padding: 0; width: min(980px, 94vw); height: min(80vh, 820px); display: flex; overflow: hidden; }
+    #makeup-frame { flex: 1; width: 100%; height: 100%; border: 0; display: block; background: var(--bg, #fff); }
+    #makeup.expanded #makeup-body { width: auto; height: auto; flex: 1 1 auto; }
+    #makeup.expanded { display: flex; flex-direction: column; }
+    #makeup-row .mk-thumb { width: 34px; height: 26px; border-radius: 5px; object-fit: cover; margin-left: auto; flex: none; border: 1px solid var(--border); background: #f4eef6; }
+    #makeup-row .mk-thumb[hidden] { display: none; }
     #cutter-sub-rows.open { display: flex; }
     #tools-menu #cutter-sub-rows button {
       padding-left: 30px; position: relative;
@@ -3711,6 +3718,21 @@
               <path d="M6 3.5V2.4h4v1.1" />
             </svg>
             <span><b>Case builder <small class="beta">new</small></b><small>size a case, paint its grid of boxes and separators</small></span>
+          </button>
+          <!-- The makeup tray builder (its own app, brepcode.com/makeup), in a
+               window: stacking magnetic trays with labels, lid and hinge. In
+               OrcaSlicer's tab this is the way to it; its Send to plate goes
+               through the same bridge as the editor's. The thumbnail is the
+               last tray this visitor designed there. -->
+          <button id="makeup-row">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+                 stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="1.5" y="9" width="13" height="4.5" rx="1.2" />
+              <rect x="1.5" y="3.5" width="13" height="4.5" rx="1.2" />
+              <path d="M6.5 13.5h3M6.5 8h3" />
+            </svg>
+            <span><b>Makeup tray <small class="beta">new</small></b><small>stacking magnetic trays with labels, lid and hinge</small></span>
+            <img class="mk-thumb" id="makeup-thumb" alt="" hidden />
           </button>
           <!-- Cookie cutter. Last of the actions, and the only one with a
                submenu: what it can offer depends on whether there is already
@@ -4970,6 +4992,19 @@
          When there is already an outline on the plate the Toolbox expands a
          submenu instead and this card never opens; it exists for the other
          case, where the shape has to come from somewhere first. -->
+    <!-- makeup tray: the brepcode.com/makeup app in a window (loaded on first
+         open). It talks to this page by postMessage only, so the same window
+         works when the app is served from another origin (the desktop app). -->
+    <section id="makeup" class="card" aria-label="Makeup tray">
+      <header>
+        <div><strong>Makeup tray</strong><span class="sub">original model and idea by @catchthatgloww</span></div>
+        <button class="close-btn" data-close="makeup" title="Close">&times;</button>
+      </header>
+      <div class="card-body" id="makeup-body">
+        <iframe id="makeup-frame" title="Makeup tray builder" allow="clipboard-write"></iframe>
+      </div>
+    </section>
+
     <section id="cutter" class="card" aria-label="Cookie cutter">
       <header>
         <div><strong>Cookie cutter</strong><span class="sub" id="cutter-sub">pick a shape</span></div>
@@ -22155,6 +22190,72 @@ let SIMPLIFY_TARGET = 10000;
       }
       return hit;
     }
+    // brepcode.com/brep/index.html?makeup=1 or #makeup: the makeup tray window
+    // at once (OrcaSlicer's tab can be pointed straight at it). brepcode.com/makeup
+    // itself stays the app's own full page.
+    function makeupRequested() {
+      let hit = false;
+      for (const L of hostLocations()) {
+        if (!/[?&]makeup=1(&|$)/.test(L.search) && !/^#makeup$/i.test(L.hash)) continue;
+        hit = true;
+        try {
+          const u = new URL(L.href);
+          u.searchParams.delete("makeup");
+          if (/^#makeup$/i.test(u.hash)) u.hash = "";
+          (L === location ? window : window.parent).history.replaceState(null, "", u.pathname + u.search + u.hash);
+        } catch { /* cross-origin frame */ }
+      }
+      return hit;
+    }
+    // The makeup tray app lives beside this page (makeup/ in the site); the
+    // desktop app has no copy, so it borrows the website's.
+    function makeupSrc() {
+      const local = /^https?:$/.test(location.protocol);
+      return (local ? new URL("makeup/index.html", location.href).href : "https://brepcode.com/brep/makeup/index.html") + "?embed=1";
+    }
+    function openMakeupTray() {
+      const card = $("makeup"), frame = $("makeup-frame");
+      if (!frame.src) frame.src = makeupSrc();
+      const wasOpen = card.classList.contains("open");
+      toggleCard(card, null, true);
+      // a whole app: it opens filling the screen (the max button gives it back
+      // its own size); a column-sized window squeezes it into its phone layout
+      if (!wasOpen && !card.classList.contains("expanded")) toggleExpand(card);
+    }
+    // Last tray designed in the app (it saves a small picture on this origin).
+    function paintMakeupThumb() {
+      const img = $("makeup-thumb");
+      if (!img) return;
+      let src = "";
+      try { src = localStorage.getItem("makeup-tray-thumb") || ""; } catch { /* private */ }
+      img.hidden = !src.startsWith("data:image/");
+      if (!img.hidden && img.src !== src) img.src = src;
+    }
+    // The app's "Send to plate": it posts the 3MF here and this page hands it to
+    // OrcaSlicer's tab or the desktop app, the same way the editor's own send does.
+    window.addEventListener("message", async (e) => {
+      const frame = $("makeup-frame");
+      if (!frame || e.source !== frame.contentWindow) return;
+      const d = e.data || {};
+      const reply = (msg) => frame.contentWindow.postMessage(msg, "*");
+      if (d.type === "makeup:hello") {
+        const canSend = !!orcaTab || !!window.brepcodeDesktop?.openInSlicer;
+        reply({ type: "makeup:host", canSend, label: orcaTab ? "Send to plate" : "Open in slicer" });
+        paintMakeupThumb();
+      } else if (d.type === "makeup:thumb") {
+        paintMakeupThumb();
+      } else if (d.type === "makeup:send" && typeof d.base64 === "string") {
+        const name = String(d.name || "makeup-tray").replace(/[^\w .-]+/g, "").slice(0, 60) || "makeup-tray";
+        let r;
+        try {
+          r = orcaTab ? await sendToOrcaTab(name, d.base64)
+            : window.brepcodeDesktop?.openInSlicer ? await window.brepcodeDesktop.openInSlicer(name, d.base64)
+            : { ok: false, error: "no slicer here" };
+        } catch (err) { r = { ok: false, error: String(err?.message || err) }; }
+        reply({ type: "makeup:sent", ok: !!r?.ok, error: r?.error || "", orca: !!orcaTab });
+      }
+    });
+
     // The case builder (viewer/casebuilder.js): from the Toolbox, from /case,
     // and from its own "Back to the grid". Build puts a caseKit() model in the
     // editor, undoable like any other change, with the size sliders forward.
@@ -25119,6 +25220,14 @@ let SIMPLIFY_TARGET = 10000;
         toolsMenu.classList.remove("open");
         openCaseBuilder();
       });
+
+      $("makeup-row").addEventListener("click", (e) => {
+        e.stopPropagation();
+        toolsMenu.classList.remove("open");
+        openMakeupTray();
+      });
+      paintMakeupThumb();
+      $("tools-btn")?.addEventListener("click", paintMakeupThumb);
 
       $("gfin-row").addEventListener("click", (e) => {
         e.stopPropagation();
@@ -29739,6 +29848,9 @@ ${SC.describeSelectionContext(anchor)}` : "");
     } else if (!urlCarriesModel() && cutterRequested()) {
       // brepcode.com/cutter: the cookie-cutter shelf is the front door for this visitor
       window.brepscript.openCutterDoor();
+    } else if (!urlCarriesModel() && makeupRequested()) {
+      // ?makeup=1: the makeup tray window is the front door for this visitor
+      openMakeupTray();
     } else if (!urlCarriesModel() && caseRequested()) {
       // brepcode.com/case: the builder is the front door for this visitor
       openCaseBuilder();
