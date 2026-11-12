@@ -22432,7 +22432,9 @@ let SIMPLIFY_TARGET = 10000;
       const rows = m.parts.map((p, i) => `  ${JSON.stringify(p.name)}: { shape: importedMesh(${JSON.stringify(p.file)}), color: "${String(p.color).replace(/[^#\w]/g, "")}",`
         + ` explode: [${[0, 25, -25][i] ?? 0}, 0, 0] },`);
       const title = String(m.title || "").replace(/\s+/g, " ").slice(0, 80);
-      return `// ${title}\n`
+      // a glitter, gradient or silk spool from the app: the plate's filament picker shows it
+      const spool = typeof m.spool === "string" && /^[\w-]+$/.test(m.spool) ? `// filament: ${m.spool}\n` : "";
+      return `// ${title}\n${spool}`
         + `// Made in Toolbox › Eye drop squeezer, which rewrites this as you change it.\n`
         + `// Not a medical device: check the fit with an empty bottle first.\n`
         + `return assembly({\n${rows.join("\n")}\n});\n`;
