@@ -107,6 +107,16 @@ console.log("\nthe numbers the recipe justifies are the numbers emitted\n");
 
   const f = kit("cutter", LOOPS, { filament: "ocean-gradient" }).split("\n");
   check("a kit names the spool its card is drawn in, under the line that names the kit", /^\/\/ Cookie cutter/.test(f[0]) && f[1] === "// filament: ocean-gradient", f.slice(0, 2).join(" | "));
+
+  // a face: two eyes and a mouth (holes), a tongue standing in the mouth
+  const circ = (cx, cy, rr) => Array.from({ length: 24 }, (_, i) => [cx + rr * Math.cos(i * Math.PI / 12), cy + rr * Math.sin(i * Math.PI / 12)]);
+  const FACE = [{ hole: false, points: circ(0, 0, 35) }, { hole: true, points: circ(-12, 10, 6) }, { hole: true, points: circ(12, 10, 6) },
+    { hole: true, points: circ(0, -14, 12) }, { hole: false, points: circ(0, -14, 4) }];
+  const detailOf = (src) => (src.match(/const stampDetail = \[([\s\S]*?)\];/)?.[1].match(/\[\[/g) || []).length;
+  const lined = kit("stamp", FACE), filled = kit("stamp", FACE, { face: "filled" });
+  check("stamp: traces every inner shape as a raised line by default, the tongue too", /every inner shape traced 1\.2 mm wide/.test(lined) && detailOf(lined) === 4, `${detailOf(lined)} lines`);
+  check("stamp: or raises the inner shapes whole", /the raised detail that presses/.test(filled) && detailOf(filled) === 3, `${detailOf(filled)} patches`);
+  check("stamp: the detail height follows the dial, inside 0.6-6 mm", /const RELIEF = 4;/.test(kit("stamp", FACE, { relief: 4 })) && /const RELIEF = 6;/.test(kit("stamp", FACE, { relief: 40 })));
 }
 
 console.log("\nbad input is refused by name\n");

@@ -415,7 +415,7 @@ const CSS = `
 .ck .ck-dials select option { color: #111; }
 .ck .ck-checks { grid-column: 1 / 4; display: flex; gap: 16px; flex-wrap: wrap; }
 .ck .ck-checks label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-.ck [data-cutter-only][hidden], .ck [data-bars][hidden] { display: none; }
+.ck [data-cutter-only][hidden], .ck [data-bars][hidden], .ck [data-stamp-only][hidden] { display: none; }
 .ck .ck-note { grid-column: 1 / 4; margin: 2px 0 0; color: var(--muted2); font-size: 11px; line-height: 1.4; }
 .ck .ck-note a { color: inherit; }
 `;
@@ -449,6 +449,7 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], o
     size: Number.isFinite(+opts.size) && +opts.size >= 30 ? +opts.size : 70,
     height: Number.isFinite(+opts.height) ? +opts.height : 15, sharp: !!opts.sharp, mirror: !!opts.mirror,
     handle: opts.handle || "standard", bars: +opts.bars || 0,
+    relief: Number.isFinite(+opts.relief) && +opts.relief > 0 ? +opts.relief : 1.6, face: opts.face === "filled" ? "filled" : "lines",
     sel: { key: EXAMPLES[0].id, label: EXAMPLES[0].label, loops: EXAMPLES[0].loops, n: 0 },
   };
   if (!document.getElementById("ck-css")) {
@@ -469,6 +470,8 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], o
     <div class="ck-dials">
       <span>Size</span><input type="range" data-o="size" min="30" max="160" value="${st.size}" aria-label="Size" /><output data-out="size"></output>
       <span data-cutter-only>Blade</span><input data-cutter-only type="range" data-o="height" min="8" max="30" step="0.5" value="${st.height}" aria-label="Blade height" /><output data-cutter-only data-out="height"></output>
+      <span data-stamp-only>Stamp</span><select data-stamp-only data-o="face" aria-label="Stamp face"><option value="lines"${st.face === "lines" ? " selected" : ""}>Outlines of the inner shapes</option><option value="filled"${st.face === "filled" ? " selected" : ""}>Inner shapes filled in</option></select>
+      <span data-stamp-only>Detail</span><input data-stamp-only type="range" data-o="relief" min="0.6" max="6" step="0.2" value="${st.relief}" aria-label="Stamp detail height" title="How far the stamp's lines stand up, so how deep they press" /><output data-stamp-only data-out="relief"></output>
       <span data-cutter-only>Handle</span><select data-cutter-only data-o="handle" aria-label="Handle">${options(handles, st.handle)}</select>
       <span data-cutter-only data-bars>Bars</span><select data-cutter-only data-bars data-o="bars" aria-label="Centre bars">${options(bars, st.bars)}</select>
       <div class="ck-checks"><label data-cutter-only title="Thin the last 2 mm of the blade to one line: a cleaner cut, a more fragile edge"><input type="checkbox" data-o="sharp"${st.sharp ? " checked" : ""} /> Sharp edge</label><label title="Flip the cookie left to right"><input type="checkbox" data-o="mirror"${st.mirror ? " checked" : ""} /> Mirror</label></div>
@@ -496,6 +499,8 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], o
   function paint() {
     q('[data-out="size"]').textContent = `${st.size} mm`;
     q('[data-out="height"]').textContent = `${st.height} mm`;
+    q('[data-out="relief"]').textContent = `${st.relief} mm`;
+    for (const n of host.querySelectorAll("[data-stamp-only]")) n.hidden = st.kind !== "stamp";
     for (const n of host.querySelectorAll("[data-cutter-only]")) n.hidden = !cutterish();
     for (const n of host.querySelectorAll("[data-bars]")) n.hidden = st.kind !== "cutter";   // a stamp drops through the opening
     for (const c of grid.querySelectorAll(".ck-card[data-key]")) c.setAttribute("aria-pressed", String(c.dataset.key === st.sel.key));
@@ -506,7 +511,7 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], o
     const loops = shaped();
     if (!loops.some((l) => !l.hole)) return;
     onChange?.({ loops, label: st.sel.label, kind: st.kind, size: st.size, fresh, filament: spoolOfCard(st.sel.n || 0),
-      opts: { height: st.height, sharp: st.sharp, handle: st.handle, bars: st.bars, mirror: st.mirror, size: st.size, kind: st.kind } });
+      opts: { height: st.height, sharp: st.sharp, handle: st.handle, bars: st.bars, mirror: st.mirror, size: st.size, kind: st.kind, relief: st.relief, face: st.face } });
   }
   const select = (sel) => { st.sel = sel; changed(true); };
 
@@ -617,7 +622,7 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], o
     const o = e.target.dataset?.o;
     if (!o) return;
     if (o === "sharp" || o === "mirror") st[o] = e.target.checked;
-    else if (o === "handle") st.handle = e.target.value;
+    else if (o === "handle" || o === "face") st[o] = e.target.value;
     else st[o] = +e.target.value;
     paint();
     // a dial being dragged rebuilds when it settles, not on every step

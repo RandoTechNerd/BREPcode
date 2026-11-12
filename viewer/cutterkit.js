@@ -21,6 +21,8 @@ export const DEFAULTS = {
   rimHeight: 2.5,
   size: 70,          // across, in mm
   relief: 1.6,       // how proud stamp detail stands
+  face: "lines",     // the stamp's face: "lines" traces the drawing's inner shapes, "filled" raises them whole
+  line: 1.2,         // a raised line's width: two extrusion lines, so it prints and presses cleanly
   plate: 3,          // stamp backing plate
   sheet: 1.2,        // stencil sheet thickness
   tolerance: 0.25,   // how far a simplified outline may stray, in mm — see below
@@ -350,8 +352,18 @@ export function stampScad(loops, opts = {}) {
   // the plate clears the blade's inside face by 0.5
   const plate = clip.offset(forStamp.solid, -(o.wall / 2 + 0.5));
   const ring = clip.subtract(clip.offset(forStamp.solid, -4), clip.offset(forStamp.solid, -5.2));
-  const detail = forStamp.holes.length ? clip.intersect(clip.offset(forStamp.holes, 0), plate) : ring;
-  const detailCode = regionCode("stampDetail", detail, forStamp.holes.length ? "the raised detail that presses into the dough" : "no detail in this outline: a ring reads well on its own");
+  // the drawing's inner shapes: its holes, and any island standing in a hole
+  const inner = [...forStamp.holes, ...forStamp.solid.filter((p, i) => forStamp.solid.some((o, j) => j !== i && inside(p[0], o)))];
+  const lines = o.face !== "filled";
+  const w = Math.max(0.8, +o.line || DEFAULTS.line) / 2;
+  const face = !inner.length ? ring
+    // each shape traced on its own: grown together, a mouth would swallow the tongue in it
+    : lines ? clip.intersect(clip.offset(inner.flatMap((p) => clip.subtract(clip.offset([p], w), clip.offset([p], -w))), 0), plate)
+    : clip.intersect(clip.offset(forStamp.holes, 0), plate);
+  const detail = solidsOf(face).length ? face : ring;
+  const detailCode = regionCode("stampDetail", detail, !inner.length ? "no detail in this outline: a ring reads well on its own"
+    : lines ? `the raised lines that press into the dough: every inner shape traced ${num(2 * w)} mm wide`
+    : "the raised detail that presses into the dough");
   const sb = boxOf(plate);
   const boss = bossSpot(clip, plate, 11);
   const knobX = num(stampX + sb.hi[0] + 24);
@@ -362,7 +374,7 @@ ${TURNED}
 // thread, 2.5 mm pitch, with 0.5 mm of play so a printed thread turns.
 ${heights(o)}
 const PLATE = ${num(o.plate)};     // stamp backing
-const RELIEF = ${num(o.relief)};   // how proud the detail stands: 1.2-1.8 presses well
+const RELIEF = ${num(Math.min(6, Math.max(0.6, +o.relief || DEFAULTS.relief)))};   // how proud the detail stands: 1.2-1.8 presses well, more for thick dough
 const BOSS_R = ${num(boss.r)}; const BOSS_H = 12; const HOLE = 10;
 const THREAD = { d: ${THREAD.d}, pitch: ${THREAD.pitch} };
 
