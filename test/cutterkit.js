@@ -103,6 +103,10 @@ console.log("\nthe numbers the recipe justifies are the numbers emitted\n");
   check("roller: states the circumference so the pattern can be matched", /The barrel is [\d.]+ mm round/.test(r));
   check("roller: the motif sinks INTO the barrel", /R - 0\.5/.test(r));
   check("roller: has an axle bore", /AXLE/.test(r));
+  check("roller: stands on its end on the plate, not half sunk into it", /return rotate\(\[0, -90, 0\], difference\(/.test(r));
+
+  const f = kit("cutter", LOOPS, { filament: "ocean-gradient" }).split("\n");
+  check("a kit names the spool its card is drawn in, under the line that names the kit", /^\/\/ Cookie cutter/.test(f[0]) && f[1] === "// filament: ocean-gradient", f.slice(0, 2).join(" | "));
 }
 
 console.log("\nbad input is refused by name\n");
@@ -520,7 +524,9 @@ console.log("\nthe shelf of popular shapes\n");
   check("one side panel: the search, the kit, the shapes drawn as what the kit makes, the dials",
     /class="ck-q"/.test(DS) && /class="ck-kinds"/.test(DS) && /class="ck-grid"/.test(DS) && /class="ck-dials"/.test(DS) && !/ck-make/.test(DS)
     && /picture\(shaped\(got, 70, false\), \+card\.dataset\.n, true\)/.test(DS));
-  check("...built on the plate as it changes, a dial when it settles", /onChange\?\.\(\{ loops, label: st\.sel\.label/.test(DS) && /e\.target\.type === "range" \? 260 : 0/.test(DS) && /await emit\(kind, loops, \{ size, label \}, \{ showCode: false, fresh \}\);/.test(H2));
+  check("...built on the plate as it changes, a dial when it settles", /onChange\?\.\(\{ loops, label: st\.sel\.label/.test(DS) && /e\.target\.type === "range" \? 260 : 0/.test(DS) && /await emit\(kind, loops, \{ size, label, filament \}, \{ showCode: false, fresh \}\);/.test(H2));
+  check("...each card is drawn in a real spool, and the plate is put in the same one",
+    /import \{ SPOOLS \} from "\.\/filaments\.js"/.test(DS) && /filament: spoolOfCard\(st\.sel\.n \|\| 0\)/.test(DS));
   check("...while one builds the newest waits, and only the newest is built", /if \(emitBusy\) \{ emitNext = /.test(H2));
   check("...the pictures follow the kit", /function repaintCards\(\)/.test(DS) && /repaintCards\(\);\n      changed\(true\);/.test(DS));
   check("...results arrive as you type, no Enter needed", /searchTimer = setTimeout\(\(\) => runSearch\(text\), 300\);/.test(DS));

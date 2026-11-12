@@ -16,6 +16,8 @@
 // are tested as geometry (closed, simple, a sensible size) and built through
 // the real kernel in test/cutterkit.js.
 
+import { SPOOLS } from "./filaments.js";
+
 const TAU = Math.PI * 2;
 const round3 = (v) => +v.toFixed(3);
 // a closed loop from a radius function of the angle
@@ -351,12 +353,21 @@ function rollerSvg(src, { size, tint, top }) {
     + `<ellipse cx="${x + L}" cy="${cy}" rx="1.5" ry="4.4" fill="${mix(tint, DARK, 0.7)}"/></svg>`;
 }
 
-// rim colour, edge colour: gradient spools, one pair a card
-const TINTS = [
-  ["#7a4fd8", "#3cc8bd"], ["#d8457a", "#ffb07a"], ["#3f6fe0", "#b46ff0"], ["#1f8a5a", "#b7e36a"],
-  ["#2b2f6e", "#f0c64a"], ["#c8572f", "#ffd27a"], ["#6a4fd8", "#ff8fc0"], ["#b03a6a", "#ffc2a8"],
-];
-const tintOf = (i) => ({ tint: TINTS[i % TINTS.length][0], top: TINTS[i % TINTS.length][1] });
+// Each card is drawn in one of BREPcode's own spools, and picking it puts the
+// cutter on the plate in that same spool (cutterkit writes "// filament: id"
+// into the kit), so the card and the plate always agree. Rim colour, edge
+// colour: a gradient's first and last stop, a tri-colour's outer two, a flake
+// spool's base running up to its flake.
+export const CARD_SPOOLS = ["teal-violet-glitter", "pink-blue-gradient", "ocean-gradient", "pastel-glitter",
+  "midnight-gold-flake", "violet-flake", "pink-ombre", "tri-ryb"];
+export const spoolOfCard = (i) => CARD_SPOOLS[((i % CARD_SPOOLS.length) + CARD_SPOOLS.length) % CARD_SPOOLS.length];
+const tintOf = (i) => {
+  const sp = SPOOLS.find((s) => s.id === spoolOfCard(i));
+  if (!sp) return { tint: "#49b9c9", top: null };
+  const stops = sp.grad || (sp.tri && [sp.tri[0], sp.tri[2]]);
+  if (stops) return { tint: stops[0], top: stops[stops.length - 1] };
+  return { tint: sp.base, top: mix(sp.base, sp.flake?.colour || "#ffffff", 0.45) };
+};
 
 // A searched shape is one nobody has seen before, so its card looks down on
 // it from higher up, over a lower wall: the outline has to read first. The
@@ -427,8 +438,9 @@ const TRACED = new Map();                                // icon name -> { loops
 //   opts: the remembered { height, sharp, handle, bars, mirror, size, kind }.
 //   tools: { searchIcons, iconSvg, iconSvgs, iconPreview, svgToLoops, scaleLoops,
 //     outline(loops, { detail }) } (cutterkit.js, svg.js, cutteroutline.js).
-//   onChange({ loops, label, kind, size, opts, fresh }): loops are at `size` mm;
-//     fresh is true for a new shape or kit (worth a refit), false for a dial.
+//   onChange({ loops, label, kind, size, opts, filament, fresh }): loops are at
+//     `size` mm; filament is the spool the chosen card is drawn in; fresh is
+//     true for a new shape or kit (worth a refit), false for a dial.
 //   onPicture(file?): a photo or a drawing goes to the page's tracer.
 //   onTitle(text): the panel header's subtitle.
 export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], opts = {}, tools = {}, onChange, onPicture, onTitle } = {}) {
@@ -493,7 +505,7 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], o
     paint();
     const loops = shaped();
     if (!loops.some((l) => !l.hole)) return;
-    onChange?.({ loops, label: st.sel.label, kind: st.kind, size: st.size, fresh,
+    onChange?.({ loops, label: st.sel.label, kind: st.kind, size: st.size, fresh, filament: spoolOfCard(st.sel.n || 0),
       opts: { height: st.height, sharp: st.sharp, handle: st.handle, bars: st.bars, mirror: st.mirror, size: st.size, kind: st.kind } });
   }
   const select = (sel) => { st.sel = sel; changed(true); };

@@ -2653,6 +2653,21 @@
     #makeup.expanded { display: flex; flex-direction: column; }
     #makeup-row .mk-thumb { width: 34px; height: 26px; border-radius: 5px; object-fit: cover; margin-left: auto; flex: none; border: 1px solid var(--border); background: #f4eef6; }
     #makeup-row .mk-thumb[hidden] { display: none; }
+    /* ---------- eye drop squeezer (the brepcode.com/squeezer app, settings only) ---------- */
+    #squeezer { --sq-bg: #ffffff; --sq-ink: #1f2a36; --sq-muted: #66778a; --sq-line: #e1e8ef;
+      width: min(420px, calc(100vw - 40px)); background: var(--sq-bg); border-color: var(--sq-line); }
+    @media (prefers-color-scheme: dark) { #squeezer { --sq-bg: #18202a; --sq-ink: #e8f0f7; --sq-muted: #96a6b8; --sq-line: #2a3542; } }
+    #squeezer > header { background: var(--sq-bg); border-bottom-color: var(--sq-line); }
+    #squeezer > header strong { color: var(--sq-ink); }
+    #squeezer > header .sub, #squeezer > header button { color: var(--sq-muted); }
+    #squeezer > header button:hover { color: var(--sq-ink); background: color-mix(in srgb, var(--sq-ink) 8%, transparent); }
+    #squeezer > .resize-grip { --grip: var(--sq-line); }
+    #squeezer-body { padding: 0; width: auto; flex: 1 1 auto; height: calc(100vh - var(--top-clear, 60px) - 24px); max-height: 980px; display: flex; overflow: hidden; background: var(--sq-bg); }
+    #squeezer-frame { flex: 1; width: 100%; height: 100%; border: 0; display: block; background: var(--sq-bg); }
+    #squeezer.expanded #squeezer-body { width: auto; height: auto; flex: 1 1 auto; }
+    #squeezer.expanded { display: flex; flex-direction: column; }
+    #squeezer-row .mk-thumb { width: 34px; height: 26px; border-radius: 5px; object-fit: cover; margin-left: auto; flex: none; border: 1px solid var(--border); background: #eef4fa; }
+    #squeezer-row .mk-thumb[hidden] { display: none; }
     #cutter-sub-rows.open { display: flex; }
     #tools-menu #cutter-sub-rows button {
       padding-left: 30px; position: relative;
@@ -3712,6 +3727,18 @@
             </svg>
             <span><b>Makeup tray <small class="beta">new</small></b><small>stacking magnetic trays with labels, lid and hinge</small></span>
             <img class="mk-thumb" id="makeup-thumb" alt="" hidden />
+          </button>
+          <!-- The eye drop squeezer (its own app, brepcode.com/squeezer), as a
+               settings window; the squeezer itself is drawn on this plate. -->
+          <button id="squeezer-row">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+                 stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="6" y="2" width="4" height="8.5" rx="1.4" />
+              <path d="M2 2.5l3.4 9M14 2.5l-3.4 9" />
+              <path d="M8 12.6v1.4" />
+            </svg>
+            <span><b>Eye drop squeezer <small class="beta">new</small></b><small>sized to your bottle: paddles, finger grip or table press</small></span>
+            <img class="mk-thumb" id="squeezer-thumb" alt="" hidden />
           </button>
           <!-- Cookie cutter. Last of the actions, and the only one with a
                submenu: what it can offer depends on whether there is already
@@ -4977,6 +5004,18 @@
       </header>
       <div class="card-body" id="makeup-body">
         <iframe id="makeup-frame" title="Makeup tray builder" allow="clipboard-write"></iframe>
+      </div>
+    </section>
+
+    <!-- eye drop squeezer: the brepcode.com/squeezer app as a settings window
+         (loaded on first open), talking to this page by postMessage only -->
+    <section id="squeezer" class="card" aria-label="Eye drop squeezer">
+      <header>
+        <div><strong>Eye drop squeezer</strong><span class="sub">print-in-place hinges, sized to your bottle</span></div>
+        <button class="close-btn" data-close="squeezer" title="Close">&times;</button>
+      </header>
+      <div class="card-body" id="squeezer-body">
+        <iframe id="squeezer-frame" title="Eye drop squeezer builder" allow="clipboard-write"></iframe>
       </div>
     </section>
 
@@ -22354,6 +22393,103 @@ let SIMPLIFY_TARGET = 10000;
       }
     });
 
+    // brepcode.com/brep/index.html?squeezer=1 or #squeezer: the squeezer window at once
+    function squeezerRequested() {
+      let hit = false;
+      for (const L of hostLocations()) {
+        if (!/[?&]squeezer=1(&|$)/.test(L.search) && !/^#squeezer$/i.test(L.hash)) continue;
+        hit = true;
+        try {
+          const u = new URL(L.href);
+          u.searchParams.delete("squeezer");
+          if (/^#squeezer$/i.test(u.hash)) u.hash = "";
+          (L === location ? window : window.parent).history.replaceState(null, "", u.pathname + u.search + u.hash);
+        } catch { /* cross-origin frame */ }
+      }
+      return hit;
+    }
+    // The squeezer app lives beside this page (squeezer/ in the site); the
+    // desktop app borrows the website's, as it does the makeup tray's.
+    function squeezerSrc() {
+      const local = /^https?:$/.test(location.protocol);
+      return (local ? new URL("squeezer/index.html", location.href).href : "https://brepcode.com/brep/squeezer/index.html") + "?embed=1";
+    }
+    const squeezerHost = () => ({ type: "squeezer:host", canSend: !!orcaTab || !!window.brepcodeDesktop?.openInSlicer, label: orcaTab ? "Send to plate" : "Open in slicer", plate: true });
+    function openSqueezer() {
+      const card = $("squeezer"), frame = $("squeezer-frame");
+      const reopen = !card.classList.contains("open") && !!frame.src;
+      if (!frame.src) frame.src = squeezerSrc();
+      if (!card.classList.contains("open")) squeezerFramed = false;
+      toggleCard(card, null, true);
+      // opened again: the app sends its squeezer over again
+      if (reopen) frame.contentWindow?.postMessage(squeezerHost(), "*");
+    }
+    // The squeezer on THIS plate: the app posts the collar and both arms (turned
+    // up by its Fold slider) as binary STLs, and here they become an assembly,
+    // so BREPcode's own explode, Parts list, export and Send to plate apply.
+    let squeezerPending = null, squeezerBusy = false, squeezerFramed = false;
+    const squeezerCode = (m) => {
+      const rows = m.parts.map((p, i) => `  ${JSON.stringify(p.name)}: { shape: importedMesh(${JSON.stringify(p.file)}), color: "${String(p.color).replace(/[^#\w]/g, "")}",`
+        + ` explode: [${[0, 25, -25][i] ?? 0}, 0, 0] },`);
+      const title = String(m.title || "").replace(/\s+/g, " ").slice(0, 80);
+      return `// ${title}\n`
+        + `// Made in Toolbox › Eye drop squeezer, which rewrites this as you change it.\n`
+        + `// Not a medical device: check the fit with an empty bottle first.\n`
+        + `return assembly({\n${rows.join("\n")}\n});\n`;
+    };
+    async function showSqueezerModel(m) {
+      if (squeezerBusy) { squeezerPending = m; return; }
+      squeezerBusy = true;
+      try {
+        for (const f of m.files || []) dsl.registerImport(f.name, new Uint8Array(f.bytes));
+        if (!squeezerFramed) {
+          framedRadius = 0;                  // a new model: frame it, whatever was there before
+          toggleCard(panel, openBtn, false);   // the squeezer is what to look at, not its code
+          squeezerFramed = true;
+        }
+        modelName = "Eye drop squeezer"; paintName();
+        await applyGeneratedCode(squeezerCode(m), { show: "none" });
+        frameModel(modelGroup, { grow: 1.12 });
+      } catch (err) {
+        setStatus("err", `Eye drop squeezer: ${err.message || err}`);
+      } finally {
+        squeezerBusy = false;
+        if (squeezerPending) { const next = squeezerPending; squeezerPending = null; showSqueezerModel(next); }
+      }
+    }
+    // Last squeezer designed in the app (it saves a small picture on this origin).
+    function paintSqueezerThumb() {
+      const img = $("squeezer-thumb");
+      if (!img) return;
+      let src = "";
+      try { src = localStorage.getItem("squeezer-thumb") || ""; } catch { /* private */ }
+      img.hidden = !src.startsWith("data:image/");
+      if (!img.hidden && img.src !== src) img.src = src;
+    }
+    window.addEventListener("message", async (e) => {
+      const frame = $("squeezer-frame");
+      if (!frame || e.source !== frame.contentWindow) return;
+      const d = e.data || {};
+      const reply = (msg) => frame.contentWindow.postMessage(msg, "*");
+      if (d.type === "squeezer:hello") {
+        reply(squeezerHost());
+        paintSqueezerThumb();
+      } else if (d.type === "squeezer:model" && Array.isArray(d.parts)) {
+        showSqueezerModel(d);
+      } else if (d.type === "squeezer:thumb") {
+        paintSqueezerThumb();
+      } else if (d.type === "squeezer:send" && typeof d.base64 === "string") {
+        const name = String(d.name || "squeezer").replace(/[^\w .-]+/g, "").slice(0, 60) || "squeezer";
+        let r;
+        try {
+          r = orcaTab ? await sendToOrcaTab(name, d.base64)
+            : window.brepcodeDesktop?.openInSlicer ? await window.brepcodeDesktop.openInSlicer(name, d.base64)
+            : { ok: false, error: "no slicer here" };
+        } catch (err) { r = { ok: false, error: String(err?.message || err) }; }
+        reply({ type: "squeezer:sent", ok: !!r?.ok, error: r?.error || "", orca: !!orcaTab });
+      }
+    });
+
     // The case builder (viewer/casebuilder.js): from the Toolbox, from /case,
     // and from its own "Back to the grid". Build puts a caseKit() model in the
     // editor, undoable like any other change, with the size sliders forward.
@@ -25327,6 +25463,14 @@ let SIMPLIFY_TARGET = 10000;
       paintMakeupThumb();
       $("tools-btn")?.addEventListener("click", paintMakeupThumb);
 
+      $("squeezer-row").addEventListener("click", (e) => {
+        e.stopPropagation();
+        toolsMenu.classList.remove("open");
+        openSqueezer();
+      });
+      paintSqueezerThumb();
+      $("tools-btn")?.addEventListener("click", paintSqueezerThumb);
+
       $("gfin-row").addEventListener("click", (e) => {
         e.stopPropagation();
         toolsMenu.classList.remove("open");
@@ -25469,11 +25613,11 @@ let SIMPLIFY_TARGET = 10000;
               outline: (loops, o) => (outliner ? outliner.O.cutterOutline(outliner.CS, loops, o).loops : loops),
             },
             onTitle: (t) => { $("cutter-sub").textContent = t; },
-            onChange: async ({ loops, label, kind, size, opts: o, fresh }) => {
+            onChange: async ({ loops, label, kind, size, opts: o, filament, fresh }) => {
               savePrefsCutter(o);
               const what = K.KINDS.find((k) => k.id === kind)?.label || "Cutter";
               modelName = `${label} ${what.toLowerCase()}`.slice(0, 60); ownName(modelName); paintName();
-              await emit(kind, loops, { size, label }, { showCode: false, fresh });
+              await emit(kind, loops, { size, label, filament }, { showCode: false, fresh });
               hint.innerHTML = `<b>${esc(label)}</b>, as a ${esc(what.toLowerCase())}, ${size} mm across. It prints as it stands: rim on the plate, no supports. It is drawn mirrored, because you turn it over to cut.`;
             },
             // a photo or a drawing goes to the tracer; the outline it leaves on
@@ -29878,6 +30022,9 @@ ${SC.describeSelectionContext(anchor)}` : "");
     } else if (!urlCarriesModel() && makeupRequested()) {
       // ?makeup=1: the makeup tray window is the front door for this visitor
       openMakeupTray();
+    } else if (!urlCarriesModel() && squeezerRequested()) {
+      // ?squeezer=1: the eye drop squeezer window is the front door for this visitor
+      openSqueezer();
     } else if (!urlCarriesModel() && caseRequested()) {
       // brepcode.com/case: the builder is the front door for this visitor
       openCaseBuilder();

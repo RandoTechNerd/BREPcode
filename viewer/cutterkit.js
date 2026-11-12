@@ -465,10 +465,13 @@ for (let i = 0; i < N; i++) for (let k = 0; k < M; k++) {
   marks.push(rotate([i * 360 / N, 0, 0], translate([LEN / (M + 1) * (k + 1), 0, R - 0.5], slab(motif, motifHoles, RELIEF + 0.5))));
 }
 
-return difference(
+// stood on its end, z = 0 up to LEN: on its side the barrel sank half into
+// the plate and its underside needed supports; upright only the relief
+// overhangs, by its own ${num(o.relief ?? 1.4)} mm
+return rotate([0, -90, 0], difference(
   union(rotate([0, 90, 0], cylinder({ r: R, h: LEN, $fn: 96 })), ...marks),
   rotate([0, 90, 0], translate([0, 0, -1], cylinder({ r: AXLE / 2, h: LEN + 2, $fn: 32 }))),
-);
+));
 `;
 }
 
@@ -536,7 +539,12 @@ export function pieceNote(loops) {
 export function makeKit(kind, loops, opts) {
   const k = KINDS.find((x) => x.id === kind);
   if (!k) throw new Error(`cutter: unknown kit "${kind}" — try ${KINDS.map((x) => x.id).join(", ")}`);
-  return k.make(loops, opts);
+  const src = k.make(loops, opts);
+  // the spool its card in the cookie cutter panel is drawn in, so the plate
+  // shows the same filament; under the first line, which names the kit
+  if (!opts?.filament || !/^[\w-]+$/.test(opts.filament)) return src;
+  const nl = src.indexOf("\n");
+  return `${src.slice(0, nl + 1)}// filament: ${opts.filament}\n${src.slice(nl + 1)}`;
 }
 
 // ----------------------------------------------- an outline already on the plate
