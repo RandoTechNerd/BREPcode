@@ -415,7 +415,7 @@ const CSS = `
 .ck .ck-dials select option { color: #111; }
 .ck .ck-checks { grid-column: 1 / 4; display: flex; gap: 16px; flex-wrap: wrap; }
 .ck .ck-checks label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
-.ck [data-cutter-only][hidden], .ck [data-bars][hidden], .ck [data-stamp-only][hidden] { display: none; }
+.ck [data-cutter-only][hidden], .ck [data-bars][hidden], .ck [data-stamp-only][hidden], .ck [data-inner][hidden], .ck [data-inner-h][hidden] { display: none; }
 .ck .ck-note { grid-column: 1 / 4; margin: 2px 0 0; color: var(--muted2); font-size: 11px; line-height: 1.4; }
 .ck .ck-note a { color: inherit; }
 `;
@@ -449,6 +449,7 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], o
     size: Number.isFinite(+opts.size) && +opts.size >= 30 ? +opts.size : 70,
     height: Number.isFinite(+opts.height) ? +opts.height : 15, sharp: !!opts.sharp, mirror: !!opts.mirror,
     handle: opts.handle || "standard", bars: +opts.bars || 0,
+    inner: !!opts.inner, innerHeight: Number.isFinite(+opts.innerHeight) && +opts.innerHeight > 0 ? +opts.innerHeight : 12,
     relief: Number.isFinite(+opts.relief) && +opts.relief > 0 ? +opts.relief : 1.6, face: opts.face === "filled" ? "filled" : "lines",
     sel: { key: EXAMPLES[0].id, label: EXAMPLES[0].label, loops: EXAMPLES[0].loops, n: 0 },
   };
@@ -470,6 +471,8 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], o
     <div class="ck-dials">
       <span>Size</span><input type="range" data-o="size" min="30" max="160" value="${st.size}" aria-label="Size" /><output data-out="size"></output>
       <span data-cutter-only>Blade</span><input data-cutter-only type="range" data-o="height" min="8" max="30" step="0.5" value="${st.height}" aria-label="Blade height" /><output data-cutter-only data-out="height"></output>
+      <span data-inner>Inside</span><select data-inner data-o="inner" aria-label="Inner shapes"><option value="0"${st.inner ? "" : " selected"}>Cut the outline only</option><option value="1"${st.inner ? " selected" : ""}>Mark the inner shapes with short blades</option></select>
+      <span data-inner-h>Inner</span><input data-inner-h type="range" data-o="innerHeight" min="4" max="29" step="0.5" value="${st.innerHeight}" aria-label="Inner blade height" title="How tall the inner blades stand: shorter than the blade, so they mark the dough without cutting through" /><output data-inner-h data-out="innerHeight"></output>
       <span data-stamp-only>Stamp</span><select data-stamp-only data-o="face" aria-label="Stamp face"><option value="lines"${st.face === "lines" ? " selected" : ""}>Outlines of the inner shapes</option><option value="filled"${st.face === "filled" ? " selected" : ""}>Inner shapes filled in</option></select>
       <span data-stamp-only>Detail</span><input data-stamp-only type="range" data-o="relief" min="0.6" max="6" step="0.2" value="${st.relief}" aria-label="Stamp detail height" title="How far the stamp's lines stand up, so how deep they press" /><output data-stamp-only data-out="relief"></output>
       <span data-cutter-only>Handle</span><select data-cutter-only data-o="handle" aria-label="Handle">${options(handles, st.handle)}</select>
@@ -486,7 +489,7 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], o
   // What will be made: a shelf shape as it is; a drawing (a searched icon,
   // an SVG) as its silhouette AT THIS SIZE, since what is too thin to print
   // depends on how big it is. Kept per selection, so a dial does not redo it.
-  function shaped(sel = st.sel, size = st.size, detail = st.kind === "stamp") {
+  function shaped(sel = st.sel, size = st.size, detail = st.kind === "stamp" || (st.kind === "cutter" && st.inner)) {
     const scaled = () => (tools.scaleLoops ? tools.scaleLoops(sel.loops, size) : sel.loops);
     if (!sel.drawn || !tools.outline) return scaled();
     const key = `${size}|${detail}`;
@@ -500,6 +503,9 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], o
     q('[data-out="size"]').textContent = `${st.size} mm`;
     q('[data-out="height"]').textContent = `${st.height} mm`;
     q('[data-out="relief"]').textContent = `${st.relief} mm`;
+    q('[data-out="innerHeight"]').textContent = `${Math.min(st.innerHeight, st.height - 1)} mm`;
+    for (const n of host.querySelectorAll("[data-inner]")) n.hidden = st.kind !== "cutter";
+    for (const n of host.querySelectorAll("[data-inner-h]")) n.hidden = st.kind !== "cutter" || !st.inner;
     for (const n of host.querySelectorAll("[data-stamp-only]")) n.hidden = st.kind !== "stamp";
     for (const n of host.querySelectorAll("[data-cutter-only]")) n.hidden = !cutterish();
     for (const n of host.querySelectorAll("[data-bars]")) n.hidden = st.kind !== "cutter";   // a stamp drops through the opening
@@ -511,7 +517,7 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], o
     const loops = shaped();
     if (!loops.some((l) => !l.hole)) return;
     onChange?.({ loops, label: st.sel.label, kind: st.kind, size: st.size, fresh, filament: spoolOfCard(st.sel.n || 0),
-      opts: { height: st.height, sharp: st.sharp, handle: st.handle, bars: st.bars, mirror: st.mirror, size: st.size, kind: st.kind, relief: st.relief, face: st.face } });
+      opts: { height: st.height, sharp: st.sharp, handle: st.handle, bars: st.bars, mirror: st.mirror, size: st.size, kind: st.kind, relief: st.relief, face: st.face, inner: st.inner, innerHeight: st.innerHeight } });
   }
   const select = (sel) => { st.sel = sel; changed(true); };
 
@@ -623,6 +629,7 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], o
     if (!o) return;
     if (o === "sharp" || o === "mirror") st[o] = e.target.checked;
     else if (o === "handle" || o === "face") st[o] = e.target.value;
+    else if (o === "inner") st.inner = e.target.value === "1";
     else st[o] = +e.target.value;
     paint();
     // a dial being dragged rebuilds when it settles, not on every step

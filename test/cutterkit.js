@@ -116,6 +116,10 @@ console.log("\nthe numbers the recipe justifies are the numbers emitted\n");
   const lined = kit("stamp", FACE), filled = kit("stamp", FACE, { face: "filled" });
   check("stamp: traces every inner shape as a raised line by default, the tongue too", /every inner shape traced 1\.2 mm wide/.test(lined) && detailOf(lined) === 4, `${detailOf(lined)} lines`);
   check("stamp: or raises the inner shapes whole", /the raised detail that presses/.test(filled) && detailOf(filled) === 3, `${detailOf(filled)} patches`);
+  const marked = kit("cutter", FACE, { inner: true, innerHeight: 9 });
+  check("cutter: can mark the inner shapes with shorter blades, each tied to the outline", /const INNER_H = 9;/.test(marked) && /slab\(inner, innerHoles, INNER_H\)/.test(marked) && /slab\(ties, tiesHoles, RIM_H\)/.test(marked));
+  check("cutter: the inner blades stay under the blade, so they mark rather than cut", /const INNER_H = 14;/.test(kit("cutter", FACE, { inner: true, innerHeight: 40 })));
+  check("cutter: off by default, and off for an outline with nothing inside", !/INNER_H/.test(kit("cutter", FACE)) && !/INNER_H/.test(kit("cutter", [FACE[0]], { inner: true })));
   check("stamp: the detail height follows the dial, inside 0.6-6 mm", /const RELIEF = 4;/.test(kit("stamp", FACE, { relief: 4 })) && /const RELIEF = 6;/.test(kit("stamp", FACE, { relief: 40 })));
 }
 

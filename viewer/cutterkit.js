@@ -33,6 +33,8 @@ export const DEFAULTS = {
   handle: "standard", // the rim you press on: standard | wide | comfort | none
   bars: 0,           // centre bars across the opening: 0, 1 (one bar) or 2 (a cross)
   barWidth: 4,
+  inner: false,      // a plain cutter also marks the drawing's inner shapes, with shorter blades
+  innerHeight: 12,   // ...this tall, kept under the blade so they mark the dough, not cut it
   mirror: false,     // flip left to right (a stamp presses its picture backwards)
 };
 
@@ -214,6 +216,11 @@ function prepare(loops0, tol) {
   return { solid, holes };
 }
 
+// The drawing's inner shapes: its holes, and any island standing in a hole.
+const innerShapes = ({ solid, holes }) => [...holes, ...solid.filter((p, i) => solid.some((o, j) => j !== i && inside(p[0], o)))];
+// each shape traced w either side on its own: grown together, a mouth would swallow the tongue in it
+const traced = (clip, shapes, w) => clip.offset(shapes.flatMap((p) => clip.subtract(clip.offset([p], w), clip.offset([p], -w))), 0);
+
 // One flat piece of a kit, as code: the solid loops extruded h mm from z, the
 // holes cut through them. Each region gets its own pair of names, so the code
 // reads as a list of outlines and the calls that stand them up.
@@ -236,7 +243,7 @@ const slab = (outlines, holes, h, z = 0) => {
 // comfort tier, bars. Every region is worked out together for all the pieces,
 // so two pieces close together share one rim rather than one's rim covering
 // the other's opening.
-function cutterRegions(clip, solid, o) {
+function cutterRegions(clip, solid, o, inner = []) {
   const half = o.wall / 2;
   const out = clip.offset(solid, half), inn = clip.offset(solid, -half);
   const regions = [];
@@ -245,6 +252,16 @@ function cutterRegions(clip, solid, o) {
   if (o.sharp) {
     regions.push({ key: "edge", polys: clip.subtract(clip.offset(solid, Math.min(o.edge, o.wall) - half), inn), h: "EDGE_H + 0.4", z: "H - EDGE_H - 0.4",
       comment: `the cutting edge: the last ${o.edgeHeight} mm of blade, one ${Math.min(o.edge, o.wall)} mm line wide, thinned from the outside` });
+  }
+  if (inner.length) {
+    regions.push({ key: "inner", polys: clip.intersect(traced(clip, inner, half), inn), h: "INNER_H", z: 0,
+      comment: "the inner blades: every inner shape traced, shorter than the blade, so they mark the dough without cutting it" });
+    // each inner blade tied to the outer one at the rim's height, where it
+    // is nearest, so nothing stands loose on the plate
+    const outer = solid.filter((p, i) => !solid.some((q, j) => j !== i && inside(p[0], q)));
+    const ties = inner.map((p) => tieStrip(p, outer, o.barWidth / 2));
+    regions.push({ key: "ties", polys: clip.intersect(clip.offset(ties, 0), out), h: "RIM_H", z: 0,
+      comment: "ties holding each inner blade to the outer blade, at the rim's height" });
   }
   if (o.handle !== "none") {
     // ends INSIDE the blade's wall, not flush with its inner face: one body, not two touching
@@ -266,6 +283,20 @@ function cutterRegions(clip, solid, o) {
   return regions.filter((r) => solidsOf(r.polys).length);
 }
 
+// A strip w either side of the shortest line from shape p to the outline,
+// run a little past both ends so it buries itself in both blades.
+function tieStrip(p, outer, w) {
+  let best = null;
+  for (const q of outer) for (const b of q) for (const a of p) {
+    const d = (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2;
+    if (!best || d < best.d) best = { d, a, b };
+  }
+  const { a, b } = best, len = Math.sqrt(best.d) || 1;
+  const ux = (b[0] - a[0]) / len, uy = (b[1] - a[1]) / len, nx = -uy * w, ny = ux * w, k = w + 1;
+  const A = [a[0] - ux * k, a[1] - uy * k], B = [b[0] + ux * k, b[1] + uy * k];
+  return [[A[0] + nx, A[1] + ny], [A[0] - nx, A[1] - ny], [B[0] - nx, B[1] - ny], [B[0] + nx, B[1] + ny]].map(([x, y]) => [num(x), num(y)]);
+}
+
 function normalise(opts = {}) {
   const o = { ...DEFAULTS, ...opts };
   o.wall = Math.max(0.8, +o.wall || DEFAULTS.wall);        // never under the nozzle floor, whatever a dial says
@@ -273,18 +304,20 @@ function normalise(opts = {}) {
   if (!HANDLES.some((h) => h.id === o.handle)) o.handle = DEFAULTS.handle;
   if (o.handle === "wide" && !("rim" in opts)) o.rim = 10;
   o.bars = [0, 1, 2].includes(+o.bars) ? +o.bars : 0;
+  o.inner = !!o.inner;
+  o.innerHeight = Math.max(o.rimHeight + 1, Math.min(o.height - 1, +o.innerHeight || o.height - 3));
   return o;
 }
 
 const heights = (o) => `const H = ${num(o.height)};        // blade height
-const RIM_H = ${num(o.rimHeight)};    // rim thickness${o.sharp ? `\nconst EDGE_H = ${num(o.edgeHeight)};   // the thinned cutting edge, the last of the blade` : ""}`;
+const RIM_H = ${num(o.rimHeight)};    // rim thickness${o.inner ? `\nconst INNER_H = ${num(o.innerHeight)};   // the inner blades: under H, so they mark the dough rather than cut it` : ""}${o.sharp ? `\nconst EDGE_H = ${num(o.edgeHeight)};   // the thinned cutting edge, the last of the blade` : ""}`;
 
 const TURNED = `// It prints as it stands: rim on the plate, blade up, no supports. You turn it
 // over to cut, so it is drawn MIRRORED here and the cookie comes out the way
 // round it was picked.`;
 
-function cutterBody(clip, solid, o, prefix = "") {
-  const regions = cutterRegions(clip, solid, o);
+function cutterBody(clip, solid, o, prefix = "", inner = []) {
+  const regions = cutterRegions(clip, solid, o, inner);
   const code = regions.map((r) => regionCode(`${prefix}${r.key}`, r.polys, r.comment)).filter(Boolean);
   const calls = regions.map((r) => `slab(${prefix}${r.key}, ${prefix}${r.key}Holes, ${r.h}${r.z ? `, ${r.z}` : ""})`);
   return { code: code.join("\n\n"), calls };
@@ -294,8 +327,11 @@ function cutterBody(clip, solid, o, prefix = "") {
 export function cutterScad(loops, opts = {}) {
   const clip = needClip(opts.clip);
   const o = normalise(opts);
-  const { solid } = prepare(o.mirror ? loops : mirrorLoops(loops), opts.tolerance);
-  const body = cutterBody(clip, solid, o);
+  const shape = prepare(o.mirror ? loops : mirrorLoops(loops), opts.tolerance);
+  const { solid } = shape;
+  const inner = o.inner ? innerShapes(shape) : [];
+  if (!inner.length) o.inner = false;
+  const body = cutterBody(clip, solid, o, "", inner);
   const b = boxOf(solid);
   return `// Cookie cutter${opts.label ? `: ${opts.label}` : ""}, ${Math.round(Math.max(b.w, b.h))} mm across
 ${TURNED}
@@ -343,7 +379,7 @@ function bossSpot(clip, plate, r) {
 
 export function stampScad(loops, opts = {}) {
   const clip = needClip(opts.clip);
-  const o = normalise({ ...opts, bars: 0 });          // a stamp drops through the opening: no bars across it
+  const o = normalise({ ...opts, bars: 0, inner: false });   // a stamp drops through the opening: nothing across it
   const forCutter = prepare(o.mirror ? loops : mirrorLoops(loops), opts.tolerance);
   const forStamp = prepare(o.mirror ? mirrorLoops(loops) : loops, opts.tolerance);
   const body = cutterBody(clip, forCutter.solid, o);
@@ -353,12 +389,11 @@ export function stampScad(loops, opts = {}) {
   const plate = clip.offset(forStamp.solid, -(o.wall / 2 + 0.5));
   const ring = clip.subtract(clip.offset(forStamp.solid, -4), clip.offset(forStamp.solid, -5.2));
   // the drawing's inner shapes: its holes, and any island standing in a hole
-  const inner = [...forStamp.holes, ...forStamp.solid.filter((p, i) => forStamp.solid.some((o, j) => j !== i && inside(p[0], o)))];
+  const inner = innerShapes(forStamp);
   const lines = o.face !== "filled";
   const w = Math.max(0.8, +o.line || DEFAULTS.line) / 2;
   const face = !inner.length ? ring
-    // each shape traced on its own: grown together, a mouth would swallow the tongue in it
-    : lines ? clip.intersect(clip.offset(inner.flatMap((p) => clip.subtract(clip.offset([p], w), clip.offset([p], -w))), 0), plate)
+    : lines ? clip.intersect(traced(clip, inner, w), plate)
     : clip.intersect(clip.offset(forStamp.holes, 0), plate);
   const detail = solidsOf(face).length ? face : ring;
   const detailCode = regionCode("stampDetail", detail, !inner.length ? "no detail in this outline: a ring reads well on its own"
