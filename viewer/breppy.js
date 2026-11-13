@@ -29,7 +29,7 @@
 
 const ASSET = new URL("./breppy/", import.meta.url).href;
 const K_TIPS = "breppy-tips";          // "on" keeps the hover guide after the first visit (off by default)
-const K_SHOW = "breppy-show";          // "off" hides his head at the top: then he lives only in the Assistant
+const K_SHOW = "breppy-show";          // "off": he is put away in the Assistant (no corner icon)
 const K_FOUND = "breppy-found";        // the controls found on the discovery tour
 const K_TOUR = "breppy-tour";          // "done" once the tour is finished or skipped: it never comes back
 const K_PAL = "breppy-palette";        // the triple-click easter egg's colour
@@ -213,14 +213,29 @@ function style() {
   .bp-skip:hover { text-decoration: underline; }
   .bp-say a, .bp-say .bp-link { color: #7fd8ff; }
   @media (prefers-reduced-motion: reduce) { .bp-mark { animation: none; } }
-  #bp-dock { position: fixed; z-index: 8980; top: 8px; left: 50%; transform: translateX(-50%); width: 36px; height: 40px; padding: 0;
-    border: 1px solid rgba(60,200,189,.45); border-radius: 12px; background: rgba(16,21,34,.85); cursor: pointer;
-    box-shadow: 0 6px 16px rgba(0,0,0,.35); animation: bp-in .3s ease-out; }
-  #bp-dock img { width: 28px; height: 34px; object-fit: contain; display: block; margin: 2px auto 0; }
-  #bp-dock:hover { background: rgba(40,50,72,.95); transform: translateX(-50%) translateY(1px); }
+  /* collapsed: just his head in the top right corner, no background */
+  #bp-dock { position: fixed; z-index: 8980; top: 8px; right: 12px; width: 34px; height: 40px; padding: 0; border: 0;
+    background: none; cursor: pointer; animation: bp-in .3s ease-out; }
+  #bp-dock img { width: 100%; height: 100%; object-fit: contain; display: block; filter: drop-shadow(0 3px 5px rgba(0,0,0,.45));
+    transition: transform .15s; }
+  #bp-dock:hover img, #bp-dock:focus-visible img { transform: translateY(1px) scale(1.06); }
+  #bp-dock .bp-dx { position: absolute; left: -6px; top: -4px; width: 16px; height: 16px; border-radius: 50%; padding: 0;
+    border: 1px solid rgba(255,255,255,.25); background: rgba(16,21,34,.92); color: #cfd8ea; font: 12px/13px system-ui;
+    cursor: pointer; opacity: 0; transform: scale(.7); transition: opacity .15s, transform .15s; pointer-events: none; }
+  #bp-dock:hover .bp-dx, #bp-dock:focus-within .bp-dx { opacity: 1; transform: none; pointer-events: auto; }
+  #bp-dock .bp-dx:hover { background: #2a3550; color: #fff; }
   #bp-out { display: inline-flex; align-items: center; gap: 2px; border: 1px solid rgba(60,200,189,.45); background: transparent;
     color: #7fe3d8; border-radius: 8px; padding: 1px 5px; margin-right: 6px; cursor: pointer; vertical-align: middle; }
-  #bp-out img { width: 16px; height: 20px; object-fit: contain; }
+  #bp-out img, .bp-home img { width: 16px; height: 20px; object-fit: contain; }
+  /* while he is out (or in his corner) his homes show only his outline */
+  .bp-ghost img { filter: brightness(0) drop-shadow(1px 0 0 #7fe3d8) drop-shadow(-1px 0 0 #7fe3d8) drop-shadow(0 1px 0 #7fe3d8) drop-shadow(0 -1px 0 #7fe3d8); opacity: .8; }
+  .bp-home { display: inline-flex; align-items: center; border: 1px solid rgba(60,200,189,.45); background: transparent;
+    border-radius: 8px; padding: 1px 5px; margin-right: 6px; cursor: pointer; vertical-align: middle; }
+  .bp-home:hover { background: rgba(60,200,189,.12); }
+  .bp-clear { border: 0; background: none; color: #8ea0c0; font-size: 16px; line-height: 1; cursor: pointer; padding: 0 4px; }
+  .bp-clear:hover { color: #fff; }
+  .bp-card { position: fixed; z-index: 9012; pointer-events: none; padding: 8px 12px; border-radius: 12px; font: 600 13px system-ui;
+    color: #0b1220; background: #f3f7ff; border: 2px solid #3cc8bd; box-shadow: 0 10px 30px rgba(0,0,0,.45); white-space: nowrap; }
   #bp-out:hover { background: rgba(60,200,189,.12); }
   .bp-puff { position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #f3f6ff; box-shadow: inset -3px -3px 0 rgba(0,0,0,.12);
     pointer-events: none; animation: bp-puff 1.1s ease-out forwards; }
@@ -475,6 +490,7 @@ async function act(res, text, ctx) {
       const { matchRequest } = await import("../src/catalog/match.js");
       found = matchRequest(res.text)?.title || null;
     } catch { /* the chat still has it */ }
+    if (found && ctx.pull) await ctx.pull(found);
     if (found && answerEl) {
       answerEl.innerHTML = `<div class="bp-qa"><b>Found one: ${esc(found)}</b><span>A tested design from the catalog. Sending it to the assistant to size it for you.</span></div>`;
       answerEl.classList.add("on");
@@ -589,13 +605,14 @@ function liveHereNote(minimised) {
   note.className = "bp-note";
   note.setAttribute("role", "status");
   note.innerHTML = minimised
-    ? `<img src="${img("hello")}" alt=""><span><b>I'm up here now.</b>Click my face any time and I'll come back out.</span><button class="bp-x" aria-label="Close">&times;</button>`
-    : `<img src="${img("hello")}" alt=""><span><b>I'm in the Assistant now.</b>Bring me back with my face at the top, or the Breppy button in the Assistant.</span><button class="bp-x" aria-label="Close">&times;</button>`;
+    ? `<img src="${img("hello")}" alt=""><span><b>I'm up in the corner.</b>Click me any time and I'll come back out.</span><button class="bp-x" aria-label="Close">&times;</button>`
+    : `<img src="${img("hello")}" alt=""><span><b>I'm in the Assistant now.</b>Bring me back with the Breppy button in the Assistant or in Settings.</span><button class="bp-x" aria-label="Close">&times;</button>`;
   document.body.appendChild(note);
   if (b) {
     const w = note.offsetWidth, h = note.offsetHeight;
     note.style.left = `${Math.max(12, Math.min(innerWidth - w - 12, b.left + b.width / 2 - w / 2))}px`;
     note.style.top = minimised ? `${b.bottom + 12}px` : `${Math.max(12, b.top - h - 14)}px`;
+    if (minimised) note.style.left = `${Math.max(12, b.right - w)}px`;
   } else { note.style.right = "12px"; note.style.bottom = "80px"; }
   const ring = document.createElement("div");
   if (b) {
@@ -620,15 +637,42 @@ function showDock(force = false) {
   d.id = "bp-dock";
   d.title = "Breppy: click to bring me out";
   d.setAttribute("aria-label", "Bring Breppy out");
-  d.innerHTML = `<img src="${img("hello")}" alt="">`;
-  d.addEventListener("click", () => bringOut());
+  d.innerHTML = `<img src="${img("hello")}" alt=""><span class="bp-dx" role="button" tabindex="0" title="Put Breppy in the Assistant" aria-label="Put Breppy in the Assistant">&times;</span>`;
+  d.addEventListener("click", (e) => {
+    if (e.target.closest(".bp-dx")) { e.stopPropagation(); putAway(); return; }
+    bringOut();
+  });
+  d.querySelector(".bp-dx").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); putAway(); } });
   document.body.appendChild(d);
+  syncHomes();
+}
+// The X on the corner icon: he swirls down into the Assistant and lives there
+// (and in the settings header) until brought out again.
+async function putAway() {
+  const d = $("bp-dock");
+  lsSet(K_SHOW, "off");
+  if (d) {
+    const im = d.querySelector("img");
+    d.querySelector(".bp-dx")?.remove();
+    await whirlpool(im);
+    d.remove();
+  }
+  syncHomes();
+  liveHereNote(false);
+}
+// He exists in one place at a time: out, in his corner, or put away. His two
+// hidden homes (the Assistant and settings headers) show his outline while he
+// is out or in the corner, and his face when he is put away in them.
+function syncHomes() {
+  const away = lsGet(K_SHOW) === "off" && !introOpen;
+  for (const b of document.querySelectorAll("#bp-out, #bp-home-about")) b.classList.toggle("bp-ghost", !away);
 }
 const hideDock = () => $("bp-dock")?.remove();
 export function bringOut() {
   if (!hooksRef || introOpen) return;
   hideDock();
   showIntro(hooksRef, { again: true });
+  syncHomes();
 }
 function chatButton() {
   const head = $("gear-btn")?.parentElement;
@@ -640,6 +684,22 @@ function chatButton() {
   b.innerHTML = `<img src="${img("hello")}" alt=""><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 2h6v6M10 2L3 9"/></svg>`;
   b.addEventListener("click", (e) => { e.stopPropagation(); bringOut(); });
   head.prepend(b);
+  syncHomes();
+}
+function aboutButton() {
+  // first after the title: a squeezed header packs its extra buttons into
+  // its menu last-first, so he is the last to go
+  const titleBox = document.querySelector("#about > header > div:first-child");
+  if (!titleBox || $("bp-home-about")) return;
+  const b = document.createElement("button");
+  b.id = "bp-home-about";
+  b.className = "bp-home";
+  b.title = "Bring Breppy out";
+  b.setAttribute("aria-label", "Bring Breppy out");
+  b.innerHTML = `<img src="${img("hello")}" alt="">`;
+  b.addEventListener("click", (e) => { e.stopPropagation(); if ($("about")?.classList.contains("open")) $("about-btn")?.click(); setTimeout(bringOut, 150); });
+  titleBox.after(b);
+  syncHomes();
 }
 
 // ---------------------------------------------------------------- the intro
@@ -660,11 +720,12 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
     <div class="bp-say" aria-live="polite"></div>
     <div class="bp-boat" title="Breppy" aria-hidden="true"><div class="bp-wake"></div><img src="${img("hello")}" alt="" draggable="false"></div>
     <div class="bp-row2"><div class="bp-cap">Click anything to start the tour, or ask:</div><button class="bp-skip" hidden>Skip tour</button>
-      <button class="bp-close bp-min" title="Minimise to a tiny icon at the top" aria-label="Minimise Breppy">&minus;</button>
+      <button class="bp-close bp-min" title="Tuck me into the top right corner" aria-label="Minimise Breppy to the corner">&minus;</button>
       <button class="bp-close" title="Into the Assistant (Esc)" aria-label="Put Breppy in the Assistant">&times;</button></div>
     <form class="bp-search" role="search">
       <input type="text" name="q" autocomplete="off" spellcheck="false" enterkeyhint="go"
         placeholder="a phone stand, is it free?..." aria-label="Ask Breppy">
+      <button type="button" class="bp-clear" hidden title="Clear" aria-label="Clear">&times;</button>
       <button type="submit">Go</button>
     </form>
     <div class="bp-answer" aria-live="polite"></div>`;
@@ -900,7 +961,13 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
     }
   };
   boat.addEventListener("mouseenter", () => { if (!drag) toot(); });
-  input.addEventListener("input", () => { poke(); face("thinking", 1200); });
+  const clearBtn = box.querySelector(".bp-clear");
+  input.addEventListener("input", () => { poke(); face("thinking", 1200); clearBtn.hidden = !input.value; });
+  clearBtn.addEventListener("click", () => {
+    input.value = ""; clearBtn.hidden = true;
+    answer.classList.remove("on"); answer.innerHTML = "";
+    input.focus(); place();
+  });
   let idleT = 0, tricked = false;
   const poke = () => {
     clearTimeout(idleT);
@@ -944,16 +1011,41 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
       }
     } else {
       await whirlpool(boat);
+      lsSet(K_SHOW, "off");      // put away in the Assistant
     }
+    if (how === "min") lsSet(K_SHOW, "on");
     box.remove();
     introOpen = false;
     showDock();
+    syncHomes();
     if (!again) liveHereNote(how === "min");
     if (lsGet(K_TIPS) !== "on") stopGuide();
     onDone?.();
     if (after) setTimeout(after, reduced() ? 0 : 250);
   };
-  const ctx = { hooks, answerEl: answer, from: input, leave, face, relayout: () => place(), stay: true };
+  // asked for a part the catalog has: he pulls it out (a card flies from him
+  // to the model) before the Assistant sizes it
+  const pull = async (title) => {
+    face("laugh", 2200);
+    say(`Pulled one out: <b>${esc(title)}</b>!`);
+    const from = boat.getBoundingClientRect(), to = visible($("stage")) || { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0 };
+    if (reduced()) return;
+    boat.classList.remove("bob"); void boat.offsetWidth; boat.classList.add("hop");
+    boat.addEventListener("animationend", () => { boat.classList.remove("hop"); boat.classList.add("bob"); }, { once: true });
+    const c = document.createElement("div");
+    c.className = "bp-card";
+    c.textContent = title;
+    c.style.left = "0"; c.style.top = "0";
+    document.body.appendChild(c);
+    const x0 = from.left + from.width / 2, y0 = from.top + 20, x1 = to.left + to.width / 2, y1 = to.top + to.height / 2;
+    await c.animate([
+      { transform: `translate(${x0}px, ${y0}px) scale(.3) rotate(-10deg)`, opacity: 0 },
+      { transform: `translate(${x0}px, ${y0 - 60}px) scale(1) rotate(0)`, opacity: 1, offset: 0.3 },
+      { transform: `translate(${x1}px, ${y1}px) scale(.6)`, opacity: 0 },
+    ], { duration: 1100, easing: "cubic-bezier(.4,0,.3,1)", fill: "forwards" }).finished.catch(() => {});
+    c.remove();
+  };
+  const ctx = { hooks, answerEl: answer, from: input, leave, face, relayout: () => place(), stay: true, pull };
   const key = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); leave(); } };
   document.addEventListener("keydown", key, true);
   box.querySelector(".bp-close:not(.bp-min)").addEventListener("click", () => leave());
@@ -977,7 +1069,7 @@ function aboutBlock(hooks) {
     <div class="bp-row" style="justify-content:space-between;flex-wrap:wrap">
       <span class="bp-row"><img src="${img("hello")}" alt=""><b>Breppy</b></span>
       <button class="bp-link" data-a="out">Bring Breppy out</button></div>
-    <label><input type="checkbox" data-k="show" ${lsGet(K_SHOW) === "off" ? "" : "checked"}> Show Breppy's head at the top (off: he lives in the Assistant only)</label>
+    <label><input type="checkbox" data-k="show" ${lsGet(K_SHOW) === "off" ? "" : "checked"}> Keep Breppy in the top right corner (off: he waits in the Assistant)</label>
     <label><input type="checkbox" data-k="tips" ${lsGet(K_TIPS) === "on" ? "checked" : ""}> Point things out as I move the mouse</label>
     <button class="bp-link" data-a="tour" style="align-self:flex-start">Start the discovery tour again</button>`;
   body.prepend(el);
@@ -988,6 +1080,7 @@ function aboutBlock(hooks) {
   el.querySelector("[data-k=show]").addEventListener("change", (e) => {
     lsSet(K_SHOW, e.target.checked ? "on" : "off");
     if (e.target.checked) showDock(); else hideDock();
+    syncHomes();
   });
   el.querySelector("[data-a=tour]").addEventListener("click", () => {
     lsSet(K_TOUR, ""); lsSet(K_FOUND, "[]");
@@ -1075,6 +1168,7 @@ export function breppyAround(hooks, { welcomed = true } = {}) {
   around = true;
   hooksRef = hooks;
   if (welcomed) showDock();
+  aboutButton();
   const chat = $("chat");
   if (chat) {
     const addBtn = () => { if (chat.classList.contains("open")) chatButton(); };
