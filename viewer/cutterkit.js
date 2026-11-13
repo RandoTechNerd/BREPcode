@@ -392,6 +392,134 @@ ${body.calls.map((c) => `  ${c},`).join("\n")}
 // down it is the right way round as drawn; the cutter, turned over to use, is
 // drawn mirrored so the two fit together.
 const THREAD = { d: 12, pitch: 2.5, fit: 0.5 };
+
+// What the stamp's face presses into the cookie. "lines" and "filled" are the
+// drawing's inner shapes (traced as lines, or raised whole); "outline" is the
+// shape's own outline, one raised line just inside the edge, for a cookie
+// with a border; "solid" is the whole face flat, pressing the cookie evenly
+// (and with text on it, the letters are sunk into that face instead).
+export const FACES = [
+  { id: "lines", label: "Inner lines", blurb: "the drawing's inner shapes, as raised lines" },
+  { id: "filled", label: "Inner shapes", blurb: "the drawing's inner shapes, raised whole" },
+  { id: "outline", label: "Outline", blurb: "just the shape's outline, a line inside the edge" },
+  { id: "solid", label: "Solid", blurb: "the whole face flat, pressing evenly" },
+];
+
+const polyArea = (p) => Math.abs(area(p));
+// Text (glyph loops in any units, centred on 0, holes wound either way) put
+// inside the biggest piece of the plate: as wide as fits, never taller than
+// half of it, kept 1.5 mm off the edge so the letters stand on the plate.
+function fitText(clip, letters, plate) {
+  const pieces = solidsOf(plate).sort((a, b) => polyArea(b) - polyArea(a));
+  if (!pieces.length || !letters?.length) return [];
+  const big = pieces[0];
+  const room = clip.offset([big], -1.5);
+  if (!solidsOf(room).length) return [];
+  const pb = boxOf([big]), tb = boxOf(letters);
+  if (!(tb.w > 0 && tb.h > 0)) return [];
+  const spot = bossSpot(clip, [big], 6).at;
+  const tcx = (tb.lo[0] + tb.hi[0]) / 2, tcy = (tb.lo[1] + tb.hi[1]) / 2;
+  let k = Math.min((pb.w * 0.84) / tb.w, (pb.h * 0.45) / tb.h);
+  // nesting decides solid or counter, whatever winding the font used
+  const wound = letters.map((p) => {
+    const depth = letters.reduce((n, q) => (q !== p && inside(p[0], q) ? n + 1 : n), 0);
+    return (area(p) > 0) === (depth % 2 === 0) ? p : p.slice().reverse();
+  });
+  for (let tries = 0; tries < 14; tries++, k *= 0.88) {
+    for (const at of [spot, [(pb.lo[0] + pb.hi[0]) / 2, (pb.lo[1] + pb.hi[1]) / 2]]) {
+      const placed = clip.offset(wound.map((p) => p.map(([x, y]) => [num(at[0] + (x - tcx) * k), num(at[1] + (y - tcy) * k)])), 0);
+      if (solidsOf(placed).length && !solidsOf(clip.subtract(placed, room)).some((p) => polyArea(p) > 0.05)) return placed;
+    }
+  }
+  return [];
+}
+
+// The stamp's face as 2D regions, in the stamp's own frame (the cookie's,
+// seen from above): the plate, and the detail raised on it. Shared by the
+// stamp kit and the panel's picture of the cookie, so what is drawn there is
+// what is printed.
+export function stampFace(loops, opts = {}) {
+  const clip = needClip(opts.clip);
+  const o = normalise({ ...opts, bars: 0, inner: false });
+  const forStamp = prepare(o.mirror ? mirrorLoops(loops) : loops, opts.tolerance);
+  return faceRegions(clip, forStamp, o);
+}
+
+function faceRegions(clip, forStamp, o) {
+  // the plate clears the blade's inside face by 0.5
+  const plate = clip.offset(forStamp.solid, -(o.wall / 2 + 0.5));
+  const ring = clip.subtract(clip.offset(forStamp.solid, -4), clip.offset(forStamp.solid, -5.2));
+  // the drawing's inner shapes: its holes, and any island standing in a hole
+  const inner = innerShapes(forStamp);
+  const face = FACES.some((f) => f.id === o.face) ? o.face : "lines";
+  const w = Math.max(0.8, +o.line || DEFAULTS.line) / 2;
+  let detail, comment;
+  if (face === "solid") {
+    detail = plate;
+    comment = "the whole face, flat: it presses the cookie evenly";
+  } else if (face === "outline") {
+    detail = clip.subtract(clip.offset(plate, -1.5), clip.offset(plate, -1.5 - 2 * w));
+    comment = `the shape's outline, one ${num(2 * w)} mm line just inside the edge`;
+  } else {
+    const lines = face !== "filled";
+    const got = !inner.length ? [] : lines ? clip.intersect(traced(clip, inner, w), plate) : clip.intersect(clip.offset(forStamp.holes, 0), plate);
+    detail = solidsOf(got).length ? got : ring;
+    comment = !solidsOf(got).length ? "no detail in this outline: a ring reads well on its own"
+      : lines ? `the raised lines that press into the dough: every inner shape traced ${num(2 * w)} mm wide`
+      : "the raised detail that presses into the dough";
+  }
+  const letters = o.text?.length ? fitText(clip, o.text, plate) : [];
+  if (letters.length) {
+    if (face === "solid") { detail = clip.subtract(detail, letters); comment += `, with "${o.textLabel || "the text"}" sunk into it`; }
+    else {
+      // the letters stand clear of the lines under them, so each reads
+      detail = clip.offset([...clip.subtract(detail, clip.offset(letters, 1.2)), ...letters], 0);
+      comment += `, and "${o.textLabel || "the text"}" in raised letters`;
+    }
+  }
+  return { plate, detail, comment, letters, pieces: solidsOf(plate).sort((a, b) => polyArea(b) - polyArea(a)) };
+}
+
+// LIFT CONNECTOR. A stamp for a cutter of separate pieces (two cherries, a
+// word) comes out as separate plates, one for each opening, and only one of
+// them can carry the knob. So the pieces are joined ABOVE the cutter: a post
+// stands up from each plate, taller than the blade, through its opening, and
+// a flat bridge lies across the post tops, clear of the rim. The knob screws
+// down through the bridge into the biggest piece's post and clamps the lot;
+// the other posts' pegs sit in holes in the bridge. Every part prints flat:
+// the plates face down with their posts standing up, the bridge as a plank.
+function liftParts(clip, pieces, o, bossR) {
+  const posts = pieces.map((p, i) => {
+    if (i === 0) { const b = bossSpot(clip, [p], bossR); return { at: b.at, r: b.r, main: true }; }
+    const b = bossSpot(clip, [p], 4);
+    return { at: b.at, r: Math.max(2.2, b.r), main: false };
+  });
+  // the bridge's bars: the shortest set of straight runs joining every post
+  const bars = [], joined = [0];
+  while (joined.length < posts.length) {
+    let best = null;
+    for (const i of joined) for (let j = 0; j < posts.length; j++) {
+      if (joined.includes(j)) continue;
+      const d = Math.hypot(posts[i].at[0] - posts[j].at[0], posts[i].at[1] - posts[j].at[1]);
+      if (!best || d < best.d) best = { d, i, j };
+    }
+    joined.push(best.j);
+    bars.push([best.i, best.j]);
+  }
+  const BAR = 4;                                       // half the bar's width
+  const strips = bars.map(([i, j]) => {
+    const [ax, ay] = posts[i].at, [bx, by] = posts[j].at, L = Math.hypot(bx - ax, by - ay) || 1;
+    const nx = (-(by - ay) / L) * BAR, ny = ((bx - ax) / L) * BAR;
+    return [[ax + nx, ay + ny], [ax - nx, ay - ny], [bx - nx, by - ny], [bx + nx, by + ny]].map(([x, y]) => [num(x), num(y)]);
+  });
+  const circle = ([cx, cy], r, n = 36) => Array.from({ length: n }, (_, i) => [num(cx + r * Math.cos((i / n) * 2 * Math.PI)), num(cy + r * Math.sin((i / n) * 2 * Math.PI))]);
+  const pads = posts.map((p) => circle(p.at, p.r + 3));
+  const pegR = (p) => Math.max(1.4, p.r * 0.55);
+  const holes = posts.map((p) => circle(p.at, p.main ? THREAD.d / 2 + 0.6 : pegR(p) + 0.2, 32));
+  const bridge = clip.subtract(clip.offset([...strips, ...pads], 0), holes);
+  return { posts, bridge, pegR };
+}
+
 function bossSpot(clip, plate, r) {
   // the middle of the widest part of the plate: a crescent's centre is not on it
   for (const rr of [r, r * 0.75, r * 0.55]) {
@@ -418,51 +546,57 @@ export function stampScad(loops, opts = {}) {
   const body = cutterBody(clip, forCutter.solid, o);
   const b = boxOf(clip.offset(forCutter.solid, o.handle === "none" ? o.wall : o.rim, true));
   const stampX = num(b.hi[0] + 12 - boxOf(forStamp.solid).lo[0]);
-  // the plate clears the blade's inside face by 0.5
-  const plate = clip.offset(forStamp.solid, -(o.wall / 2 + 0.5));
-  const ring = clip.subtract(clip.offset(forStamp.solid, -4), clip.offset(forStamp.solid, -5.2));
-  // the drawing's inner shapes: its holes, and any island standing in a hole
-  const inner = innerShapes(forStamp);
-  const lines = o.face !== "filled";
-  const w = Math.max(0.8, +o.line || DEFAULTS.line) / 2;
-  const face = !inner.length ? ring
-    : lines ? clip.intersect(traced(clip, inner, w), plate)
-    : clip.intersect(clip.offset(forStamp.holes, 0), plate);
-  const detail = solidsOf(face).length ? face : ring;
-  const detailCode = regionCode("stampDetail", detail, !inner.length ? "no detail in this outline: a ring reads well on its own"
-    : lines ? `the raised lines that press into the dough: every inner shape traced ${num(2 * w)} mm wide`
-    : "the raised detail that presses into the dough");
+  const f = faceRegions(clip, forStamp, o);
+  const { plate, detail } = f;
+  const detailCode = solidsOf(detail).length ? regionCode("stampDetail", detail, f.comment) : null;
   const sb = boxOf(plate);
-  const boss = bossSpot(clip, plate, 11);
+  // separate pieces: a lift bridge joins them above the blade (liftParts)
+  const lift = f.pieces.length > 1 && o.lift !== false ? liftParts(clip, f.pieces, o, 11) : null;
+  const boss = lift ? { at: lift.posts[0].at, r: lift.posts[0].r } : bossSpot(clip, plate, 11);
   const knobX = num(stampX + sb.hi[0] + 24);
-  return `// Cutter + stamp + knob${opts.label ? `: ${opts.label}` : ""}: three parts, each printed flat
+  const at = (p) => `${num(p[0])}, ${num(p[1])}`;
+  const bridgeB = lift && boxOf(solidsOf(lift.bridge));
+  const bridgeX = lift ? num(knobX + 20 - bridgeB.lo[0]) : 0;
+  const n = lift ? 4 : 3;
+  const word = ["", "", "", "three", "four"][n];
+  const minor = lift ? lift.posts.slice(1) : [];
+  return `// Cutter + stamp + knob${lift ? " + lift bridge" : ""}${opts.label ? `: ${opts.label}` : ""}: ${word} parts, each printed flat
 ${TURNED}
 // The stamp prints FACE DOWN (its detail is the first layers, the crispest
 // face on it) and the knob SCREWS into the boss on its back: a coarse 12 mm
-// thread, 2.5 mm pitch, with 0.5 mm of play so a printed thread turns.
+// thread, 2.5 mm pitch, with 0.5 mm of play so a printed thread turns.${lift ? `
+// This shape is ${f.pieces.length} separate pieces, so the stamp is too. A post stands
+// up from each piece, taller than the blade, and the bridge lies across the
+// post tops, clear of the cutter's rim: the knob screws down through it into
+// the biggest piece and holds it all together, the other posts' pegs sit in
+// its holes. Push the stamp in from the rim side and the pieces press as one.` : ""}
 ${heights(o)}
 const PLATE = ${num(o.plate)};     // stamp backing
-const RELIEF = ${num(Math.min(6, Math.max(0.6, +o.relief || DEFAULTS.relief)))};   // how proud the detail stands: 1.2-1.8 presses well, more for thick dough
-const BOSS_R = ${num(boss.r)}; const BOSS_H = 12; const HOLE = 10;
+const RELIEF = ${num(Math.min(6, Math.max(0.6, +o.relief || DEFAULTS.relief)))};   // how proud the detail stands: 1.2-1.8 presses well, more for thick dough${lift ? `
+const LIFT = H + 3;      // the bridge's underside, from the stamp's face: clear of the rim when the face meets the dough
+const BRIDGE_T = 4;      // the bridge's thickness` : ""}
+const BOSS_R = ${num(boss.r)}; const BOSS_H = ${lift ? "LIFT - RELIEF - PLATE" : "12"}; const HOLE = 10;
 const THREAD = { d: ${THREAD.d}, pitch: ${THREAD.pitch} };
+const STUD = ${lift ? "BRIDGE_T + HOLE - 1;   // the knob's thread: through the bridge, into the post" : "HOLE - 1;"}
 
 ${body.code}
 
-${regionCode("stampPlate", plate, "the stamp plate: the outline shrunk to drop inside the blade")}
+${regionCode("stampPlate", plate, lift ? `the stamp plates, one for each of the ${f.pieces.length} openings: the outline shrunk to drop inside the blade` : "the stamp plate: the outline shrunk to drop inside the blade")}
 
-${detailCode ? `${detailCode}\n\n` : ""}${SLAB}
+${detailCode ? `${detailCode}\n\n` : ""}${lift ? `${regionCode("bridge", lift.bridge, "the lift bridge: a pad over each post and bars between them, the holes for the pegs and the knob")}\n\n` : ""}${SLAB}
 
 const cutter = union(
 ${body.calls.map((c) => `  ${c},`).join("\n")}
 );
 
-// the stamp, face down: detail first, the plate on it, the boss on its back
+// the stamp, face down: detail first, the plate on it, the boss on its back${lift ? ", the posts" : ""}
 const stamp = difference(
   union(
 ${detailCode ? "    slab(stampDetail, stampDetailHoles, RELIEF),\n" : ""}    slab(stampPlate, stampPlateHoles, PLATE + 0.2, RELIEF - 0.2),
-    translate([${num(boss.at[0])}, ${num(boss.at[1])}, RELIEF + PLATE - 0.2], cylinder({ r: BOSS_R, h: BOSS_H + 0.2, $fn: 64 })),
-  ),
-  translate([${num(boss.at[0])}, ${num(boss.at[1])}, RELIEF + PLATE + BOSS_H - HOLE], thread({ ...THREAD, length: HOLE + 0.01, internal: true, fit: ${THREAD.fit} })),
+    translate([${at(boss.at)}, RELIEF + PLATE - 0.2], cylinder({ r: BOSS_R, h: BOSS_H + 0.2, $fn: 64 })),
+${minor.map((p) => `    translate([${at(p.at)}, RELIEF + PLATE - 0.2], cylinder({ r: ${num(p.r)}, h: LIFT - RELIEF - PLATE + 0.2, $fn: 40 })),
+    translate([${at(p.at)}, LIFT - 0.2], cylinder({ r: ${num(lift.pegR(p))}, h: BRIDGE_T - 0.4 + 0.2, $fn: 32 })),\n`).join("")}  ),
+  translate([${at(boss.at)}, RELIEF + PLATE + BOSS_H - HOLE], thread({ ...THREAD, length: HOLE + 0.01, internal: true, fit: ${THREAD.fit} })),
 );
 
 // the knob: a fluted grip on the plate, the threaded stud standing up out of it
@@ -471,16 +605,28 @@ const knobPart = union(
     cylinder({ r: 14, h: 12, $fn: 64 }),
     ...Array.from({ length: 8 }, (_, i) => rotate([0, 0, i * 45], translate([16.2, 0, -1], cylinder({ r: 3.4, h: 14, $fn: 24 })))),
   ),
-  translate([0, 0, 11.8], thread({ ...THREAD, length: HOLE - 1 })),
+  translate([0, 0, 11.8], thread({ ...THREAD, length: STUD })),
 );
-
-// three parts, kept apart: a slicer sees three objects
+${lift ? `
+// the bridge, flat on the plate: lift it straight onto the post tops to use, the way up it printed
+const bridgePart = slab(bridge, bridgeHoles, BRIDGE_T);
+` : ""}
+// ${word} parts, kept apart: a slicer sees ${word} objects
 return group(
   cutter,
   translate([${stampX}, 0, 0], stamp),
-  translate([${knobX}, 0, 0], knobPart),
+  translate([${knobX}, 0, 0], knobPart),${lift ? `\n  translate([${bridgeX}, 0, 0], bridgePart),` : ""}
 );
 `;
+}
+
+// How many separate pieces the stamp for this outline comes in (1 for most
+// shapes). More than one gets a lift bridge; the panel says so first.
+export function stampPieces(loops, opts = {}) {
+  const clip = needClip(opts.clip);
+  const o = normalise({ ...opts, bars: 0, inner: false });
+  const forStamp = prepare(loops, opts.tolerance);
+  return solidsOf(clip.offset(forStamp.solid, -(o.wall / 2 + 0.5))).length;
 }
 
 // -------------------------------------------------------- 3. stencil sheet

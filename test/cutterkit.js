@@ -84,7 +84,7 @@ console.log("\nthe numbers the recipe justifies are the numbers emitted\n");
   }
 
   const s = stampSrc(LOOPS);
-  check("stamp: the knob SCREWS in, a coarse printable thread", /thread\(\{ \.\.\.THREAD, length: HOLE \+ 0\.01, internal: true, fit: 0\.5 \}\)/.test(s) && /thread\(\{ \.\.\.THREAD, length: HOLE - 1 \}\)/.test(s) && /const THREAD = \{ d: 12, pitch: 2\.5 \};/.test(s));
+  check("stamp: the knob SCREWS in, a coarse printable thread", /thread\(\{ \.\.\.THREAD, length: HOLE \+ 0\.01, internal: true, fit: 0\.5 \}\)/.test(s) && /thread\(\{ \.\.\.THREAD, length: STUD \}\)/.test(s) && /^const STUD = (HOLE - 1|BRIDGE_T \+ HOLE - 1);/m.test(s) && /^const STUD = HOLE - 1;/m.test(stampSrc([LOOPS[0]])) && /const THREAD = \{ d: 12, pitch: 2\.5 \};/.test(s));
   check("...and no bayonet is left", !/bayonet|LUG/i.test(s));
   check("stamp: three parts, kept apart for the slicer", /^return group\(/m.test(s) && (s.match(/translate\(\[\d[\d.]*, 0, 0\], (stamp|knobPart)\)/g) || []).length === 2);
   check("stamp: printed face down, detail first, the boss on its back", /slab\(stampDetail, stampDetailHoles, RELIEF\)/.test(s) && /RELIEF \+ PLATE - 0\.2\], cylinder/.test(s));
@@ -500,7 +500,9 @@ console.log("\nthe shelf of popular shapes\n");
     const p = e.loops[0].points;
     const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]);
     const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
-    check(`${e.id}: one outline, about a cookie across`, e.loops.length === 1 && Math.max(w, h) > 55 && Math.max(w, h) < 95 && Math.min(w, h) > 35, `${w.toFixed(0)} x ${h.toFixed(0)}`);
+    const inPoly = ([x, y], poly) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j]; if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) c = !c; } return c; };
+    // one outline; a detailed shape's detail (stripes, spots) as holes inside it
+    check(`${e.id}: one outline, about a cookie across`, !e.loops[0].hole && e.loops.filter((l) => !l.hole).length === 1 && e.loops.slice(1).every((l) => l.hole && l.points.every((q) => inPoly(q, p))) && Math.max(w, h) > 55 && Math.max(w, h) < 95 && Math.min(w, h) > 35, `${w.toFixed(0)} x ${h.toFixed(0)}`);
     const S = segs(p);
     let hits = 0;
     for (let i = 0; i < S.length; i++) for (let j = i + 2; j < S.length; j++) { if (i === 0 && j === S.length - 1) continue; if (cross(S[i], S[j])) hits++; }
@@ -544,9 +546,9 @@ console.log("\nthe shelf of popular shapes\n");
   check("one side panel: the search, the kit, the shapes drawn as what the kit makes, the dials",
     /class="ck-q"/.test(DS) && /class="ck-kinds"/.test(DS) && /class="ck-grid"/.test(DS) && /class="ck-dials"/.test(DS) && !/ck-make/.test(DS)
     && /picture\(shaped\(got, 70, false\), \+card\.dataset\.n, true\)/.test(DS));
-  check("...built on the plate as it changes, a dial when it settles", /onChange\?\.\(\{ loops, label: st\.sel\.label/.test(DS) && /e\.target\.type === "range" \? 260 : 0/.test(DS) && /await emit\(kind, loops, \{ size, label, filament \}, \{ showCode: false, fresh \}\);/.test(H2));
-  check("...each card is drawn in a real spool, and the plate is put in the same one",
-    /import \{ SPOOLS \} from "\.\/filaments\.js"/.test(DS) && /filament: spoolOfCard\(st\.sel\.n \|\| 0\)/.test(DS));
+  check("...built on the plate as it changes, a dial when it settles", /onChange\?\.\(\{ loops, label: st\.sel\.label/.test(DS) && /e\.target\.type === "range" \? 260 : 0/.test(DS) && /await emit\(kind, loops, \{ size, label, filament, text, textLabel \}, \{ showCode: false, fresh \}\);/.test(H2));
+  check("...each card is drawn in a real spool, and the plate is put in the same one (or the one picked)",
+    /import \{ SPOOLS \} from "\.\/filaments\.js"/.test(DS) && /filament: st\.filament \|\| spoolOfCard\(st\.sel\.n \|\| 0\)/.test(DS));
   check("...while one builds the newest waits, and only the newest is built", /if \(emitBusy\) \{ emitNext = /.test(H2));
   check("...the pictures follow the kit", /function repaintCards\(\)/.test(DS) && /repaintCards\(\);\n      changed\(true\);/.test(DS));
   check("...results arrive as you type, no Enter needed", /searchTimer = setTimeout\(\(\) => runSearch\(text\), 300\);/.test(DS));
@@ -671,7 +673,7 @@ console.log("\na drawing becomes one outline\n");
   const BS = readFileSync(new URL("../build-site.mjs", import.meta.url), "utf8");
   const EN = readFileSync(new URL("../src/engine.js", import.meta.url), "utf8");
   check("an SVG is read as it is drawn: fills where filled, strokes where stroked", /export async function svgParts/.test(SV) && /on\(st\.fill\)/.test(SV) && /on\(st\.stroke\)/.test(SV));
-  check("the panel traces through it, and makes the outline at the size on the dial", /O\.inkLoops\(CS, await S\.svgParts\(text\), o\)/.test(HT) && /sel\.cut = \{ key, loops: tools\.outline\(scaled\(\), \{ detail \}\) \}/.test(DS) && /"cutteroutline\.js",/.test(BS));
+  check("the panel traces through it, and makes the outline at the size on the dial", /O\.inkLoops\(CS, o\.crop \? \{ \.\.\.parts, box: o\.crop \} : parts, o\)/.test(HT) && /sel\.cut = \{ key, loops: tools\.outline\(scaled\(\), \{ detail \}\) \}/.test(DS) && /"cutteroutline\.js",/.test(BS));
   check("a search fetches its drawings a set at a time, and keeps what it traced", /await tools\.iconSvgs\(need\)/.test(DS) && /^const TRACED = new Map\(\);/m.test(DS) && /limit: 48/.test(DS));
   // one request per icon set, each icon rebuilt as an SVG
   const asked = [];
@@ -682,6 +684,61 @@ console.log("\na drawing becomes one outline\n");
   check("iconSvgs: one request per set, an SVG per icon it answered", asked.length === 2 && asked.some((u) => u.endsWith("/mdi.json?icons=cat,dog")) && got.size === 2
     && /viewBox="0 0 24 24"/.test(got.get("mdi:cat")) && /viewBox="0 0 20 24"/.test(got.get("mdi:dog")), `${asked.length} requests, ${got.size} icons`);
   check("a kit is cut on triangles from the start, not after the exact kernel has refused it", /if \(src\.meshIfRefused && !hulls\.length\) \{/.test(EN) && /out\.stats = \{ \.\.\.out\.stats, printOnly: true \};/.test(EN));
+}
+
+console.log("\nstamp faces, text, lift connectors, the halo shapes, your own picture\n");
+{
+  const K = await import("../viewer/cutterkit.js");
+  const D = await import("../viewer/cutterdoor.js");
+  const circ = (cx, cy, r, n = 40) => Array.from({ length: n }, (_, i) => [+(cx + r * Math.cos((i / n) * 2 * Math.PI)).toFixed(3), +(cy + r * Math.sin((i / n) * 2 * Math.PI)).toFixed(3)]);
+  const round1 = [{ hole: false, points: circ(0, 0, 33) }];
+  check("stamp faces: inner lines, inner shapes, outline, solid", K.FACES.map((f) => f.id).join() === "lines,filled,outline,solid");
+  const outl = stampSrc(round1, { face: "outline" }), solid = stampSrc(round1, { face: "solid" });
+  check("...an outline stamp raises one line just inside the edge", /the shape's outline, one 1\.2 mm line just inside the edge/.test(outl));
+  check("...a solid stamp is the whole face, flat", /the whole face, flat/.test(solid));
+  const region = (src, name) => JSON.parse(new RegExp(`^const ${name} = (\\[[\\s\\S]*?\\]);$`, "m").exec(src)[1].replace(/,\s*\]/g, "]"));
+  const xsR = region(outl, "stampDetail").flat().map((q) => q[0]);
+  check("...the outline line sits 2 to 4 mm inside the cookie's 33 mm edge", Math.max(...xsR) < 31 && Math.max(...xsR) > 29, `out to ${Math.max(...xsR)}`);
+  // text: two bars standing in for letters, fitted inside the plate
+  const letters = [[[0, 0], [30, 0], [30, 10], [0, 10]], [[40, 0], [50, 0], [50, 10], [40, 10]]];
+  const face = K.stampFace(round1, { clip, face: "outline", text: letters, textLabel: "XX" });
+  const lb = face.letters.flat().map((q) => q[0]);
+  check("text on the stamp is fitted inside the plate, as wide as it sensibly can be", face.letters.length === 2 && Math.min(...lb) > -31 && Math.max(...lb) < 31 && Math.max(...lb) - Math.min(...lb) > 35, `${face.letters.length} letters, ${Math.min(...lb)} .. ${Math.max(...lb)}`);
+  check("...written into the kit's detail as raised letters", /and "XX" in raised letters/.test(stampSrc(round1, { face: "outline", text: letters, textLabel: "XX" })));
+  check("...sunk into a solid face instead", /with "XX" sunk into it/.test(stampSrc(round1, { face: "solid", text: letters, textLabel: "XX" })));
+  check("...and never mirrored with the cookie: it stays readable", JSON.stringify(K.stampFace(round1, { clip, text: letters, mirror: true }).letters) === JSON.stringify(K.stampFace(round1, { clip, text: letters }).letters));
+  // separate pieces: a lift bridge
+  const two = [{ hole: false, points: circ(-18, 0, 15) }, { hole: false, points: circ(20, 4, 11) }];
+  check("a stamp knows how many pieces it comes in", K.stampPieces(two, { clip }) === 2 && K.stampPieces(round1, { clip }) === 1);
+  const lift = stampSrc(two, { size: 70 });
+  check("separate pieces get a lift bridge: posts taller than the blade, a bridge, the knob through it",
+    /\+ lift bridge/.test(lift) && /^const LIFT = H \+ 3;/m.test(lift) && /^const bridge = \[/m.test(lift) && /const STUD = BRIDGE_T \+ HOLE - 1;/.test(lift) && /bridgePart\),/.test(lift) && /four parts, each printed flat/.test(lift));
+  check("...LIFT is set before anything uses it", lift.indexOf("const LIFT") < lift.indexOf("LIFT - RELIEF"));
+  check("...one piece keeps the plain three-part kit", !/bridge/.test(stampSrc(round1)) && /three parts, each printed flat/.test(stampSrc(round1)));
+  let built = 0, why = "";
+  try { built = (toSTL(await buildSrc(lift), "t").match(/^solid /gm) || []).length; } catch (err) { why = String(err.message || err).slice(0, 160); }
+  check("...and builds: cutter, stamp, knob, bridge", built === 4, why || `${built} solids`);
+  // a ring 4 mm inside a 5 mm letter stroke is nothing, and the clipper says so
+  const disc = round1.map((l) => l.points);
+  check("the clipper answers nothing with nothing, rather than throwing", clip.offset([], 2).length === 0 && clip.subtract([], disc).length === 0 && clip.intersect(disc, []).length === 0 && clip.subtract(disc, []).length === 1);
+  // the halo shapes
+  const bee = D.exampleById("bee").loops, dino = D.exampleById("dinosaur").loops;
+  check("the bee is detailed: stripes, veined wings, an eye, a smile", bee.filter((l) => l.hole).length >= 6 && bee[0].points.length > 120);
+  check("the dinosaur is drawn in curves, with spots and an eye", dino.filter((l) => l.hole).length >= 4 && dino[0].points.length > 120);
+  check("...both written by tools/cutter-shapes.mjs between the SHAPES markers", /\/\/ <SHAPES> written by tools\/cutter-shapes\.mjs/.test(readFileSync(new URL("../viewer/cutterdoor.js", import.meta.url), "utf8")));
+  check("...their pictures show the inner blades when the cutter has them", D.previewSvg(bee, { inner: true }).length > D.previewSvg(bee).length * 1.3);
+  check("a stamp picture of separate pieces shows the bridge", D.previewSvg(two, { kind: "stamp" }).length > D.previewSvg(round1, { kind: "stamp" }).length);
+  check("the cookie picture draws the face it presses", /<svg /.test(D.cookieSvg({ outline: [circ(0, 0, 30)], detail: [circ(0, 0, 10)] })) && D.cookieSvg({}) === "");
+  // your own picture: traced loops sorted by nesting, a photo's one subject
+  const nested = D.nestLoops([circ(0, 0, 30), circ(0, 0, 10), circ(0, 0, 5), circ(60, 0, 4)]);
+  check("letters and traced pictures: holes by nesting, whatever the winding", nested.map((l) => l.hole).join() === "false,true,false,false");
+  check("...and Biggest shape only keeps the subject and what is inside it", D.biggestOnly(nested).length === 3);
+  const DS = readFileSync(new URL("../viewer/cutterdoor.js", import.meta.url), "utf8");
+  const HT = readFileSync(new URL("../viewer/index.html", import.meta.url), "utf8");
+  check("a PNG or JPEG is traced in the panel, cropped by dragging across it", /tools\.traceRaster\(cropPixels\(img\)/.test(DS) && /crop\.addEventListener\("pointerdown"/.test(DS) && /traceRaster: async \(data, o = \{\}\) =>/.test(HT) && /export function alphaOnly/.test(readFileSync(new URL("../viewer/trace.js", import.meta.url), "utf8")));
+  check("...an SVG is cropped by its frame", /svgFrame: async \(text\) =>/.test(HT) && /crop: whole \? null : \[/.test(DS));
+  check("text and filament are chosen in the panel", /class="ck-t"/.test(DS) && /class="ck-fil"/.test(DS) && /export async function textOutline/.test(readFileSync(new URL("../viewer/codes.js", import.meta.url), "utf8")) && /faces: K\.FACES/.test(HT));
+  check("a bigger window moves the shapes aside, smaller, and shows what is being made", /@container ck \(min-width: 600px\)/.test(DS) && /minmax\(74px, 1fr\)/.test(DS) && /class="ck-now"/.test(DS));
 }
 
 console.log(`\n${pass} passed, ${fail} failed\n`);

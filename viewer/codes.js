@@ -39,6 +39,44 @@ export function loadTextFont() {
     }));
   })().catch((e) => { fontLoad = null; throw e; }));
 }
+// A word as flat outlines (the cookie cutter's text): the glyphs' contours,
+// curves sampled to points, y up, about 100 units tall. Winding is left as the
+// font has it; the caller sorts solid from counter by nesting.
+// tracking: extra room between letters, in the same units (a word that is to
+// be a cutter needs its letters apart, or the gaps close and an E fills in).
+export async function textOutline(str, { bold = true, tracking = 0 } = {}) {
+  await loadTextFont();
+  const font = fonts[bold ? "bold" : "regular"];
+  const commands = [];
+  let x = 0;
+  const k = 100 / font.unitsPerEm;
+  for (const g of font.stringToGlyphs(String(str))) {
+    commands.push(...g.getPath(x, 0, 100).commands);
+    x += (g.advanceWidth || 0) * k + tracking;
+  }
+  const out = [];
+  let cur = null, at = null;
+  const close = () => { if (cur && cur.length >= 3) out.push(cur); cur = null; };
+  const put = (x, y) => { at = [x, y]; cur.push([+x.toFixed(2), +(-y).toFixed(2)]); };
+  for (const c of commands) {
+    if (c.type === "M") { close(); cur = []; put(c.x, c.y); }
+    else if (c.type === "L") put(c.x, c.y);
+    else if (c.type === "Q") {
+      const [x0, y0] = at;
+      for (let i = 1; i <= 6; i++) { const t = i / 6, u = 1 - t; put(u * u * x0 + 2 * u * t * c.x1 + t * t * c.x, u * u * y0 + 2 * u * t * c.y1 + t * t * c.y); }
+    } else if (c.type === "C") {
+      const [x0, y0] = at;
+      for (let i = 1; i <= 8; i++) { const t = i / 8, u = 1 - t; put(u * u * u * x0 + 3 * u * u * t * c.x1 + 3 * u * t * t * c.x2 + t * t * t * c.x, u * u * u * y0 + 3 * u * u * t * c.y1 + 3 * u * t * t * c.y2 + t * t * t * c.y); }
+    } else if (c.type === "Z") {
+      if (cur && cur.length > 1) { const a = cur[0], b = cur[cur.length - 1]; if (Math.hypot(a[0] - b[0], a[1] - b[1]) < 1e-6) cur.pop(); }
+      close();
+    }
+  }
+  close();
+  if (!out.length) throw new Error("those letters have no outline to cut");
+  return out;
+}
+
 const exactFontFor = (o) => {
   if (o.exact === false || o.pixel || o.mode === "stencil") return null;
   if (o.font && !/roboto/i.test(o.font)) return null;     // an installed font: the canvas trace
