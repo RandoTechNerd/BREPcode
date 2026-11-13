@@ -96,6 +96,7 @@ export const FAQ = [
 const QUESTION = /^(how|what|why|where|when|who|which|can|could|does|do|is|are|will|should|would)\b/i;
 const MAKEISH = /^(i\s*(want|need|would like|'d like)|make|build|design|create|print|model|generate|give me|can you make|could you make|please make)\b/i;
 const TOUR = /\b(tour|show me around|walk me through|guide me|where is everything|overview)\b/i;
+const LAUNCH = /^(launch|blast ?off|rocket|to space|to the moon|3,? ?2,? ?1|lift ?off)!*$/i;
 const FILE = /\b(upload|import|open (an |my )?(stl|3mf|obj|file)|drop (an |my )?stl|my stl|fix (an |my )?stl)\b/i;
 
 const words = (t) => ` ${t.toLowerCase().replace(/[^a-z0-9+#' -]/g, " ").replace(/\s+/g, " ")} `;
@@ -106,6 +107,7 @@ export function route(text) {
   const t = String(text || "").trim();
   if (!t) return { kind: "none" };
   const w = words(t);
+  if (LAUNCH.test(t)) return { kind: "launch" };
   if (TOUR.test(t)) return { kind: "tour" };
   if (FILE.test(t)) return { kind: "file" };
   const isQ = QUESTION.test(t) || /\?\s*$/.test(t);
@@ -401,6 +403,7 @@ async function act(res, text, ctx) {
     };
     return;
   }
+  if (res.kind === "launch") return launch(ctx);
   if (res.kind === "tour") return leave(() => hooks.startTour?.());
   if (res.kind === "file") return leave(() => hooks.pickFile?.());
   if (res.kind === "spot") return leave(() => walkTo(res.spot));
@@ -419,6 +422,39 @@ async function act(res, text, ctx) {
     await flyWords(res.text, from, $("chat-btn"));
     return leave(() => (hooks.ask ? hooks.ask(res.text) : hooks.openChat?.()), found ? 500 : 0);
   }
+}
+
+// The easter egg: a 9 s see-through clip (viewer/breppy/launch.webm, ~0.5 MB,
+// fetched only now). Tilt, the rocket builds and extends twice, launch past
+// the Earth, the nose (Breppy) pops off, tumbles and parachutes home. Skipped
+// for reduced motion and where VP9-with-alpha does not play (Safari).
+let launching = false;
+async function launch(ctx) {
+  const v = document.createElement("video");
+  const ok = v.canPlayType('video/webm; codecs="vp9"');
+  const boat = document.querySelector(".bp-mini .bp-boat");
+  const say = (html) => { const b = document.querySelector(".bp-mini .bp-say"); if (b) b.innerHTML = html; };
+  if (reduced() || !ok || launching) { say("Rocket's in the shop today. Ask me something else!"); return; }
+  launching = true;
+  style();
+  Object.assign(v, { src: `${ASSET}launch.webm`, muted: true, playsInline: true, autoplay: true });
+  v.setAttribute("aria-hidden", "true");
+  const size = Math.min(innerWidth, innerHeight, 640) * 0.9;
+  Object.assign(v.style, { position: "fixed", zIndex: 9020, left: `${(innerWidth - size) / 2}px`, top: `${(innerHeight - size) / 2}px`,
+    width: `${size}px`, height: `${size}px`, pointerEvents: "none" });
+  if (boat) boat.style.visibility = "hidden";
+  say("<b>3, 2, 1...</b>");
+  ctx.face?.("laugh", 1000);
+  document.body.appendChild(v);
+  const done = () => {
+    v.remove();
+    launching = false;
+    if (boat) boat.style.visibility = "";
+    say("Made it back! What shall we make?");
+  };
+  v.addEventListener("ended", done, { once: true });
+  v.addEventListener("error", done, { once: true });
+  setTimeout(() => { if (v.isConnected) done(); }, 12000);
 }
 
 function openDocs() {

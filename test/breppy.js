@@ -17,6 +17,9 @@ const cases = [
   ["can I change the colour?", "faq"],
   ["what is the meaning of life?", "faq"],
   ["show me around", "tour"],
+  ["launch", "launch"],
+  ["Blast off!", "launch"],
+  ["a rocket for my desk", "make"],
   ["upload my stl", "file"],
   ["", "none"],
 ];
