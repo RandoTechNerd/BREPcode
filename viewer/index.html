@@ -30062,16 +30062,21 @@ ${SC.describeSelectionContext(anchor)}` : "");
         }
         const t = launchTool();
         if (t) { toolCard = W.showToolCard(t, hooks) || null; if (toolCard !== null) return; }
-        if (!W.welcomed()) W.showWelcome(hooks);
+        // Breppy is an extra: he waits until the model is on screen and the
+        // browser is idle, so the app itself never waits on him.
+        if (!W.welcomed()) { await whenBuilt(8000); idle(() => W.showWelcome(hooks)); }
       }, 700);
     }
     // Breppy the Benchy rides along on every visit, however it opened (a
     // restored model, a share link, a tool card): his search bar in the
     // settings card, and once he has said hello, tips on where the mouse is
     // heading. Not in the plain app (?app=1 style embeds).
-    if (!plainApp) setTimeout(() => {
+    // Loaded only after the first build and when the browser is idle; the app
+    // works the same if this never arrives.
+    const idle = (fn) => (window.requestIdleCallback ? requestIdleCallback(fn, { timeout: 3000 }) : setTimeout(fn, 600));
+    if (!plainApp) whenBuilt(15000).then(() => idle(() => {
       import("./welcome.js").then((W) => W.breppyAround?.(frontDoorHooks(W))).catch(() => {});
-    }, 900);
+    }));
     // Esc mid-turn puts the part back. Ahead of the focus check below, because
     // clicking a part focuses the editor and a drag is never typing.
     document.addEventListener("keydown", (e) => {
