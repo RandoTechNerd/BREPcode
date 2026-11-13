@@ -29913,6 +29913,8 @@ ${SC.describeSelectionContext(anchor)}` : "");
         // the bullets on the opening card ARE the build cube from the status
         // bar — one definition of it, reused rather than redrawn
         cubeHTML: buildCubeHTML,
+        // Breppy the Benchy guides it (viewer/breppy/)
+        mascot: (face) => `breppy/${face}.webp`,
         onFinish: () => { stopTour = null; },
       });
     });
@@ -29926,6 +29928,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
       if (!steps || stopTour) return;
       stopTour = startTour({
         steps,
+        mascot: (face) => `breppy/${face}.webp`,
         openCard: (id) => {
           // Parameters has no shortcut letter, so it isn't in cardFor
           if (id === "params") {

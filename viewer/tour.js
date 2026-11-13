@@ -312,6 +312,25 @@ export function tourPlan(doc = null) {
 
 export const TOUR_DONE_KEY = "brepcode-tour-done";
 
+// ------------------------------------------------------------- Breppy
+//
+// When the host passes `mascot` (a face name -> image URL function), Breppy
+// the Benchy guides the tour: his face heads every card, a different
+// expression for what the step is about, and an arrow runs from the card to
+// the spotlit control. Without it the tour looks as it always did.
+export const BREPPY_FACES = {
+  "#panel": "happy", "#code": "thinking", "#stage": "surprised", "#mode-switch": "sly",
+  "#chat-btn": "laugh", "#params-btn": "determined", "#undo-btn": "wink", "#cheat-btn": "thinking",
+  "#mat-btn": "starry", "#import-btn": "happy", "#tools-btn": "determined", "#export-btn": "laugh",
+  "#orca-send-btn": "toot", "#slicer-btn": "determined", "#gear-btn": "sly", "#app-settings": "wink",
+  "#about-design-help-btn": "happy", "#about-btn": "wink",
+};
+export function breppyFace(step) {
+  if (step.hero) return "happy";
+  if (step.lang) return "thinking";
+  return BREPPY_FACES[step.sel] || "happy";
+}
+
 // ------------------------------------------------------------- the finale
 //
 // A CAD celebration rather than confetti: the primitives the app is made of,
@@ -442,6 +461,24 @@ const CSS = `
 .bc-tour-pop button.pri{background:#2f6fd0;border-color:#3f83e8;color:#fff}
 .bc-tour-pop button.pri:hover{background:#3a7ee0}
 .bc-tour-count{margin-left:auto;opacity:.55;font-size:11.5px;letter-spacing:.03em}
+/* ---- Breppy guiding ---- */
+.bc-tour-head{display:flex;align-items:center;gap:10px;margin:0 0 6px}
+.bc-tour-head h4{margin:0}
+.bc-tour-bp{width:44px;height:52px;flex:none;object-fit:contain;filter:drop-shadow(0 4px 6px rgba(0,0,0,.45));
+  animation:bc-bp-pop .35s cubic-bezier(.2,.9,.3,1.3) both}
+.bc-tour-pop.hero .bc-tour-bp{width:72px;height:86px}
+@keyframes bc-bp-pop{from{transform:scale(.6) rotate(-8deg);opacity:0}to{transform:none;opacity:1}}
+.bc-tour-pop.bp{border-color:rgba(60,200,189,.45)}
+.bc-tour-pop.bp button.pri{background:linear-gradient(135deg,#7a4fd8,#3cc8bd);border-color:#5a86e2}
+.bc-tour-pop.bp button.pri:hover{filter:brightness(1.1)}
+.bc-tour-spot.bp{box-shadow:0 0 0 9999px rgba(4,7,12,.62),0 0 0 2px #3cc8bd inset,0 0 18px rgba(60,200,189,.45)}
+.bc-tour-arrow{position:fixed;z-index:9002;width:32px;height:32px;margin:-16px 0 0 -16px;pointer-events:none;
+  transition:left .28s,top .28s,transform .28s,opacity .2s}
+.bc-tour-arrow svg{width:100%;height:100%;filter:drop-shadow(0 3px 6px rgba(0,0,0,.5));animation:bc-bp-nudge .9s ease-in-out infinite}
+@keyframes bc-bp-nudge{50%{transform:translateX(5px)}}
+.bc-cel-bp{display:block;width:110px;height:130px;object-fit:contain;margin:-70px auto 6px;
+  filter:drop-shadow(0 8px 12px rgba(0,0,0,.5));animation:bc-bp-pop .5s .2s cubic-bezier(.2,.9,.3,1.3) both}
+@media (prefers-reduced-motion:reduce){.bc-tour-bp,.bc-cel-bp,.bc-tour-arrow svg{animation:none}.bc-tour-arrow{transition:none}}
 .bc-tour-skip{background:none;border:none;opacity:.6;padding:5px 4px}
 .bc-cel{position:fixed;inset:0;z-index:9500;display:grid;place-items:center;
   background:radial-gradient(circle at 50% 45%,rgba(20,40,66,.86),rgba(4,7,12,.94));
@@ -476,7 +513,7 @@ function styles(doc) {
 }
 
 // The finale. Click, key or wait - it never traps anyone behind it.
-export function celebrate({ doc = document, onClose } = {}) {
+export function celebrate({ doc = document, onClose, mascot = null } = {}) {
   styles(doc);
   const wrap = doc.createElement("div");
   wrap.className = "bc-cel";
@@ -488,6 +525,7 @@ export function celebrate({ doc = document, onClose } = {}) {
       height: Math.max(320, doc.documentElement.clientHeight || 500),
     })}</div>
      <div class="bc-cel-mid">
+       ${mascot ? `<img class="bc-cel-bp" src="${mascot("starry")}" alt="">` : ""}
        <b>BUILD COMPLETE</b>
        You know your way around now - go make something.
        <div class="tol">TOL &plusmn;0.00 mm &middot; 1 PART &middot; 0 ERRORS</div>
@@ -519,6 +557,7 @@ export function startTour({
   cubeHTML,                       // the app's build-cube factory, for the bullets
   brandMark = "favicon.svg",      // the product mark, next to the wordmark
   steps = null,                   // a COACHES walk instead of the full tour
+  mascot = null,                  // face -> image URL: Breppy guides (see BREPPY_FACES)
 } = {}) {
   styles(doc);
   const plan = steps || tourPlan(doc);
@@ -541,15 +580,25 @@ export function startTour({
   pop.setAttribute("role", "dialog");
   pop.setAttribute("aria-live", "polite");
   doc.body.append(spot, pop);
+  // Breppy's arrow from the card to the spotlit control
+  let arrow = null;
+  if (mascot) {
+    pop.classList.add("bp");
+    spot.classList.add("bp");
+    arrow = doc.createElement("div");
+    arrow.className = "bc-tour-arrow";
+    arrow.innerHTML = `<svg viewBox="0 0 44 44"><defs><linearGradient id="bctg" x1="0" x2="1"><stop offset="0" stop-color="#7a4fd8"/><stop offset="1" stop-color="#3cc8bd"/></linearGradient></defs><path d="M4 18h22V9l15 13-15 13v-9H4z" fill="url(#bctg)" stroke="#e9fffb" stroke-width="2" stroke-linejoin="round"/></svg>`;
+    doc.body.appendChild(arrow);
+  }
 
   function stop(done) {
     clearSettle();
-    spot.remove(); pop.remove();
+    spot.remove(); pop.remove(); arrow?.remove();
     removeEventListener("resize", place);
     doc.removeEventListener("keydown", onKey, true);
     if (done && !coach) {
       try { localStorage.setItem(TOUR_DONE_KEY, new Date().toISOString()); } catch { /* private window */ }
-      celebrate({ doc, onClose: onFinish });
+      celebrate({ doc, onClose: onFinish, mascot });
     } else onFinish?.();
   }
 
@@ -585,6 +634,23 @@ export function startTour({
     const at = placePopup(r, { width: p.width || 330, height: p.height || 170 }, view);
     pop.style.left = at.left + "px";
     pop.style.top = at.top + "px";
+    if (arrow) {
+      // a pointer sticking out of the card's edge toward the control, like a
+      // speech bubble's tail; none when there is nothing to point at, or when
+      // the card covers the control (a big panel)
+      const pw = p.width || 330, ph = p.height || 170;
+      const pcx = at.left + pw / 2, pcy = at.top + ph / 2;
+      const over = r && !(at.left > r.right || at.left + pw < r.left || at.top > r.bottom || at.top + ph < r.top);
+      if (!r || over) { arrow.style.opacity = "0"; return; }
+      const tcx = r.left + r.width / 2, tcy = r.top + r.height / 2;
+      const dx = tcx - pcx, dy = tcy - pcy, d = Math.hypot(dx, dy) || 1;
+      const ux = dx / d, uy = dy / d;
+      const t = Math.min(Math.abs(pw / 2 / (ux || 1e-6)), Math.abs(ph / 2 / (uy || 1e-6)));
+      arrow.style.opacity = "1";
+      arrow.style.left = (pcx + ux * (t + 10)) + "px";
+      arrow.style.top = (pcy + uy * (t + 10)) + "px";
+      arrow.style.transform = `rotate(${Math.atan2(uy, ux)}rad)`;
+    }
   }
 
   function render() {
@@ -604,6 +670,17 @@ export function startTour({
     pop.classList.toggle("hero", !!s.hero);
     pop.querySelector("h4").textContent = s.title;
     pop.querySelector("p").textContent = s.body;
+    if (mascot) {
+      const head = doc.createElement("div");
+      head.className = "bc-tour-head";
+      const face = doc.createElement("img");
+      face.className = "bc-tour-bp";
+      face.src = mascot(breppyFace(s));
+      face.alt = "";
+      const h4 = pop.querySelector("h4");
+      h4.before(head);
+      head.append(face, h4);
+    }
 
     // The opening card wears the brand: the product mark, the wordmark, and a
     // chip saying what this is. Everything after it is plain, because a badge
