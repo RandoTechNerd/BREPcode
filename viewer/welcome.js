@@ -369,11 +369,41 @@ export const welcomed = () => lsGet(WELCOMED_KEY) === "1";
 // through it has already been asked what they want.
 export const markWelcomed = () => lsSet(WELCOMED_KEY, "1");
 
+// Breppy (breppy.js) is the front door now: a see-through overview with a
+// search bar. He takes the app's hooks in a slightly friendlier shape:
+// examples and tools by name, and ask(text) for the assistant.
+const breppyHooks = (hooks) => ({
+  ...hooks,
+  loadExample: (name) => {
+    const ex = EXAMPLES[name];
+    if (ex) hooks.loadExample?.(ex.code, ex.title, ex.coach, ex.note);
+  },
+});
+
 /**
- * The first-visit card.
+ * The first visit: Breppy's intro, or the plain card below if his module
+ * cannot load.
+ * hooks: { ask(text), openChat(), pickFile(), loadExample(code), startTour(), openTool(name) }
+ */
+export async function showWelcome(hooks) {
+  try {
+    const B = await import("./breppy.js");
+    B.showIntro(breppyHooks(hooks), { onDone: () => { lsSet(WELCOMED_KEY, "1"); B.startGuide(); } });
+    return;
+  } catch { /* the plain card */ }
+  showWelcomeCard(hooks);
+}
+
+/** Every visit: Breppy in the settings card, and his hover tips once welcomed. */
+export async function breppyAround(hooks) {
+  try { (await import("./breppy.js")).breppyAround(breppyHooks(hooks), { welcomed: welcomed() }); } catch { /* fine without him */ }
+}
+
+/**
+ * The plain first-visit card (the fallback).
  * hooks: { openChat(), pickFile(), loadExample(code), startTour(), openTool(name) }
  */
-export function showWelcome(hooks) {
+export function showWelcomeCard(hooks) {
   const { el, close } = card(`
     <div class="wl-head">
       <h2>Free CAD in your browser</h2>

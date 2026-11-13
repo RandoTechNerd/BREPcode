@@ -22702,6 +22702,7 @@ let SIMPLIFY_TARGET = 10000;
     function frontDoorHooks(W) {
       const hooks = {
         openChat: () => $("chat-btn").click(),
+        ask: (text) => openChatAndAsk(text),
         openMake: () => openMakeDoor(W),
         pickFile: pickAFile,
         startTour: () => $("tour-btn").click(),
@@ -30061,6 +30062,13 @@ ${SC.describeSelectionContext(anchor)}` : "");
         if (!W.welcomed()) W.showWelcome(hooks);
       }, 700);
     }
+    // Breppy the Benchy rides along on every visit, however it opened (a
+    // restored model, a share link, a tool card): his search bar in the
+    // settings card, and once he has said hello, tips on where the mouse is
+    // heading. Not in the plain app (?app=1 style embeds).
+    if (!plainApp) setTimeout(() => {
+      import("./welcome.js").then((W) => W.breppyAround?.(frontDoorHooks(W))).catch(() => {});
+    }, 900);
     // Esc mid-turn puts the part back. Ahead of the focus check below, because
     // clicking a part focuses the editor and a drag is never typing.
     document.addEventListener("keydown", (e) => {
