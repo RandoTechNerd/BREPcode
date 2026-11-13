@@ -2668,20 +2668,22 @@
     #squeezer.expanded { display: flex; flex-direction: column; }
     #squeezer-row .mk-thumb { width: 34px; height: 26px; border-radius: 5px; object-fit: cover; margin-left: auto; flex: none; border: 1px solid var(--border); background: #eef4fa; }
     #squeezer-row .mk-thumb[hidden] { display: none; }
-    #cutter-sub-rows.open, #access-sub-rows.open { display: flex; }
-    #access-sub-rows { display: none; flex-direction: column; max-height: min(52vh, 420px); overflow-y: auto; }
-    #tools-menu #cutter-sub-rows button, #tools-menu #access-sub-rows button {
+    #cutter-sub-rows, #access-sub-rows, #lab-sub-rows { flex: none; }
+    #access-sub-rows, #lab-sub-rows { display: none; flex-direction: column; }
+    #cutter-sub-rows.open, #access-sub-rows.open, #lab-sub-rows.open { display: flex; }
+    #tools-menu #cutter-sub-rows button, #tools-menu #access-sub-rows button, #tools-menu #lab-sub-rows button {
       padding-left: 30px; position: relative;
     }
-    #access-row .chev { margin-left: auto; flex: none; transition: transform .15s; opacity: .6; }
-    #access-row[aria-expanded="true"] .chev { transform: rotate(90deg); }
+    #access-row .chev, #lab-row .chev { margin-left: auto; flex: none; transition: transform .15s; opacity: .6; }
+    #access-row[aria-expanded="true"] .chev, #lab-row[aria-expanded="true"] .chev { transform: rotate(90deg); }
     /* ---------- a whole tool app in a window (funnel holder, tube rack) ---------- */
     #toolapp { width: min(1180px, calc(100vw - 40px)); }
+    #toolapp.on-plate { width: min(420px, calc(100vw - 40px)); }
     #toolapp-body { padding: 0; width: auto; flex: 1 1 auto; height: calc(100vh - var(--top-clear, 60px) - 24px); max-height: 980px; display: flex; overflow: hidden; }
     #toolapp-frame { flex: 1; width: 100%; height: 100%; border: 0; display: block; background: var(--bg, #fff); }
     #toolapp.expanded #toolapp-body { width: auto; height: auto; flex: 1 1 auto; }
     #toolapp.expanded { display: flex; flex-direction: column; }
-    #tools-menu #cutter-sub-rows button::before, #tools-menu #access-sub-rows button::before {
+    #tools-menu #cutter-sub-rows button::before, #tools-menu #access-sub-rows button::before, #tools-menu #lab-sub-rows button::before {
       content: ""; position: absolute; left: 17px; top: 4px; bottom: 4px;
       border-left: 1px solid var(--border);
     }
@@ -3737,25 +3739,37 @@
             <span><b>Makeup tray <small class="beta">new</small></b><small>stacking magnetic trays with labels, lid and hinge</small></span>
             <img class="mk-thumb" id="makeup-thumb" alt="" hidden />
           </button>
-          <!-- Whole tool apps (their own pages, brepcode.com/funnel and /tuberack)
-               in one window: each draws and exports its own model. -->
-          <button id="funnel-row" data-toolapp="funnel">
+          <!-- Lab: whole tool apps (their own pages, brepcode.com/funnel and
+               /tuberack). From here each is a settings window with its model
+               drawn on this plate; from its own address it is the full app. -->
+          <button id="lab-row" aria-expanded="false">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
                  stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M3 2.5h6l-.6 11.5H3.6z" />
-              <path d="M9 4h2.5v2.2L9.4 7" />
-              <path d="M10.5 6.5l2.5.4-1.4 2.2" />
+              <path d="M6 1.8h4M6.6 1.8v4.6L2.8 12.6a1.1 1.1 0 0 0 1 1.6h8.4a1.1 1.1 0 0 0 1-1.6L9.4 6.4V1.8" />
+              <path d="M4.6 10h6.8" />
             </svg>
-            <span><b>Trash can funnel holder <small class="beta">new</small></b><small>hooks over the rim, holds a funnel in a ring</small></span>
+            <span><b>Lab <small class="beta">new</small></b><small>tube rack, trash can funnel holder</small></span>
+            <svg class="chev" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3.5l4.5 4.5L6 12.5" /></svg>
           </button>
-          <button id="tuberack-row" data-toolapp="tuberack">
-            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
-                 stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="1.5" y="8" width="13" height="5.5" rx="1" />
-              <path d="M4 8V2.5M8 8V3.5M12 8V4.5" />
-            </svg>
-            <span><b>Lab tube rack <small class="beta">new</small></b><small>50 mL, 15 mL and micro tubes, row by row</small></span>
-          </button>
+          <div id="lab-sub-rows">
+            <button id="funnel-row" data-toolapp="funnel">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+                   stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M3 2.5h6l-.6 11.5H3.6z" />
+                <path d="M9 4h2.5v2.2L9.4 7" />
+                <path d="M10.5 6.5l2.5.4-1.4 2.2" />
+              </svg>
+              <span><b>Trash can funnel holder <small class="beta">new</small></b><small>hooks over the rim, holds a funnel in a ring</small></span>
+            </button>
+            <button id="tuberack-row" data-toolapp="tuberack">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+                   stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="1.5" y="8" width="13" height="5.5" rx="1" />
+                <path d="M4 8V2.5M8 8V3.5M12 8V4.5" />
+              </svg>
+              <span><b>Lab tube rack <small class="beta">new</small></b><small>50 mL, 15 mL and micro tubes, row by row</small></span>
+            </button>
+          </div>
           <!-- Accessible models: the eye drop squeezer and the catalog's
                accessibility designs, in a submenu that opens in place. -->
           <button id="access-row" aria-expanded="false">
@@ -22446,8 +22460,8 @@ let SIMPLIFY_TARGET = 10000;
     // Whole tool apps in one window: each is its own page on the site
     // (public/brep/<folder>/, brepcode.com/<folder>) and draws its own model.
     const TOOLAPPS = {
-      funnel: { title: "Trash can funnel holder", sub: "hooks over the rim, holds your funnel" },
-      tuberack: { title: "Lab tube rack", sub: "mix tube sizes row by row, four styles" },
+      funnel: { title: "Trash can funnel holder", sub: "hooks over the rim, holds your funnel", plateSub: "built on the plate as you change it" },
+      tuberack: { title: "Lab tube rack", sub: "mix tube sizes row by row, four styles", plateSub: "built on the plate as you change it" },
     };
     // ?funnel=1 / ?tuberack=1 (or #funnel / #tuberack): which tool to open at once
     function toolAppRequested() {
@@ -22458,21 +22472,73 @@ let SIMPLIFY_TARGET = 10000;
       }
       return null;
     }
-    function openToolApp(key) {
+    // plate: true (from the Toolbox) opens the app as its settings only, in a
+    // side window, and draws what it builds on this plate as an assembly, the
+    // way the makeup tray does. Without it (?funnel=1, ?tuberack=1) the whole
+    // app opens full size with its own view.
+    function openToolApp(key, { plate = false } = {}) {
       const t = TOOLAPPS[key];
       if (!t) return;
       const card = $("toolapp"), frame = $("toolapp-frame");
       const local = /^https?:$/.test(location.protocol);
-      const src = local ? new URL(`${key}/index.html`, location.href).href : `https://brepcode.com/brep/${key}/index.html`;
+      const src = (local ? new URL(`${key}/index.html`, location.href).href : `https://brepcode.com/brep/${key}/index.html`) + (plate ? "?embed=1" : "");
+      const want = `${key}${plate ? ":plate" : ""}`;
+      const reopen = frame.dataset.tool === want && !card.classList.contains("open");
       $("toolapp-title").textContent = t.title;
-      $("toolapp-sub").textContent = t.sub;
+      $("toolapp-sub").textContent = plate ? t.plateSub : t.sub;
       card.setAttribute("aria-label", t.title);
+      card.classList.toggle("on-plate", plate);
       frame.title = t.title;
-      if (frame.dataset.tool !== key) { frame.src = src; frame.dataset.tool = key; }
+      if (frame.dataset.tool !== want) { frame.src = src; frame.dataset.tool = want; toolAppFramed = false; }
+      if (plate && card.classList.contains("expanded")) toggleExpand(card);
       toggleCard(card, null, true);
+      // opened again: the app sends its model over again (the plate may hold something else by now)
+      if (reopen && plate) { toolAppFramed = false; frame.contentWindow?.postMessage({ type: "toolapp:host", plate: true }, "*"); }
       // a whole app with its own view and settings: it opens full size
-      if (innerWidth >= 700 && !card.classList.contains("expanded")) toggleExpand(card);
+      if (!plate && innerWidth >= 700 && !card.classList.contains("expanded")) toggleExpand(card);
     }
+    // The tool app's model on THIS plate: one binary STL per piece, made an
+    // assembly so explode, the Parts list, export and Send to plate apply.
+    let toolAppPending = null, toolAppBusy = false, toolAppFramed = false;
+    const toolAppCode = (m) => {
+      const t = TOOLAPPS[m.key];
+      const rows = m.parts.map((p, i) => `  ${JSON.stringify(String(p.name || `Part ${i + 1}`).slice(0, 60))}: { shape: importedMesh(${JSON.stringify(p.file)}), color: "${String(p.color).replace(/[^#\w]/g, "")}" },`);
+      const spool = m.parts.find((p) => typeof p.spool === "string" && /^[\w-]+$/.test(p.spool))?.spool;
+      return `// ${String(m.title || t.title).replace(/\s+/g, " ").slice(0, 80)}\n${spool ? `// filament: ${spool}\n` : ""}`
+        + `// Made in Toolbox › Lab › ${t.title}, which rewrites this as you change it.\n`
+        + `return assembly({\n${rows.join("\n")}\n});\n`;
+    };
+    async function showToolAppModel(m) {
+      if (toolAppBusy) { toolAppPending = m; return; }
+      toolAppBusy = true;
+      try {
+        for (const f of m.files || []) dsl.registerImport(f.name, new Uint8Array(f.bytes));
+        if (!toolAppFramed) {
+          framedRadius = 0;                  // a new model: frame it, whatever was there before
+          toggleCard(panel, openBtn, false);   // the model is what to look at, not its code
+          toolAppFramed = true;
+        }
+        modelName = TOOLAPPS[m.key].title; paintName();
+        await applyGeneratedCode(toolAppCode(m), { show: "none" });
+        frameModel(modelGroup, { grow: 1.12 });
+      } catch (err) {
+        setStatus("err", `${TOOLAPPS[m.key]?.title || "Tool"}: ${err.message || err}`);
+      } finally {
+        toolAppBusy = false;
+        if (toolAppPending) { const next = toolAppPending; toolAppPending = null; showToolAppModel(next); }
+      }
+    }
+    window.addEventListener("message", (e) => {
+      const frame = $("toolapp-frame");
+      if (!frame || e.source !== frame.contentWindow || !frame.dataset.tool?.endsWith(":plate")) return;
+      const d = e.data || {};
+      if (!TOOLAPPS[d.key]) return;
+      if (d.type === "toolapp:hello") {
+        frame.contentWindow.postMessage({ type: "toolapp:host", plate: true }, "*");
+      } else if (d.type === "toolapp:model" && Array.isArray(d.parts) && $("toolapp").classList.contains("open")) {
+        showToolAppModel(d);
+      }
+    });
 
     // brepcode.com/brep/index.html?squeezer=1 or #squeezer: the squeezer window at once
     function squeezerRequested() {
@@ -25555,9 +25621,15 @@ let SIMPLIFY_TARGET = 10000;
         b.addEventListener("click", (e) => {
           e.stopPropagation();
           toolsMenu.classList.remove("open");
-          openToolApp(b.dataset.toolapp);
+          openToolApp(b.dataset.toolapp, { plate: true });
         });
       }
+      $("lab-row").addEventListener("click", (e) => {
+        e.stopPropagation();
+        const sub = $("lab-sub-rows"), open = !sub.classList.contains("open");
+        sub.classList.toggle("open", open);
+        $("lab-row").setAttribute("aria-expanded", String(open));
+      });
       // Accessible models: opens in place; the catalog's accessibility
       // designs are listed under the squeezer the first time it opens
       $("access-row").addEventListener("click", async (e) => {
