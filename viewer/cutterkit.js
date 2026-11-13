@@ -392,6 +392,19 @@ ${body.calls.map((c) => `  ${c},`).join("\n")}
 // down it is the right way round as drawn; the cutter, turned over to use, is
 // drawn mirrored so the two fit together.
 const THREAD = { d: 12, pitch: 2.5, fit: 0.5 };
+// The screws on offer, fattest first. A narrow stamp (a thin gear, a
+// snowflake's arms) has no room for the 12 mm screw's boss: hung over the
+// plate's edge it is a post standing on nothing. So the kit takes the
+// fattest screw whose boss fits, and a skinnier screw still goes in. r is the
+// boss's radius: the roomy one first, then a thinner wall round the same
+// thread. The play shrinks with the thread, so a fine thread keeps its teeth.
+export const THREADS = [
+  { d: 12, pitch: 2.5, fit: 0.5, r: [11, 8.5] },
+  { d: 10, pitch: 2, fit: 0.45, r: [7.4] },
+  { d: 8, pitch: 1.75, fit: 0.4, r: [6.2] },
+  { d: 6, pitch: 1.5, fit: 0.35, r: [5] },
+  { d: 5, pitch: 1.25, fit: 0.3, r: [4.2] },
+];
 
 // What the stamp's face presses into the cookie. "lines" and "filled" are the
 // drawing's inner shapes (traced as lines, or raised whole); "outline" is the
@@ -488,9 +501,9 @@ function faceRegions(clip, forStamp, o) {
 // down through the bridge into the biggest piece's post and clamps the lot;
 // the other posts' pegs sit in holes in the bridge. Every part prints flat:
 // the plates face down with their posts standing up, the bridge as a plank.
-function liftParts(clip, pieces, o, bossR) {
+function liftParts(clip, pieces, o, boss) {
   const posts = pieces.map((p, i) => {
-    if (i === 0) { const b = bossSpot(clip, [p], bossR); return { at: b.at, r: b.r, main: true }; }
+    if (i === 0) return { at: boss.at, r: boss.r, main: true };
     const b = bossSpot(clip, [p], 4);
     return { at: b.at, r: Math.max(2.2, b.r), main: false };
   });
@@ -515,27 +528,43 @@ function liftParts(clip, pieces, o, bossR) {
   const circle = ([cx, cy], r, n = 36) => Array.from({ length: n }, (_, i) => [num(cx + r * Math.cos((i / n) * 2 * Math.PI)), num(cy + r * Math.sin((i / n) * 2 * Math.PI))]);
   const pads = posts.map((p) => circle(p.at, p.r + 3));
   const pegR = (p) => Math.max(1.4, p.r * 0.55);
-  const holes = posts.map((p) => circle(p.at, p.main ? THREAD.d / 2 + 0.6 : pegR(p) + 0.2, 32));
+  const holes = posts.map((p) => circle(p.at, p.main ? boss.thread.d / 2 + 0.6 : pegR(p) + 0.2, 32));
   const bridge = clip.subtract(clip.offset([...strips, ...pads], 0), holes);
   return { posts, bridge, pegR };
 }
 
+// Where a disc of radius r fits wholly on the plate: the middle of the widest
+// part of the room left once the plate is shrunk by r (a crescent's centre is
+// not on it), or null when there is no such room.
+function spotFor(clip, plate, r) {
+  const room = clip.offset(plate, -r);
+  const big = solidsOf(room).sort((a, b) => area(b) - area(a))[0];
+  if (!big) return null;
+  let cx = 0, cy = 0, a = 0;
+  for (let i = 0, n = big.length; i < n; i++) {
+    const [x0, y0] = big[i], [x1, y1] = big[(i + 1) % n], k = x0 * y1 - x1 * y0;
+    a += k; cx += (x0 + x1) * k; cy += (y0 + y1) * k;
+  }
+  const c = a ? [cx / (3 * a), cy / (3 * a)] : big[0];
+  return inside(c, big) ? c : big[0];
+}
 function bossSpot(clip, plate, r) {
-  // the middle of the widest part of the plate: a crescent's centre is not on it
   for (const rr of [r, r * 0.75, r * 0.55]) {
-    const room = clip.offset(plate, -rr);
-    const big = solidsOf(room).sort((a, b) => area(b) - area(a))[0];
-    if (!big) continue;
-    let cx = 0, cy = 0, a = 0;
-    for (let i = 0, n = big.length; i < n; i++) {
-      const [x0, y0] = big[i], [x1, y1] = big[(i + 1) % n], k = x0 * y1 - x1 * y0;
-      a += k; cx += (x0 + x1) * k; cy += (y0 + y1) * k;
-    }
-    const c = a ? [cx / (3 * a), cy / (3 * a)] : big[0];
-    return { at: inside(c, big) ? c : big[0], r: rr };
+    const at = spotFor(clip, plate, rr);
+    if (at) return { at, r: rr };
   }
   const b = boxOf(plate);
   return { at: [(b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2], r: r * 0.55 };
+}
+// The knob's boss and screw: the fattest screw whose boss fits on the plate.
+// Nothing fits at all: the skinniest, at the widest spot there is (tight).
+export function fitBoss(clip, plate) {
+  for (const t of THREADS) for (const r of t.r) {
+    const at = spotFor(clip, plate, r);
+    if (at) return { at, r, thread: t, tight: false };
+  }
+  const t = THREADS[THREADS.length - 1];
+  return { at: bossSpot(clip, plate, t.r[0]).at, r: t.r[0], thread: t, tight: true };
 }
 
 export function stampScad(loops, opts = {}) {
@@ -551,8 +580,11 @@ export function stampScad(loops, opts = {}) {
   const detailCode = solidsOf(detail).length ? regionCode("stampDetail", detail, f.comment) : null;
   const sb = boxOf(plate);
   // separate pieces: a lift bridge joins them above the blade (liftParts)
-  const lift = f.pieces.length > 1 && o.lift !== false ? liftParts(clip, f.pieces, o, 11) : null;
-  const boss = lift ? { at: lift.posts[0].at, r: lift.posts[0].r } : bossSpot(clip, plate, 11);
+  const multi = f.pieces.length > 1 && o.lift !== false;
+  // the screw the plate has room for: on the biggest piece when there are several
+  const boss = fitBoss(clip, multi ? [f.pieces[0]] : plate);
+  const TH = boss.thread;
+  const lift = multi ? liftParts(clip, f.pieces, o, boss) : null;
   const knobX = num(stampX + sb.hi[0] + 24);
   const at = (p) => `${num(p[0])}, ${num(p[1])}`;
   const bridgeB = lift && boxOf(solidsOf(lift.bridge));
@@ -563,8 +595,8 @@ export function stampScad(loops, opts = {}) {
   return `// Cutter + stamp + knob${lift ? " + lift bridge" : ""}${opts.label ? `: ${opts.label}` : ""}: ${word} parts, each printed flat
 ${TURNED}
 // The stamp prints FACE DOWN (its detail is the first layers, the crispest
-// face on it) and the knob SCREWS into the boss on its back: a coarse 12 mm
-// thread, 2.5 mm pitch, with 0.5 mm of play so a printed thread turns.${lift ? `
+// face on it) and the knob SCREWS into the boss on its back: a coarse ${TH.d} mm
+// thread, ${TH.pitch} mm pitch, with ${TH.fit} mm of play so a printed thread turns.${lift ? `
 // This shape is ${f.pieces.length} separate pieces, so the stamp is too. A post stands
 // up from each piece, taller than the blade, and the bridge lies across the
 // post tops, clear of the cutter's rim: the knob screws down through it into
@@ -576,7 +608,7 @@ const RELIEF = ${num(Math.min(6, Math.max(0.6, +o.relief || DEFAULTS.relief)))};
 const LIFT = H + 3;      // the bridge's underside, from the stamp's face: clear of the rim when the face meets the dough
 const BRIDGE_T = 4;      // the bridge's thickness` : ""}
 const BOSS_R = ${num(boss.r)}; const BOSS_H = ${lift ? "LIFT - RELIEF - PLATE" : "12"}; const HOLE = 10;
-const THREAD = { d: ${THREAD.d}, pitch: ${THREAD.pitch} };
+const THREAD = { d: ${TH.d}, pitch: ${TH.pitch} };${TH.d < THREAD.d ? `   // skinnier than the usual 12 mm: the stamp has no room for that boss${boss.tight ? ", nor quite for this one" : ""}` : ""}
 const STUD = ${lift ? "BRIDGE_T + HOLE - 1;   // the knob's thread: through the bridge, into the post" : "HOLE - 1;"}
 
 ${body.code}
@@ -596,7 +628,7 @@ ${detailCode ? "    slab(stampDetail, stampDetailHoles, RELIEF),\n" : ""}    sla
     translate([${at(boss.at)}, RELIEF + PLATE - 0.2], cylinder({ r: BOSS_R, h: BOSS_H + 0.2, $fn: 64 })),
 ${minor.map((p) => `    translate([${at(p.at)}, RELIEF + PLATE - 0.2], cylinder({ r: ${num(p.r)}, h: LIFT - RELIEF - PLATE + 0.2, $fn: 40 })),
     translate([${at(p.at)}, LIFT - 0.2], cylinder({ r: ${num(lift.pegR(p))}, h: BRIDGE_T - 0.4 + 0.2, $fn: 32 })),\n`).join("")}  ),
-  translate([${at(boss.at)}, RELIEF + PLATE + BOSS_H - HOLE], thread({ ...THREAD, length: HOLE + 0.01, internal: true, fit: ${THREAD.fit} })),
+  translate([${at(boss.at)}, RELIEF + PLATE + BOSS_H - HOLE], thread({ ...THREAD, length: HOLE + 0.01, internal: true, fit: ${TH.fit} })),
 );
 
 // the knob: a fluted grip on the plate, the threaded stud standing up out of it
