@@ -1,29 +1,30 @@
 // Breppy the Benchy: the front door's guide.
 //
-// The old welcome was a card of four buttons over a grey box. This is a
-// see-through overview instead: the app stays visible behind a light veil,
-// its main controls get little name tags where they actually are, and a
-// small boat called Breppy says hello over a search bar that takes whatever
-// people type:
+// The old welcome was a card of four buttons over a grey box. This is kept
+// deliberately small: Breppy sits at the side of the app (nothing is covered
+// or dimmed), says "Welcome! Breppy here." in a speech bubble, and three
+// seconds later "Click anything and I'll show you what it does". Under him:
+// "Click anything to start the tour, or ask:" and a text box.
 //
+// The tour then FOLLOWS the user: wherever the pointer is heading, or
+// whatever they click, his bubble says what that control is and an arrow
+// points at it. Clicks still do what they do; he only narrates.
+//
+// The text box routes what people type:
 //   "I want a phone stand"        -> the assistant (it reaches for the tested
 //                                    catalog designs first), the words fly there
 //   "is it free?"                 -> an answer from the FAQ below, right here
 //   "materials and lighting"      -> an arrow to the editor, then to the
 //                                    material button inside it
 //
-// Any way out of the intro (a choice, Skip, Esc, a click on the veil) ends the
-// same way: Breppy is sucked down a whirlpool into the settings button, and a
-// note says he lives there now. Opening settings shows his search bar again.
+// Closing him (the x, Esc, or acting on what he found) ends the same way: he
+// is sucked down a whirlpool into the settings button, and a note says he
+// lives there now. Settings shows his text box again, a tips switch and
+// "Replay the intro". After that, on a mouse, he still names the control the
+// pointer is heading for, twice per control at most.
 //
-// After that, on a mouse, Breppy reads where the pointer is HEADING (its
-// velocity over the last ~150 ms, projected forward) and names the control it
-// is about to reach: an arrow and one short "click this to..." line. Each tip
-// is shown twice at most, never while a button is held (orbiting), and the
-// whole thing turns off from the tip itself or from settings.
-//
-// Respects prefers-reduced-motion (no sailing, bobbing or whirlpool: fades
-// only). On a phone the intro is a bottom sheet and there is no hover guide.
+// Respects prefers-reduced-motion (fades only, no whirlpool). On a phone he
+// sits along the bottom and there is no hover guide (taps still narrate).
 // The app's controls are reached only by their ids and through `hooks`.
 
 const ASSET = new URL("./breppy/", import.meta.url).href;
@@ -131,47 +132,51 @@ function style() {
   const css = document.createElement("style");
   css.id = "breppy-css";
   css.textContent = `
-  .bp-veil { position: fixed; inset: 0; z-index: 8990; background: radial-gradient(ellipse at 50% 45%, rgba(8,11,20,.30), rgba(8,11,20,.62));
-    backdrop-filter: blur(1.5px); -webkit-backdrop-filter: blur(1.5px); opacity: 0; transition: opacity .35s; }
-  .bp-veil.on { opacity: 1; }
-  .bp-intro { position: fixed; z-index: 9000; left: 50%; top: 50%; width: min(540px, calc(100vw - 28px));
-    transform: translate(-50%, -42%); opacity: 0; transition: opacity .35s, transform .45s cubic-bezier(.2,.9,.3,1.2);
-    font: 14px/1.45 system-ui, sans-serif; color: var(--text, #e6ecf7); }
-  .bp-intro.on { opacity: 1; transform: translate(-50%, -50%); }
-  .bp-glass { position: relative; margin-top: 168px; padding: 82px 20px 16px; border-radius: 20px;
-    background: rgba(14,19,31,.86); border: 1px solid rgba(160,190,255,.18);
-    backdrop-filter: blur(16px) saturate(1.2); -webkit-backdrop-filter: blur(16px) saturate(1.2);
-    box-shadow: 0 30px 90px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.06); }
-  .bp-boat { position: absolute; z-index: 1; left: 50%; top: 0; width: 210px; height: 244px; transform: translateX(-50%); cursor: pointer;
-    filter: drop-shadow(0 10px 14px rgba(0,0,0,.45)); user-select: none; -webkit-user-drag: none; }
-  .bp-boat img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%; }
-  .bp-boat .bp-wake { position: absolute; left: 4%; right: 4%; bottom: -6px; height: 16px; border-radius: 50%;
-    background: radial-gradient(ellipse, rgba(120,200,255,.55), rgba(120,200,255,0) 70%); }
-  .bp-intro.on .bp-boat.bob { animation: bp-bob 3.2s ease-in-out infinite; }
-  @keyframes bp-bob { 0%,100% { transform: translateX(-50%) translateY(0) rotate(-1.5deg); } 50% { transform: translateX(-50%) translateY(-7px) rotate(1.5deg); } }
-  .bp-boat.sail { animation: bp-sail .9s cubic-bezier(.2,.8,.3,1.1) both; }
-  @keyframes bp-sail { from { transform: translateX(-260%) rotate(-8deg); } 70% { transform: translateX(-42%) rotate(4deg); } to { transform: translateX(-50%) rotate(0); } }
-  .bp-boat.hop { animation: bp-hop .9s ease-in-out both; }
-  @keyframes bp-hop { 0%,100% { transform: translateX(-50%) translateY(0); } 40% { transform: translateX(-50%) translateY(-34px) rotate(-6deg); } 70% { transform: translateX(-50%) translateY(-10px) rotate(3deg); } }
-  .bp-boat.lean { transform: translateX(-50%) rotate(-5deg); transition: transform .3s; }
+  .bp-mini { position: fixed; z-index: 8990; left: 22px; top: 50%; width: 290px; transform: translate(-16px, -50%); opacity: 0;
+    transition: opacity .3s, transform .4s cubic-bezier(.2,.9,.3,1.2); font: 14px/1.45 system-ui, sans-serif; color: var(--text, #e6ecf7);
+    display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
+  .bp-mini.on { opacity: 1; transform: translate(0, -50%); }
+  .bp-mini > * { pointer-events: auto; }
+  .bp-say { position: relative; max-width: 270px; margin: 0 0 14px 34px; padding: 10px 13px; border-radius: 16px;
+    background: rgba(16,21,34,.94); border: 1px solid rgba(60,200,189,.5); box-shadow: 0 12px 30px rgba(0,0,0,.45);
+    font: 14px/1.4 system-ui, sans-serif; color: #eef3ff; min-height: 22px; }
+  .bp-say::after { content: ""; position: absolute; left: 34px; bottom: -9px; width: 16px; height: 16px; background: rgba(16,21,34,.94);
+    border-right: 1px solid rgba(60,200,189,.5); border-bottom: 1px solid rgba(60,200,189,.5); transform: rotate(45deg); }
+  .bp-say b { color: #7fe3d8; }
+  .bp-say.pop { animation: bp-say .32s cubic-bezier(.2,.9,.3,1.3); }
+  @keyframes bp-say { from { transform: scale(.85) translateY(6px); opacity: 0; } }
+  .bp-mini .bp-boat { position: relative; left: auto; top: auto; transform: none; width: 132px; height: 152px; }
+  .bp-mini .bp-boat.bob { animation: bp-bob2 3.2s ease-in-out infinite; }
+  @keyframes bp-bob2 { 0%,100% { transform: translateY(0) rotate(-1.5deg); } 50% { transform: translateY(-6px) rotate(1.5deg); } }
+  .bp-mini .bp-boat.sail { animation: bp-sail2 .8s cubic-bezier(.2,.8,.3,1.1) both; }
+  @keyframes bp-sail2 { from { transform: translateX(-180px) rotate(-8deg); } 70% { transform: translateX(8px) rotate(4deg); } to { transform: none; } }
+  .bp-mini .bp-boat.hop { animation: bp-hop2 .9s ease-in-out both; }
+  @keyframes bp-hop2 { 0%,100% { transform: none; } 40% { transform: translateY(-30px) rotate(-6deg); } 70% { transform: translateY(-8px) rotate(3deg); } }
+  .bp-cap { margin: 8px 0 6px; font: 600 12.5px system-ui, sans-serif; color: #dfe7f6; text-shadow: 0 1px 3px rgba(0,0,0,.6);
+    padding: 3px 9px; border-radius: 8px; background: rgba(12,16,26,.55); }
+  .bp-mini .bp-search { margin: 0; width: 100%; box-sizing: border-box; background: rgba(10,14,24,.9); }
+  .bp-mini .bp-answer { width: 100%; }
+  .bp-mini .bp-qa { background: rgba(16,21,34,.94); }
+  .bp-row2 { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; margin: 8px 0 6px; }
+  .bp-row2 .bp-cap { margin: 0; }
+  .bp-close { flex: none; border: 0; width: 24px; height: 24px; border-radius: 50%; cursor: pointer;
+    background: rgba(16,21,34,.85); color: #a9b7d2; font-size: 16px; line-height: 1; border: 1px solid rgba(255,255,255,.12); }
+  .bp-close:hover { color: #fff; background: rgba(40,50,72,.95); }
   .bp-puff { position: absolute; width: 16px; height: 16px; border-radius: 50%; background: #f3f6ff; box-shadow: inset -3px -3px 0 rgba(0,0,0,.12);
     pointer-events: none; animation: bp-puff 1.1s ease-out forwards; }
   @keyframes bp-puff { from { transform: translate(0,0) scale(.4); opacity: .95; } to { transform: translate(var(--dx), -70px) scale(1.5); opacity: 0; } }
-  .bp-bubble h2 { margin: 0 0 4px; font-size: 21px; line-height: 1.2; text-align: center; letter-spacing: -.01em; }
-  .bp-bubble p { margin: 0; color: var(--muted, #a8b6d0); text-align: center; min-height: 2.9em; }
-  .bp-search { display: flex; gap: 6px; margin: 14px 0 0; padding: 5px; border-radius: 14px; background: rgba(7,10,18,.7);
-    border: 1px solid rgba(140,170,255,.28); box-shadow: 0 0 0 0 rgba(92,134,230,.0); transition: box-shadow .2s, border-color .2s; }
+  .bp-boat { user-select: none; -webkit-user-drag: none; cursor: pointer; filter: drop-shadow(0 10px 14px rgba(0,0,0,.45)); }
+  .bp-boat img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; object-position: 50% 100%; }
+  .bp-boat .bp-wake { position: absolute; left: 8%; right: 8%; bottom: -6px; height: 14px; border-radius: 50%;
+    background: radial-gradient(ellipse, rgba(120,200,255,.55), rgba(120,200,255,0) 70%); }
+  .bp-search { display: flex; gap: 6px; padding: 5px; border-radius: 14px; background: rgba(7,10,18,.7);
+    border: 1px solid rgba(140,170,255,.28); transition: box-shadow .2s, border-color .2s; }
   .bp-search:focus-within { border-color: #5a86e2; box-shadow: 0 0 0 4px rgba(90,134,226,.22); }
-  .bp-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: inherit; font: 15px system-ui, sans-serif; padding: 9px 10px; }
+  .bp-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: inherit; font: 14.5px system-ui, sans-serif; padding: 8px 9px; }
   .bp-search input::placeholder { color: #7f8eaa; }
-  .bp-search button { border: 0; border-radius: 10px; padding: 0 16px; font: 600 14px system-ui; cursor: pointer; color: #fff;
+  .bp-search button { border: 0; border-radius: 10px; padding: 0 14px; font: 600 14px system-ui; cursor: pointer; color: #fff;
     background: linear-gradient(135deg, #7a4fd8, #3cc8bd); }
   .bp-search button:hover { filter: brightness(1.1); }
-  .bp-chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin: 10px 0 0; }
-  .bp-chips::-webkit-scrollbar { display: none; }
-  .bp-chip { flex: none; white-space: nowrap; font: 12px system-ui; padding: 6px 10px; border-radius: 999px; cursor: pointer;
-    border: 1px solid rgba(140,170,255,.22); background: rgba(255,255,255,.04); color: #d6e0f3; }
-  .bp-chip:hover, .bp-chip:focus-visible { background: rgba(122,79,216,.25); border-color: #7a4fd8; outline: none; }
   .bp-answer { margin-top: 10px; display: none; }
   .bp-answer.on { display: block; animation: bp-in .25s ease-out; }
   @keyframes bp-in { from { opacity: 0; transform: translateY(4px); } }
@@ -180,23 +185,11 @@ function style() {
   .bp-qa span { color: #b9c5dc; font-size: 13px; }
   .bp-link { border: 0; background: none; color: #7fd8ff; font: 600 12.5px system-ui; cursor: pointer; padding: 4px 6px 0 0; }
   .bp-link:hover { text-decoration: underline; }
-  .bp-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 12px; gap: 8px; }
-  .bp-foot small { color: #7c8aa6; font-size: 11.5px; }
-  .bp-skip { border: 1px solid rgba(255,255,255,.14); background: transparent; color: #c9d4ea; font: 600 12.5px system-ui; padding: 6px 12px; border-radius: 9px; cursor: pointer; }
-  .bp-skip:hover { background: rgba(255,255,255,.08); }
-  /* the see-through overview: name tags on the real controls */
-  .bp-tag { position: fixed; z-index: 8995; pointer-events: none; font: 600 11.5px system-ui; color: #eef3ff; white-space: nowrap;
-    padding: 4px 9px; border-radius: 999px; background: rgba(90,70,190,.88); border: 1px solid rgba(160,200,255,.45);
-    box-shadow: 0 6px 18px rgba(0,0,0,.4); opacity: 0; transform: translateY(6px); transition: opacity .3s, transform .3s; }
-  .bp-tag.on { opacity: 1; transform: none; }
   .bp-ring { position: fixed; z-index: 8994; pointer-events: none; border-radius: 12px; border: 2px solid rgba(90,200,220,.85);
     box-shadow: 0 0 0 4px rgba(90,200,220,.18), 0 0 22px rgba(90,200,220,.35); opacity: 0; transition: opacity .3s; }
   .bp-ring.on { opacity: 1; }
   .bp-ring.pulse { animation: bp-pulse 1.3s ease-out infinite; }
   @keyframes bp-pulse { 0% { box-shadow: 0 0 0 0 rgba(90,200,220,.55); } 100% { box-shadow: 0 0 0 14px rgba(90,200,220,0); } }
-  .bp-lead { position: fixed; z-index: 8994; pointer-events: none; height: 1.5px; transform-origin: 0 50%;
-    background: linear-gradient(90deg, rgba(160,200,255,.0), rgba(160,200,255,.7)); opacity: 0; transition: opacity .3s; }
-  .bp-lead.on { opacity: 1; }
   /* whirlpool */
   .bp-vortex { position: fixed; z-index: 9010; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; pointer-events: none;
     background: repeating-conic-gradient(from 0deg, rgba(60,200,189,.0) 0deg, rgba(60,200,189,.55) 18deg, rgba(122,79,216,.0) 40deg),
@@ -242,19 +235,19 @@ function style() {
   #bp-about label { display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: #c9d4ea; cursor: pointer; }
   #bp-about .bp-answer { margin-top: 0; }
   @media (max-width: 639px) {
-    .bp-intro { top: auto; bottom: 0; transform: translate(-50%, 30%); width: 100vw; }
-    .bp-intro.on { transform: translate(-50%, 0); }
-    .bp-glass { margin-top: 92px; padding: 56px 14px calc(14px + env(safe-area-inset-bottom)); border-radius: 20px 20px 0 0; }
-    .bp-boat { width: 124px; height: 144px; }
-    .bp-bubble h2 { font-size: 19px; }
-    .bp-bubble p { font-size: 13.5px; min-height: 0; }
+    .bp-mini { left: 10px; right: 10px; top: auto; bottom: calc(64px + env(safe-area-inset-bottom)); width: auto;
+      transform: translateY(16px); display: grid; grid-template-columns: 74px 1fr; column-gap: 8px; align-items: end; }
+    .bp-mini.on { transform: none; }
+    .bp-mini .bp-boat { width: 74px; height: 86px; grid-row: 1; grid-column: 1; }
+    .bp-say { grid-row: 1; grid-column: 2; margin: 0 0 18px; max-width: none; font-size: 13.5px; }
+    .bp-say::after { left: -7px; bottom: 18px; border-right: 0; border-top: 1px solid rgba(60,200,189,.5); }
+    .bp-row2, .bp-mini .bp-search, .bp-mini .bp-answer { grid-column: 1 / -1; }
+    .bp-row2 { margin: 6px 0 5px; }
     .bp-search input { font-size: 16px; }   /* 16px keeps iOS from zooming in */
-    .bp-foot small { display: none; }
-    .bp-chips { flex-wrap: nowrap; justify-content: flex-start; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
   }
   @media (prefers-reduced-motion: reduce) {
-    .bp-intro, .bp-intro.on { transition: opacity .2s; }
-    .bp-boat, .bp-boat.sail, .bp-boat.hop, .bp-intro.on .bp-boat.bob, .bp-ring.pulse, .bp-arrow.nudge svg { animation: none !important; }
+    .bp-mini, .bp-mini.on { transition: opacity .2s; }
+    .bp-boat, .bp-mini .bp-boat.sail, .bp-mini .bp-boat.hop, .bp-mini .bp-boat.bob, .bp-say.pop, .bp-ring.pulse, .bp-arrow.nudge svg { animation: none !important; }
   }`;
   document.head.appendChild(css);
 }
@@ -304,7 +297,7 @@ function clearPoint() {
   pointer.tip.remove(); pointer.arrow.remove(); pointer.ring?.remove();
   pointer.off?.(); pointer = null;
 }
-function pointAt(el, html, { ring = false, buttons = "", onClick = null, persist = false } = {}) {
+function pointAt(el, html, { ring = false, buttons = "", onClick = null, persist = false, bare = false } = {}) {
   clearPoint();
   style();
   const r = visible(el);
@@ -316,6 +309,7 @@ function pointAt(el, html, { ring = false, buttons = "", onClick = null, persist
   const arrow = document.createElement("div");
   arrow.className = "bp-arrow" + (ring ? " nudge" : "");
   arrow.innerHTML = ARROW;
+  if (bare) tip.style.display = "none";
   document.body.append(tip, arrow);
   let ringEl = null;
   if (ring) {
@@ -327,7 +321,7 @@ function pointAt(el, html, { ring = false, buttons = "", onClick = null, persist
     const b = visible(el);
     if (!b) return;
     const cx = b.left + b.width / 2, cy = b.top + b.height / 2;
-    const tw = tip.offsetWidth, th = tip.offsetHeight, gap = 16;
+    const tw = bare ? 0 : tip.offsetWidth, th = bare ? 0 : tip.offsetHeight, gap = 16;
     // room on each side, best first: left of controls on the right edge, above ones at the bottom
     const sides = [
       { s: "left", ok: b.left - tw - 60 > 8 }, { s: "above", ok: b.top - th - 60 > 8 },
@@ -469,6 +463,7 @@ async function whirlpool(boatEl) {
   const fly = document.createElement("div");
   fly.className = "bp-flyer";
   fly.innerHTML = `<img src="${img("hello")}" alt="">`;
+  Object.assign(fly.style, { width: `${from.width}px`, height: `${from.height}px`, margin: `${-from.height / 2}px 0 0 ${-from.width / 2}px` });
   document.body.append(vortex, fly);
   boatEl.style.visibility = "hidden";
   vortex.animate([{ transform: "scale(0)" }, { transform: "scale(1)" }], { duration: 350, fill: "forwards", easing: "ease-out" });
@@ -515,96 +510,70 @@ function liveHereNote() {
   setTimeout(done, 6500);
 }
 
-// ------------------------------------------------------- the overview tags
-const OVERVIEW = [
-  ["mode-switch", "Code or Design"], ["open-btn", "Editor"], ["cheat-btn", "Cheat sheet"],
-  ["hist2-btn", "History"], ["chat-btn", "Assistant"], ["about-btn", "Settings + help"],
-];
-function overviewTags() {
-  if (narrow()) return () => {};
-  const made = [];
-  OVERVIEW.forEach(([id, label], i) => {
-    const r = visible($(id));
-    if (!r) return;
-    const tag = document.createElement("div");
-    tag.className = "bp-tag";
-    tag.textContent = label;
-    const ring = document.createElement("div");
-    ring.className = "bp-ring";
-    Object.assign(ring.style, { left: `${r.left - 4}px`, top: `${r.top - 4}px`, width: `${r.width + 8}px`, height: `${r.height + 8}px`,
-      borderRadius: id === "open-btn" || id === "mode-switch" ? "999px" : "50%", borderColor: "rgba(160,200,255,.55)", boxShadow: "none" });
-    document.body.append(ring, tag);
-    // tags on the bottom dock stack upward in a fan so neighbours never overlap
-    const dock = r.top > innerHeight * 0.6;
-    const tw = tag.offsetWidth, th = tag.offsetHeight;
-    let x, y;
-    if (dock) {
-      const k = OVERVIEW.filter(([oid]) => visible($(oid))?.top > innerHeight * 0.6).findIndex(([oid]) => oid === id);
-      x = Math.min(innerWidth - tw - 8, r.left + r.width / 2 - tw / 2);
-      y = r.top - 22 - th - k * (th + 8);
-    } else { x = r.left; y = r.bottom + 10; }
-    tag.style.left = `${Math.max(8, x)}px`; tag.style.top = `${y}px`;
-    const lead = document.createElement("div");
-    lead.className = "bp-lead";
-    const lx = r.left + r.width / 2, ly = dock ? r.top - 4 : r.bottom + 4;
-    const tx = Math.max(8, x) + tw / 2, ty = dock ? y + th : y;
-    lead.style.left = `${lx}px`; lead.style.top = `${ly}px`;
-    lead.style.width = `${Math.hypot(tx - lx, ty - ly)}px`;
-    lead.style.transform = `rotate(${Math.atan2(ty - ly, tx - lx)}rad)`;
-    document.body.appendChild(lead);
-    made.push(tag, ring, lead);
-    setTimeout(() => { tag.classList.add("on"); ring.classList.add("on"); lead.classList.add("on"); }, reduced() ? 0 : 500 + i * 140);
-  });
-  return () => made.forEach((el) => el.remove());
-}
-
 // ---------------------------------------------------------------- the intro
 let introOpen = false;
+let introSay = null;          // while the intro is up, the guide narrates through this
 /** First visit (or "Replay intro"). hooks: { ask(text), openChat, pickFile, startTour, loadExample(name), openTool(name) } */
 export function showIntro(hooks, { onDone } = {}) {
   if (introOpen) return;
   introOpen = true;
   style();
-  const veil = document.createElement("div");
-  veil.className = "bp-veil";
   const box = document.createElement("div");
-  box.className = "bp-intro";
-  box.setAttribute("role", "dialog");
-  box.setAttribute("aria-label", "Welcome to BREPcode");
+  box.className = "bp-mini";
+  box.setAttribute("role", "complementary");
+  box.setAttribute("aria-label", "Breppy, your guide");
   box.innerHTML = `
+    <div class="bp-say" aria-live="polite"></div>
     <div class="bp-boat" title="Breppy" aria-hidden="true"><div class="bp-wake"></div><img src="${img("hello")}" alt="" draggable="false"></div>
-    <div class="bp-glass">
-      <div class="bp-bubble"><h2>Hi, I'm Breppy!</h2><p></p></div>
-      <form class="bp-search" role="search">
-        <input type="text" name="q" autocomplete="off" spellcheck="false" enterkeyhint="go"
-          placeholder="A phone stand, a question, or a tool..." aria-label="What do you want to make or find?">
-        <button type="submit">Go</button>
-      </form>
-      <div class="bp-chips">
-        <button class="bp-chip" data-q="I want a phone stand for my iPhone 16">A phone stand</button>
-        <button class="bp-chip" data-c="file">Fix my STL</button>
-        <button class="bp-chip" data-c="ex:tag">Name tag example</button>
-        <button class="bp-chip" data-q="materials and lighting">Materials and lighting</button>
-        <button class="bp-chip" data-q="Is it free?">Is it free?</button>
-        <button class="bp-chip" data-c="tool:gridfinity">Gridfinity bin</button>
-      </div>
-      <div class="bp-answer" aria-live="polite"></div>
-      <div class="bp-foot"><small>Reads OpenSCAD, JSCAD, build123d. Exports STL, 3MF, STEP.</small>
-        <span><button class="bp-skip" data-c="tour">Show me around</button> <button class="bp-skip" data-c="skip">Skip</button></span></div>
-    </div>`;
-  document.body.append(veil, box);
+    <div class="bp-row2"><div class="bp-cap">Click anything to start the tour, or ask:</div>
+      <button class="bp-close" title="Done (Esc)" aria-label="Close Breppy">&times;</button></div>
+    <form class="bp-search" role="search">
+      <input type="text" name="q" autocomplete="off" spellcheck="false" enterkeyhint="go"
+        placeholder="a phone stand, is it free?..." aria-label="Ask Breppy">
+      <button type="submit">Go</button>
+    </form>
+    <div class="bp-answer" aria-live="polite"></div>`;
+  document.body.appendChild(box);
   const boat = box.querySelector(".bp-boat"), boatImg = boat.querySelector("img");
   const input = box.querySelector("input"), answer = box.querySelector(".bp-answer");
-  const say = box.querySelector(".bp-bubble p");
-  const untag = overviewTags();
-  for (const n of ["toot", "thinking", "wink", "laugh", "plane"]) new Image().src = img(n);
-  requestAnimationFrame(() => { veil.classList.add("on"); box.classList.add("on"); });
+  const bubble = box.querySelector(".bp-say");
+  for (const n of ["toot", "thinking", "wink", "laugh", "surprised"]) new Image().src = img(n);
+  requestAnimationFrame(() => box.classList.add("on"));
   if (!reduced()) {
     boat.classList.add("sail");
     boat.addEventListener("animationend", () => { boat.classList.remove("sail"); boat.classList.add("bob"); }, { once: true });
   }
-  typeInto(say, "I'm a little boat who knows BREPcode: real CAD in your browser, free and private. Tell me what you want to make, or ask me anything.");
-  if (!narrow()) setTimeout(() => input.focus({ preventScroll: true }), reduced() ? 0 : 650);
+
+  // the bubble: one line at a time, popped in
+  const say = (html) => {
+    bubble.innerHTML = html;
+    bubble.classList.remove("pop"); void bubble.offsetWidth; bubble.classList.add("pop");
+  };
+  let faceT = 0;
+  const face = (name, ms = 1500) => {
+    clearTimeout(faceT);
+    boatImg.src = img(name);
+    faceT = setTimeout(() => { boatImg.src = img("hello"); }, ms);
+  };
+  say("<b>Welcome!</b> Breppy here.");
+  const nextLine = setTimeout(() => say("Click anything and I'll show you what it does. Or ask me below."), 3000);
+
+  // The tour follows the user: heading for a control, or clicking one,
+  // gets its name and what it does in the bubble, and an arrow on it.
+  const narrate = (sp, how) => {
+    clearTimeout(nextLine);
+    say(`<b>${esc(sp.name)}</b>: ${esc(sp.tip)}`);
+    face(how === "click" ? "wink" : "thinking", 1400);
+    if (how !== "click") pointAt($(sp.id), "", { bare: true });
+  };
+  introSay = narrate;
+  const clicked = (e) => {
+    if (box.contains(e.target)) return;
+    const sp = SPOTS.find((x) => $(x.id)?.contains(e.target));
+    if (sp) narrate(sp, "click");
+  };
+  document.addEventListener("pointerdown", clicked, true);
+  startGuide({ intro: true });
 
   // Clippy-ish, with manners: a toot when poked (not more than every 2 s),
   // a lean while you type, and one seaplane hop if nobody does anything.
@@ -612,35 +581,20 @@ export function showIntro(hooks, { onDone } = {}) {
   const toot = () => {
     if (reduced() || performance.now() - lastToot < 2000) return;
     lastToot = performance.now();
-    boatImg.src = img("toot");
+    face("toot", 1100);
     for (let i = 0; i < 3; i++) {
-      const p = document.createElement("div");
-      p.className = "bp-puff";
-      p.style.left = `${52 + i * 4}%`; p.style.top = "4%";
-      p.style.setProperty("--dx", `${(i - 1) * 14 + 8}px`);
-      p.style.animationDelay = `${i * 0.18}s`;
-      boat.appendChild(p);
-      setTimeout(() => p.remove(), 1600);
+      const pf = document.createElement("div");
+      pf.className = "bp-puff";
+      pf.style.left = `${50 + i * 4}%`; pf.style.top = "2%";
+      pf.style.setProperty("--dx", `${(i - 1) * 14 + 8}px`);
+      pf.style.animationDelay = `${i * 0.18}s`;
+      boat.appendChild(pf);
+      setTimeout(() => pf.remove(), 1600);
     }
-    setTimeout(() => { boatImg.src = img("hello"); }, 1100);
   };
   boat.addEventListener("click", toot);
   boat.addEventListener("mouseenter", toot);
-  // a face for a moment, then back to hello
-  let faceT = 0;
-  const face = (name, ms = 1500) => {
-    clearTimeout(faceT);
-    boatImg.src = img(name);
-    faceT = setTimeout(() => { boatImg.src = img("hello"); }, ms);
-  };
-  let leanT = 0;
-  input.addEventListener("input", () => {
-    poke();
-    boat.classList.add("lean");
-    face("thinking", 1200);
-    clearTimeout(leanT);
-    leanT = setTimeout(() => boat.classList.remove("lean"), 700);
-  });
+  input.addEventListener("input", () => { poke(); face("thinking", 1200); });
   let idleT = 0, tricked = false;
   const poke = () => {
     clearTimeout(idleT);
@@ -650,7 +604,7 @@ export function showIntro(hooks, { onDone } = {}) {
       boatImg.src = img("plane");
       boat.classList.remove("bob"); void boat.offsetWidth; boat.classList.add("hop");
       boat.addEventListener("animationend", () => { boat.classList.remove("hop"); boat.classList.add("bob"); boatImg.src = img("hello"); }, { once: true });
-    }, 9000);
+    }, 12000);
   };
   poke();
 
@@ -658,15 +612,18 @@ export function showIntro(hooks, { onDone } = {}) {
   const leave = async (after, delay = 0) => {
     if (leaving) return;
     leaving = true;
-    clearTimeout(idleT);
+    clearTimeout(idleT); clearTimeout(nextLine);
+    introSay = null;
     document.removeEventListener("keydown", key, true);
+    document.removeEventListener("pointerdown", clicked, true);
     if (delay) await sleep(delay);
-    untag();
-    box.querySelector(".bp-glass").animate([{ opacity: 1 }, { opacity: 0, transform: "translateY(10px)" }], { duration: 250, fill: "forwards" });
-    veil.classList.remove("on");
-    boat.classList.remove("bob", "lean", "hop", "sail");
+    clearPoint();
+    for (const el of box.querySelectorAll(".bp-say, .bp-row2, .bp-search, .bp-answer")) {
+      el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: "forwards" });
+    }
+    boat.classList.remove("bob", "hop", "sail");
     await whirlpool(boat);
-    box.remove(); veil.remove();
+    box.remove();
     introOpen = false;
     liveHereNote();
     onDone?.();
@@ -675,23 +632,12 @@ export function showIntro(hooks, { onDone } = {}) {
   const ctx = { hooks, answerEl: answer, from: input, leave, face };
   const key = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); leave(); } };
   document.addEventListener("keydown", key, true);
-  veil.addEventListener("click", () => leave());
+  box.querySelector(".bp-close").addEventListener("click", () => leave());
   box.querySelector("form").addEventListener("submit", (e) => {
     e.preventDefault();
     const q = input.value.trim();
     if (!q) { input.focus(); return; }
     act(route(q), q, ctx);
-  });
-  box.addEventListener("click", (e) => {
-    const b = e.target.closest("[data-q],[data-c]");
-    if (!b) return;
-    if (b.dataset.q) { input.value = b.dataset.q; act(route(b.dataset.q), b.dataset.q, ctx); return; }
-    const c = b.dataset.c;
-    if (c === "skip") leave();
-    else if (c === "tour") leave(() => hooks.startTour?.());
-    else if (c === "file") leave(() => hooks.pickFile?.());
-    else if (c.startsWith("ex:")) leave(() => hooks.loadExample?.(c.slice(3)));
-    else if (c.startsWith("tool:")) leave(() => hooks.openTool?.(c.slice(5)));
   });
 }
 
@@ -728,8 +674,8 @@ function aboutBlock(hooks) {
 // --------------------------------------------- the guide: where is it heading?
 let guideOn = false, guideOff = null;
 const seen = () => { try { return JSON.parse(lsGet(K_SEEN) || "{}"); } catch { return {}; } };
-export function startGuide() {
-  if (guideOn || !finePointer() || lsGet(K_TIPS) === "off") return;
+export function startGuide({ intro = false } = {}) {
+  if (guideOn || !finePointer() || (!intro && lsGet(K_TIPS) === "off")) return;
   guideOn = true;
   const trail = [];
   let held = false, cand = null, candSince = 0, lastShow = 0, raf = 0;
@@ -742,19 +688,19 @@ export function startGuide() {
   };
   const think = () => {
     raf = 0;
-    if (held || introOpen || trail.length < 3) return;
+    if (held || trail.length < 3) return;
     const a = trail[0], b = trail[trail.length - 1];
     const dt = b.t - a.t;
     if (dt < 40) return;
     const vx = (b.x - a.x) / dt, vy = (b.y - a.y) / dt, sp = Math.hypot(vx, vy);
     // typing in the editor, dragging a slider, or reading: not heading anywhere
-    if (b.target?.closest?.("textarea, input, select, .cm-editor, .bp-tip")) { cand = null; return; }
+    if (b.target?.closest?.("textarea, input, select, .cm-editor, .bp-tip, .bp-mini")) { cand = null; return; }
     if (sp < 0.25 || sp > 5) return;
     const ux = vx / sp, uy = vy / sp;
     const counts = seen();
     let best = null, bestD = Infinity;
     for (const s of SPOTS) {
-      if ((counts[s.id] || 0) >= 2) continue;
+      if (!introSay && (counts[s.id] || 0) >= 2) continue;
       const r = visible($(s.id));
       if (!r) continue;
       const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
@@ -771,8 +717,9 @@ export function startGuide() {
     if (!best) { cand = null; return; }
     if (cand !== best) { cand = best; candSince = now; return; }
     // still heading the same way 120 ms later, and nothing shown just now
-    if (now - candSince < 120 || now - lastShow < 2500 || pointer?.el === $(best.id)) return;
+    if (now - candSince < 120 || now - lastShow < (introSay ? 900 : 2500) || pointer?.el === $(best.id)) return;
     lastShow = now;
+    if (introSay) { introSay(best, "heading"); return; }
     counts[best.id] = (counts[best.id] || 0) + 1;
     lsSet(K_SEEN, JSON.stringify(counts));
     const p = pointAt($(best.id), `<b>${esc(best.name)}</b>: ${esc(best.tip)}`,
