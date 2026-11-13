@@ -111,10 +111,13 @@ export const kitClip = (CS) => {
   const region = (k, polys) => k(new CS(polys.map((p) => wind(p, area2(p) >= 0)), "Positive"));
   const out = (cs) => cs.toPolygons().filter((p) => p.length >= 3 && Math.abs(area2(p)) > 1e-4)
     .map((p) => p.map(([x, y]) => [+x.toFixed(3), +y.toFixed(3)]));
+  // nothing in is nothing out: a region shrunk to nothing (a ring 4 mm inside
+  // a letter's 5 mm stroke) is an empty list, and CrossSection refuses one
+  const none = (p) => !p || !p.length;
   return {
-    offset: (polys, d, round = false) => scope((k) => out(d ? k(region(k, polys).offset(d, round ? "Round" : "Miter", 2, 32)) : region(k, polys))),
-    subtract: (a, b) => scope((k) => out(k(region(k, a).subtract(region(k, b))))),
-    intersect: (a, b) => scope((k) => out(k(region(k, a).intersect(region(k, b))))),
+    offset: (polys, d, round = false) => (none(polys) ? [] : scope((k) => out(d ? k(region(k, polys).offset(d, round ? "Round" : "Miter", 2, 32)) : region(k, polys)))),
+    subtract: (a, b) => (none(a) ? [] : none(b) ? scope((k) => out(region(k, a))) : scope((k) => out(k(region(k, a).subtract(region(k, b)))))),
+    intersect: (a, b) => (none(a) || none(b) ? [] : scope((k) => out(k(region(k, a).intersect(region(k, b)))))),
   };
 };
 

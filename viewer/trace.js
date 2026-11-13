@@ -306,7 +306,7 @@ export function imageSolid(dsl, imageData, o = {}) {
   return contoursToSolid(dsl, c, { height: o.height ?? o.depth ?? 1, mode: o.mode });
 }
 // opaque pixels black, clear ones white: what toMask reads as ink
-function alphaOnly({ width, height, data }) {
+export function alphaOnly({ width, height, data }) {
   const out = new Uint8ClampedArray(data.length);
   for (let i = 0; i < data.length; i += 4) {
     const v = data[i + 3] > 24 ? 0 : 255;

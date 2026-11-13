@@ -25716,25 +25716,54 @@ let SIMPLIFY_TARGET = 10000;
         if (first) {
           studio = D.mountCutterStudio($("cutter-body"), {
             kinds: K.KINDS.map((k) => ({ id: k.id, label: k.label, short: k.short, blurb: k.blurb })),
-            handles: K.HANDLES, bars: K.BARS, opts: cutterPrefs,
+            handles: K.HANDLES, bars: K.BARS, faces: K.FACES, opts: cutterPrefs,
             // the search and the tracing happen in the panel itself, so what it
             // finds is drawn as cutters there, not as a strip of icons
             tools: {
               searchIcons: K.searchIcons, iconSvg: K.iconSvg, iconSvgs: K.iconSvgs, iconPreview: K.iconPreview, scaleLoops: K.scaleLoops,
               // a drawing's ink (fills, and strokes at their width) as one region,
               // then its silhouette at print size: viewer/cutteroutline.js
-              svgToLoops: async (text, o) => {
+              // crop: [x0, y0, x1, y1] in the drawing's own units, the part to keep
+              svgToLoops: async (text, o = {}) => {
                 const [S, { O, CS }] = await Promise.all([import("./svg.js"), ensureOutliner()]);
-                return O.inkLoops(CS, await S.svgParts(text), o);
+                const parts = await S.svgParts(text);
+                return O.inkLoops(CS, o.crop ? { ...parts, box: o.crop } : parts, o);
               },
+              // the frame a drawing is seen through: its viewBox, or where its ink is
+              svgFrame: async (text) => {
+                const parts = await (await import("./svg.js")).svgParts(text);
+                if (parts.box) return parts.box;
+                let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+                const grow = ([x, y], r = 0) => { x0 = Math.min(x0, x - r); y0 = Math.min(y0, y - r); x1 = Math.max(x1, x + r); y1 = Math.max(y1, y + r); };
+                for (const f of parts.fills) for (const p of f) for (const q of p) grow(q);
+                for (const st of parts.strokes) for (const q of st.points) grow(q, st.width / 2);
+                if (!(x1 > x0 && y1 > y0)) throw new Error("nothing is drawn in that picture, so there is no shape to cut around");
+                return [x0, y0, x1, y1];
+              },
+              // a PNG or JPEG: ink by brightness (or by transparency, for a
+              // cut-out), traced to loops 70 mm across (viewer/trace.js)
+              traceRaster: async (data, o = {}) => {
+                const TR = await getTrace();
+                const auto = TR.autoMask(data);
+                const alpha = o.alpha ?? (o.threshold == null && auto.alpha);
+                const threshold = o.threshold ?? auto.threshold, invert = o.threshold == null ? auto.invert : !!o.invert;
+                const c = alpha ? TR.traceImage(TR.alphaOnly(data), { threshold: 128, invert: false, size: 70, simplify: 0.8, minArea: 10 })
+                  : TR.traceImage(data, { threshold, invert, size: 70, simplify: 0.8, minArea: 10 });
+                const loops = [...c.outers.map((points) => ({ hole: false, points })), ...c.holes.map((points) => ({ hole: true, points }))];
+                return { loops, threshold: alpha ? 128 : threshold, invert: alpha ? false : invert, alpha };
+              },
+              // a word as glyph outlines (the bundled Roboto Bold), y up
+              textLoops: async (text, o) => (await import("./codes.js")).textOutline(text, o),
+              stampFace: (loops, o) => K.stampFace(loops, { ...o, clip: outliner?.clip }),
+              stampPieces: (loops, o) => (outliner ? K.stampPieces(loops, { ...o, clip: outliner.clip }) : 1),
               outline: (loops, o) => (outliner ? outliner.O.cutterOutline(outliner.CS, loops, o).loops : loops),
             },
             onTitle: (t) => { $("cutter-sub").textContent = t; },
-            onChange: async ({ loops, label, kind, size, opts: o, filament, fresh }) => {
+            onChange: async ({ loops, label, kind, size, opts: o, filament, fresh, text, textLabel }) => {
               savePrefsCutter(o);
               const what = K.KINDS.find((k) => k.id === kind)?.label || "Cutter";
               modelName = `${label} ${what.toLowerCase()}`.slice(0, 60); ownName(modelName); paintName();
-              await emit(kind, loops, { size, label, filament }, { showCode: false, fresh });
+              await emit(kind, loops, { size, label, filament, text, textLabel }, { showCode: false, fresh });
               hint.innerHTML = `<b>${esc(label)}</b>, as a ${esc(what.toLowerCase())}, ${size} mm across. It prints as it stands: rim on the plate, no supports. It is drawn mirrored, because you turn it over to cut.`;
             },
             // a photo or a drawing goes to the tracer; the outline it leaves on
