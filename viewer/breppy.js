@@ -415,7 +415,7 @@ function pointAt(el, html, { ring = false, buttons = "", onClick = null, persist
 async function walkTo(s) {
   if (s.via && !visible($(s.id))) {
     const via = spot(s.via);
-    const p = pointAt($(s.via), `First, open the <b>${esc(via.name)}</b>. ${s.name} lives in there.`,
+    const p = pointAt($(s.via), `First, open the <b>${esc(via.name)}</b>. ${esc(s.name)} is in there.`,
       { ring: true, persist: true, buttons: `<button class="bp-x" aria-label="Stop">&times;</button>` });
     if (!p) return;
     p.tip.querySelector(".bp-x").addEventListener("click", clearPoint);
@@ -455,7 +455,7 @@ async function act(res, text, ctx) {
       const b = e.target.closest("[data-a]");
       if (!b) return;
       const a = b.dataset.a;
-      if (a === "show") leave(() => walkTo(spot(b.dataset.spot)));
+      if (a === "show") { if (ctx.stay) walkTo(spot(b.dataset.spot)); else leave(() => walkTo(spot(b.dataset.spot))); }
       if (a === "ask") act({ kind: "make", text }, text, ctx);
       if (a === "docs") leave(() => openDocs());
       if (a === "faq") window.open("design-help.html", "_blank", "noopener");
@@ -464,8 +464,9 @@ async function act(res, text, ctx) {
   }
   if (res.kind === "launch") return launch(ctx);
   if (res.kind === "tour") return leave(() => hooks.startTour?.());
-  if (res.kind === "file") return leave(() => hooks.pickFile?.());
-  if (res.kind === "spot") return leave(() => walkTo(res.spot));
+  if (res.kind === "file") return ctx.stay ? hooks.pickFile?.() : leave(() => hooks.pickFile?.());
+  // out on screen, he stays and points; from settings, the card gets out of the way first
+  if (res.kind === "spot") return ctx.stay ? walkTo(res.spot) : leave(() => walkTo(res.spot));
   if (res.kind === "make") {
     ctx.face?.("laugh", 4000);
     // Say what the catalog has, if anything, while the words fly to the chat.
@@ -743,7 +744,7 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
   boat.addEventListener("pointerdown", (e) => {
     const r = box.getBoundingClientRect();
     drag = { x: e.clientX, y: e.clientY, left: r.left, top: r.top, moved: false, id: e.pointerId };
-    boat.setPointerCapture?.(e.pointerId);
+    try { boat.setPointerCapture?.(e.pointerId); } catch { /* a pointer that is already gone */ }
     e.preventDefault();
   });
   boat.addEventListener("pointermove", (e) => {
@@ -952,7 +953,7 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
     onDone?.();
     if (after) setTimeout(after, reduced() ? 0 : 250);
   };
-  const ctx = { hooks, answerEl: answer, from: input, leave, face, relayout: () => place() };
+  const ctx = { hooks, answerEl: answer, from: input, leave, face, relayout: () => place(), stay: true };
   const key = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); leave(); } };
   document.addEventListener("keydown", key, true);
   box.querySelector(".bp-close:not(.bp-min)").addEventListener("click", () => leave());
