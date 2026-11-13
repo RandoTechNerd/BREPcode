@@ -70,7 +70,7 @@ console.log("\nthe numbers the recipe justifies are the numbers emitted\n");
   // blade rising from it. Its corners are rounded.
   {
     const sq = [{ hole: false, points: [[-20, -20], [20, -20], [20, 20], [-20, 20]] }];
-    const stl = toSTL(await buildSrc(cutterSrc(sq, { size: 40 })), "t");
+    const stl = toSTL(await buildSrc(cutterSrc(sq, { size: 40, round: false })), "t");
     const v = [...stl.matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)].map((m) => [+m[1], +m[2], +m[3]]);
     const wide = (z0, z1) => Math.max(...v.filter((p) => p[2] >= z0 && p[2] <= z1).map((p) => Math.abs(p[0])));
     check("...built: widest at the plate, bare blade at the top", wide(0, 0.01) > 25.9 && wide(14.9, 15.1) < 20.6, `${wide(0, 0.01)} / ${wide(14.9, 15.1)}`);
@@ -442,12 +442,18 @@ console.log("\nthe choices a cutter designer offers\n");
   const { HANDLES, BARS, mirrorLoops } = await import("../viewer/cutterkit.js");
   const one = [{ hole: false, points: star(5, 30, 14) }];
   const dims = async (opts) => {
-    const stl = toSTL(await buildSrc(cutterSrc(one, { size: 70, ...opts })), "t");
+    const stl = toSTL(await buildSrc(cutterSrc(one, { size: 70, round: false, ...opts })), "t");
     const v = [...stl.matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)].map((m) => [+m[1], +m[2], +m[3]]);
     const mm = (k) => [Math.min(...v.map((p) => p[k])), Math.max(...v.map((p) => p[k]))];
     return { x: mm(0), z: mm(2), solids: (stl.match(/^solid /gm) || []).length, facets: v.length / 3 };
   };
   const plain = await dims({});
+  // the rounded base (on by default): a domed rim edge and a fillet up the blade, one body, no taller
+  const rounded = await dims({ round: true });
+  const rsrc = cutterSrc(one, { size: 70 });
+  check("the base is rounded by default: a domed rim edge and a fillet up the blade, in print-layer steps",
+    /slab\(dome1, /.test(rsrc) && /slab\(fillet1, fillet1Holes, 0\.3, RIM_H - 0\.05\)/.test(rsrc) && rounded.solids === 1 && Math.abs(rounded.z[1] - plain.z[1]) < 0.01 && Math.abs(rounded.x[1] - plain.x[1]) < 0.01,
+    `${rounded.solids} solid(s), z to ${rounded.z[1]}`);
   check("blade height is a dial", Math.abs((await dims({ height: 22 })).z[1] - 22) < 0.01);
   check("the wall never goes under the nozzle floor, whatever the dial says", /The wall \(0\.8 mm\)/.test(cutterSrc(one, { wall: 0.3 })));
   check("handles: standard, wide, comfort, none", HANDLES.map((h) => h.id).join() === "standard,wide,comfort,none");
@@ -568,7 +574,7 @@ console.log("\nthe shelf of popular shapes\n");
 
 console.log("\nand it builds — through the real kernel\n");
 {
-  const src = cutterSrc(LOOPS, { size: 70 });
+  const src = cutterSrc(LOOPS, { size: 70, round: false });
   let facets = 0, xs = [], err = "";
   try {
     const stl = toSTL(await buildSrc(src), "t");

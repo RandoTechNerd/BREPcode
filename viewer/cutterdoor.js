@@ -27,7 +27,7 @@ const polar = (r, n = 96, x = (a) => Math.cos(a), y = (a) => Math.sin(a)) =>
 function star() {
   // five points, the tips and the valleys rounded: a sharp tip tears dough
   const pts = [];
-  const N = 5, R = 36, r = 16, steps = 6;
+  const N = 5, R = 36, r = 16, steps = 9;
   for (let i = 0; i < N * 2; i++) {
     const a0 = (i / (N * 2)) * TAU + Math.PI / 2, rad = i % 2 ? r : R, soft = i % 2 ? 0.16 : 0.1;
     for (let s = -steps; s <= steps; s++) {
@@ -44,7 +44,7 @@ function star() {
 // the slow kernel: 5 s for the same cutter (measured, both ways).
 function heart() {
   // two circles and a point: the lobes are arcs, the sides straight tangents
-  const cx = 17, cy = 12, r = 17.5, tip = [0, -34], n = 16;
+  const cx = 17, cy = 12, r = 17.5, tip = [0, -34], n = 28;
   // where the lobes meet, seen from the right one, stopped a little short:
   // the notch between them gets a small flat floor, not a knife-edge corner
   // (which the kernel refuses, and which would tear the dough anyway)
@@ -57,7 +57,7 @@ function heart() {
 }
 function flower() {
   // six round petals: arcs that meet at a corner between each pair
-  const N = 6, R = 22, r = 13, n = 8;
+  const N = 6, R = 22, r = 13, n = 14;
   // from a petal's middle to just short of where it meets the next: a small
   // flat between petals, for the same reason as the heart's notch
   const half = Math.PI / 2 + Math.PI / N - Math.acos((R * Math.sin(Math.PI / N)) / r) - 0.28;
@@ -68,12 +68,12 @@ function flower() {
   }
   return pts;
 }
-const biscuit = () => polar((a) => 32 + 3 * Math.abs(Math.cos(6 * a)), 144);
-const egg = () => polar(() => 1, 96, (a) => 27 * Math.cos(a), (a) => 36 * Math.sin(a) * (1 + 0.12 * Math.sin(a)) - 2);
+const biscuit = () => polar((a) => 32 + 3 * Math.abs(Math.cos(6 * a)), 216);
+const egg = () => polar(() => 1, 160, (a) => 27 * Math.cos(a), (a) => 36 * Math.sin(a) * (1 + 0.12 * Math.sin(a)) - 2);
 function moon() {
   // a crescent: the outside of one circle, back along the inside of another
   const pts = [];
-  const R = 34, r = 27, off = 15, n = 48;
+  const R = 34, r = 27, off = 15, n = 80;
   const a0 = Math.acos((off * off + R * R - r * r) / (2 * off * R));        // where the circles cross
   for (let i = 0; i <= n; i++) { const a = a0 + (i / n) * (TAU - 2 * a0); pts.push([round3(R * Math.cos(a)), round3(R * Math.sin(a))]); }
   const b0 = Math.atan2(R * Math.sin(-a0), R * Math.cos(-a0) - off);
@@ -102,6 +102,27 @@ function cloud() {
   }, 144, (a) => 1.35 * Math.cos(a), (a) => 0.85 * Math.sin(a));
 }
 
+function dinosaur() {
+  // a long-necked dinosaur facing right: tail, back, neck, head, four stubby
+  // legs. Every gap is wide enough for dough to fill and the blade to clear.
+  return [
+    [-33, -5], [-24, -7], [-15, -10], [-15, -24], [-7, -24], [-7, -14], [6, -14], [6, -24], [13, -24], [13, -12],
+    [18, -4], [22, 8], [24, 19], [30, 20], [35, 21], [37, 24], [35, 28], [29, 29], [23, 27], [19, 17], [16, 6],
+    [10, 7], [2, 9], [-6, 8], [-14, 4], [-24, 0], [-33, 1], [-36, 0], [-36, -3],
+  ];
+}
+function bee() {
+  // a body, a head, two round wings and a pointed tail, as one outline: the
+  // farthest edge of any of them along each ray from the middle
+  const parts = [[0, -6, 25, 16], [24, -5, 11, 11], [-7, 15, 12, 12], [8, 17, 11, 11], [-27, -6, 9, 3.6]];   // centre x, y, radius x, y
+  const reach = (a, [cx, cy, rx, ry]) => {
+    const ux = Math.cos(a) / rx, uy = Math.sin(a) / ry, px = -cx / rx, py = -cy / ry;   // the ray, in the shape's own unit circle
+    const A = ux * ux + uy * uy, B = 2 * (px * ux + py * uy), C = px * px + py * py - 1, D = B * B - 4 * A * C;
+    return D < 0 ? 0 : Math.max(0, (-B + Math.sqrt(D)) / (2 * A));
+  };
+  return polar((a) => Math.max(...parts.map((p) => reach(a, p))), 180);
+}
+
 // What is on the shelf. `loops` is the outline at about 70 mm, centred.
 export const EXAMPLES = [
   { id: "star", label: "Star", blurb: "the one everyone starts with", make: star },
@@ -112,6 +133,8 @@ export const EXAMPLES = [
   { id: "house", label: "House", blurb: "gingerbread, flat-packed", make: house },
   { id: "egg", label: "Egg", blurb: "Easter, or a plain oval", make: egg },
   { id: "biscuit", label: "Scalloped round", blurb: "the classic biscuit edge", make: biscuit },
+  { id: "dinosaur", label: "Dinosaur", blurb: "a long neck and stubby legs", make: dinosaur },
+  { id: "bee", label: "Bee", blurb: "round wings and a little stinger", make: bee },
 ].map((e) => ({ ...e, loops: [{ hole: false, points: e.make() }] }));
 
 export const exampleById = (id) => EXAMPLES.find((e) => e.id === id) || null;

@@ -19,13 +19,15 @@ export const DEFAULTS = {
   wall: 0.9,         // blade thickness — never below 0.8, see #cookiecutter
   rim: 6,            // the flange you press on: printed on the plate, the blade rising from it
   rimHeight: 2.5,
+  round: true,       // the rim's outer edge domed, and a curved fillet from the rim up the blade, for strength
+  fillet: 1.6,       // ...that fillet's radius
   size: 70,          // across, in mm
   relief: 1.6,       // how proud stamp detail stands
   face: "lines",     // the stamp's face: "lines" traces the drawing's inner shapes, "filled" raises them whole
   line: 1.2,         // a raised line's width: two extrusion lines, so it prints and presses cleanly
   plate: 3,          // stamp backing plate
   sheet: 1.2,        // stencil sheet thickness
-  tolerance: 0.25,   // how far a simplified outline may stray, in mm — see below
+  tolerance: 0.1,    // how far a simplified outline may stray, in mm — see below
   // ---- the choices a cutter designer offers (the Toolbox card's controls) ----
   sharp: false,      // thin the cutting edge: a cleaner cut, a more fragile blade
   edge: 0.45,        // ...to this, one extrusion line wide
@@ -89,8 +91,8 @@ export function loopLiteral(points) {
 //
 // So the points are thinned before they reach the generator. The tolerance is
 // in millimetres of the finished part, which is the units a person can reason
-// about: 0.25 mm is under half a nozzle width, so nothing is lost that could
-// have been printed.
+// about: 0.1 mm is a quarter of a nozzle width, so nothing is lost that could
+// have been printed, and curves keep enough points to look round on the plate.
 
 // Ramer–Douglas–Peucker. Iterative, not recursive: an outline can be thousands
 // of points long and a recursive version blows the stack on the pathological
@@ -265,8 +267,39 @@ function cutterRegions(clip, solid, o, inner = []) {
   }
   if (o.handle !== "none") {
     // ends INSIDE the blade's wall, not flush with its inner face: one body, not two touching
-    regions.push({ key: "rim", polys: clip.subtract(clip.offset(solid, o.rim, true), solid), h: "RIM_H", z: 0,
-      comment: `the rim you press on: ${o.rim} mm round the outline, corners rounded; it lies on the plate` });
+    const rimRing = (inset) => clip.subtract(clip.offset(solid, o.rim - inset, true), solid);
+    if (!o.round) {
+      regions.push({ key: "rim", polys: rimRing(0), h: "RIM_H", z: 0,
+        comment: `the rim you press on: ${o.rim} mm round the outline, corners rounded; it lies on the plate` });
+    } else {
+      // The rim's outer edge domed, and a curved fillet from the rim up the
+      // outside of the blade to stiffen the joint where a blade snaps. The kit
+      // is built from flat slabs (BREPcode has no loft), so both curves are
+      // stepped at STEP mm, about one print layer: the printer lays them down
+      // in steps that size anyway, so they print as the curves they stand for.
+      // Every step is sunk 0.05 into the one under it, so the stack is one body.
+      const STEP = 0.25;
+      const R = Math.min(o.rimHeight * 0.6, o.rim * 0.4);                // the dome's radius
+      const z0 = o.rimHeight - R;
+      regions.push({ key: "rim", polys: rimRing(0), h: `RIM_H - ${num(R)}`, z: 0,
+        comment: `the rim you press on: ${o.rim} mm round the outline, corners rounded; it lies on the plate, its outer edge domed above` });
+      const n = Math.max(2, Math.round(R / STEP));
+      for (let k = 0; k < n; k++) {
+        const za = (k / n) * R, zb = ((k + 1) / n) * R, zm = (za + zb) / 2;
+        const inset = +(R - Math.sqrt(Math.max(0, R * R - zm * zm))).toFixed(2);
+        regions.push({ key: `dome${k + 1}`, polys: rimRing(inset), h: num(zb - za + 0.05), z: `RIM_H - ${num(R - za + 0.05)}`,
+          comment: `the domed edge, step ${k + 1} of ${n}: ${inset} mm in from the outside` });
+      }
+      const F = Math.min(o.fillet, Math.max(0.6, o.rim - R - 0.5));       // the fillet's radius
+      const f = (z) => F - Math.sqrt(Math.max(0, F * F - (F - z) * (F - z)));
+      for (let k = 0; k * STEP < F; k++) {
+        const w = +f((k + 0.5) * STEP).toFixed(2);
+        if (w < 0.12) break;
+        regions.push({ key: `fillet${k + 1}`, polys: clip.subtract(clip.offset(solid, half + w, true), inn),
+          h: num(STEP + 0.05), z: k ? `RIM_H + ${num(k * STEP - 0.05)}` : "RIM_H - 0.05",
+          comment: `the fillet up the blade, step ${k + 1}: ${w} mm out from the blade` });
+      }
+    }
     if (o.handle === "comfort") {
       regions.push({ key: "comfort", polys: clip.subtract(clip.offset(solid, o.rim * 0.55, true), solid), h: "RIM_H * 0.6 + 0.4", z: "RIM_H - 0.4",
         comment: "the comfort step on the rim, sunk 0.4 into it" });

@@ -2668,11 +2668,20 @@
     #squeezer.expanded { display: flex; flex-direction: column; }
     #squeezer-row .mk-thumb { width: 34px; height: 26px; border-radius: 5px; object-fit: cover; margin-left: auto; flex: none; border: 1px solid var(--border); background: #eef4fa; }
     #squeezer-row .mk-thumb[hidden] { display: none; }
-    #cutter-sub-rows.open { display: flex; }
-    #tools-menu #cutter-sub-rows button {
+    #cutter-sub-rows.open, #access-sub-rows.open { display: flex; }
+    #access-sub-rows { display: none; flex-direction: column; max-height: min(52vh, 420px); overflow-y: auto; }
+    #tools-menu #cutter-sub-rows button, #tools-menu #access-sub-rows button {
       padding-left: 30px; position: relative;
     }
-    #tools-menu #cutter-sub-rows button::before {
+    #access-row .chev { margin-left: auto; flex: none; transition: transform .15s; opacity: .6; }
+    #access-row[aria-expanded="true"] .chev { transform: rotate(90deg); }
+    /* ---------- a whole tool app in a window (funnel holder, tube rack) ---------- */
+    #toolapp { width: min(1180px, calc(100vw - 40px)); }
+    #toolapp-body { padding: 0; width: auto; flex: 1 1 auto; height: calc(100vh - var(--top-clear, 60px) - 24px); max-height: 980px; display: flex; overflow: hidden; }
+    #toolapp-frame { flex: 1; width: 100%; height: 100%; border: 0; display: block; background: var(--bg, #fff); }
+    #toolapp.expanded #toolapp-body { width: auto; height: auto; flex: 1 1 auto; }
+    #toolapp.expanded { display: flex; flex-direction: column; }
+    #tools-menu #cutter-sub-rows button::before, #tools-menu #access-sub-rows button::before {
       content: ""; position: absolute; left: 17px; top: 4px; bottom: 4px;
       border-left: 1px solid var(--border);
     }
@@ -3728,18 +3737,48 @@
             <span><b>Makeup tray <small class="beta">new</small></b><small>stacking magnetic trays with labels, lid and hinge</small></span>
             <img class="mk-thumb" id="makeup-thumb" alt="" hidden />
           </button>
-          <!-- The eye drop squeezer (its own app, brepcode.com/squeezer), as a
-               settings window; the squeezer itself is drawn on this plate. -->
-          <button id="squeezer-row">
+          <!-- Whole tool apps (their own pages, brepcode.com/funnel and /tuberack)
+               in one window: each draws and exports its own model. -->
+          <button id="funnel-row" data-toolapp="funnel">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
                  stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="6" y="2" width="4" height="8.5" rx="1.4" />
-              <path d="M2 2.5l3.4 9M14 2.5l-3.4 9" />
-              <path d="M8 12.6v1.4" />
+              <path d="M3 2.5h6l-.6 11.5H3.6z" />
+              <path d="M9 4h2.5v2.2L9.4 7" />
+              <path d="M10.5 6.5l2.5.4-1.4 2.2" />
             </svg>
-            <span><b>Eye drop squeezer <small class="beta">new</small></b><small>sized to your bottle: paddles, finger grip or table press</small></span>
-            <img class="mk-thumb" id="squeezer-thumb" alt="" hidden />
+            <span><b>Trash can funnel holder <small class="beta">new</small></b><small>hooks over the rim, holds a funnel in a ring</small></span>
           </button>
+          <button id="tuberack-row" data-toolapp="tuberack">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+                 stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="1.5" y="8" width="13" height="5.5" rx="1" />
+              <path d="M4 8V2.5M8 8V3.5M12 8V4.5" />
+            </svg>
+            <span><b>Lab tube rack <small class="beta">new</small></b><small>50 mL, 15 mL and micro tubes, row by row</small></span>
+          </button>
+          <!-- Accessible models: the eye drop squeezer and the catalog's
+               accessibility designs, in a submenu that opens in place. -->
+          <button id="access-row" aria-expanded="false">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+                 stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="8" cy="2.6" r="1.4" />
+              <path d="M3 5.3l5 1 5-1M8 6.3v3.2l-2.4 4.4M8 9.5l2.4 4.4" />
+            </svg>
+            <span><b>Accessible models</b><small>eye drop squeezer, jar opener, key turner and more</small></span>
+            <svg class="chev" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3.5l4.5 4.5L6 12.5" /></svg>
+          </button>
+          <div id="access-sub-rows">
+            <button id="squeezer-row">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+                   stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="6" y="2" width="4" height="8.5" rx="1.4" />
+                <path d="M2 2.5l3.4 9M14 2.5l-3.4 9" />
+                <path d="M8 12.6v1.4" />
+              </svg>
+              <span><b>Eye drop squeezer <small class="beta">new</small></b><small>sized to your bottle: paddles, finger grip or table press</small></span>
+              <img class="mk-thumb" id="squeezer-thumb" alt="" hidden />
+            </button>
+          </div>
           <!-- Cookie cutter. Last of the actions, and the only one with a
                submenu: what it can offer depends on whether there is already
                an outline to cut around, so the row asks the editor before it
@@ -5016,6 +5055,17 @@
       </header>
       <div class="card-body" id="squeezer-body">
         <iframe id="squeezer-frame" title="Eye drop squeezer builder" allow="clipboard-write"></iframe>
+      </div>
+    </section>
+
+    <!-- a whole tool app (funnel holder, tube rack) in a window, loaded on first open -->
+    <section id="toolapp" class="card" aria-label="Tool">
+      <header>
+        <div><strong id="toolapp-title">Tool</strong><span class="sub" id="toolapp-sub"></span></div>
+        <button class="close-btn" data-close="toolapp" title="Close">&times;</button>
+      </header>
+      <div class="card-body" id="toolapp-body">
+        <iframe id="toolapp-frame" title="Tool" allow="clipboard-write; fullscreen"></iframe>
       </div>
     </section>
 
@@ -22393,6 +22443,37 @@ let SIMPLIFY_TARGET = 10000;
       }
     });
 
+    // Whole tool apps in one window: each is its own page on the site
+    // (public/brep/<folder>/, brepcode.com/<folder>) and draws its own model.
+    const TOOLAPPS = {
+      funnel: { title: "Trash can funnel holder", sub: "hooks over the rim, holds your funnel" },
+      tuberack: { title: "Lab tube rack", sub: "mix tube sizes row by row, four styles" },
+    };
+    // ?funnel=1 / ?tuberack=1 (or #funnel / #tuberack): which tool to open at once
+    function toolAppRequested() {
+      for (const L of hostLocations()) {
+        for (const key of Object.keys(TOOLAPPS)) {
+          if (new RegExp(`[?&]${key}=1(&|$)`).test(L.search) || new RegExp(`^#${key}$`, "i").test(L.hash)) return key;
+        }
+      }
+      return null;
+    }
+    function openToolApp(key) {
+      const t = TOOLAPPS[key];
+      if (!t) return;
+      const card = $("toolapp"), frame = $("toolapp-frame");
+      const local = /^https?:$/.test(location.protocol);
+      const src = local ? new URL(`${key}/index.html`, location.href).href : `https://brepcode.com/brep/${key}/index.html`;
+      $("toolapp-title").textContent = t.title;
+      $("toolapp-sub").textContent = t.sub;
+      card.setAttribute("aria-label", t.title);
+      frame.title = t.title;
+      if (frame.dataset.tool !== key) { frame.src = src; frame.dataset.tool = key; }
+      toggleCard(card, null, true);
+      // a whole app with its own view and settings: it opens full size
+      if (innerWidth >= 700 && !card.classList.contains("expanded")) toggleExpand(card);
+    }
+
     // brepcode.com/brep/index.html?squeezer=1 or #squeezer: the squeezer window at once
     function squeezerRequested() {
       let hit = false;
@@ -25470,6 +25551,39 @@ let SIMPLIFY_TARGET = 10000;
         e.stopPropagation();
         toolsMenu.classList.remove("open");
         openSqueezer();
+      });
+      for (const b of document.querySelectorAll("[data-toolapp]")) {
+        b.addEventListener("click", (e) => {
+          e.stopPropagation();
+          toolsMenu.classList.remove("open");
+          openToolApp(b.dataset.toolapp);
+        });
+      }
+      // Accessible models: opens in place; the catalog's accessibility
+      // designs are listed under the squeezer the first time it opens
+      $("access-row").addEventListener("click", async (e) => {
+        e.stopPropagation();
+        const sub = $("access-sub-rows"), open = !sub.classList.contains("open");
+        sub.classList.toggle("open", open);
+        $("access-row").setAttribute("aria-expanded", String(open));
+        if (!open || sub.dataset.filled) return;
+        sub.dataset.filled = "1";
+        const [cat, schema] = await Promise.all([import("../src/catalog/index.js"), import("../src/catalog/schema.js")]);
+        for (const fam of cat.FAMILIES.filter((f) => f.category === "access")) {
+          const b = document.createElement("button");
+          const tip = String(fam.summary || "").replace(/\.$/, "");
+          b.innerHTML = `<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="8" cy="8" r="5.5" /><path d="M8 5.5v5M5.5 8h5" /></svg>`
+            + `<span><b></b><small></small></span>`;
+          b.querySelector("b").textContent = fam.title;
+          b.querySelector("small").textContent = tip.length > 60 ? `${tip.slice(0, 58)}...` : tip;
+          b.title = fam.summary || fam.title;
+          b.addEventListener("click", async (ev) => {
+            ev.stopPropagation();
+            toolsMenu.classList.remove("open");
+            await agentActions.set_code({ code: schema.familyCode(fam, schema.resolveParams(fam, {}).values), name: fam.title });
+          });
+          sub.appendChild(b);
+        }
       });
       paintSqueezerThumb();
       $("tools-btn")?.addEventListener("click", paintSqueezerThumb);
@@ -30031,6 +30145,9 @@ ${SC.describeSelectionContext(anchor)}` : "");
     } else if (!urlCarriesModel() && squeezerRequested()) {
       // ?squeezer=1: the eye drop squeezer window is the front door for this visitor
       openSqueezer();
+    } else if (!urlCarriesModel() && toolAppRequested()) {
+      // ?funnel=1 or ?tuberack=1: that tool's window is the front door
+      openToolApp(toolAppRequested());
     } else if (!urlCarriesModel() && caseRequested()) {
       // brepcode.com/case: the builder is the front door for this visitor
       openCaseBuilder();

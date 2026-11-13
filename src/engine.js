@@ -482,10 +482,42 @@ function nurbsPoint(p, U, P, nc, t) {
 
 // Manifold -> one flat-shaded face per SOURCE solid, using manifold's run
 // provenance, so a box with a textured sphere cut out of it still colours as
-// the box where it is the box.
-function meshFaces(solid, sourceOf) {
+// the box where it is the box. smooth: the lighting is shared across gentle
+// bends (under 40 degrees) and kept sharp at real edges, so a cookie cutter's
+// curved blade reads as a curve rather than a row of flat strips; the
+// triangles themselves do not change.
+const CREASE = Math.cos((40 * Math.PI) / 180);
+function meshFaces(solid, sourceOf, smooth = false) {
   const m = solid.getMesh();
   const V = m.vertProperties, np = m.numProp, T = m.triVerts;
+  let triN = null, around = null;
+  if (smooth) {
+    triN = new Float32Array(T.length);
+    const nv = V.length / np, count = new Uint32Array(nv + 1);
+    for (let i = 0; i < T.length; i += 3) {
+      const a = T[i] * np, b = T[i + 1] * np, c = T[i + 2] * np;
+      const ux = V[b] - V[a], uy = V[b + 1] - V[a + 1], uz = V[b + 2] - V[a + 2];
+      const wx = V[c] - V[a], wy = V[c + 1] - V[a + 1], wz = V[c + 2] - V[a + 2];
+      const nx = uy * wz - uz * wy, ny = uz * wx - ux * wz, nz = ux * wy - uy * wx, l = Math.hypot(nx, ny, nz) || 1;
+      triN[i] = nx / l; triN[i + 1] = ny / l; triN[i + 2] = nz / l;
+      for (let k = 0; k < 3; k++) count[T[i + k] + 1]++;
+    }
+    for (let v = 0; v < nv; v++) count[v + 1] += count[v];
+    around = { start: count, tris: new Uint32Array(T.length) };
+    const fill = count.slice(0, nv);
+    for (let i = 0; i < T.length; i += 3) for (let k = 0; k < 3; k++) around.tris[fill[T[i + k]]++] = i;
+  }
+  // the corner's normal: the triangles round its vertex that bend less than CREASE from this one
+  const cornerN = (i, v) => {
+    let x = 0, y = 0, z = 0;
+    for (let j = around.start[v]; j < around.start[v + 1]; j++) {
+      const t = around.tris[j];
+      if (triN[t] * triN[i] + triN[t + 1] * triN[i + 1] + triN[t + 2] * triN[i + 2] < CREASE) continue;
+      x += triN[t]; y += triN[t + 1]; z += triN[t + 2];
+    }
+    const l = Math.hypot(x, y, z) || 1;
+    return [x / l, y / l, z / l];
+  };
   const runs = m.runIndex && m.runOriginalID?.length ? m.runOriginalID.length : 0;
   const spans = runs
     ? [...m.runOriginalID].map((oid, i) => [oid, m.runIndex[i], m.runIndex[i + 1]])
@@ -502,7 +534,8 @@ function meshFaces(solid, sourceOf) {
       let n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
       const len = Math.hypot(...n) || 1;
       n = n.map((x) => x / len);
-      for (const q of p) { g.pos.push(...q); g.nrm.push(...n); }
+      if (smooth) p.forEach((q, k) => { g.pos.push(...q); g.nrm.push(...cornerN(i, T[i + k])); });
+      else for (const q of p) { g.pos.push(...q); g.nrm.push(...n); }
     }
   }
   return [...byName].map(([name, g]) => ({ name, positions: new Float32Array(g.pos), normals: new Float32Array(g.nrm), index: null }));
@@ -620,7 +653,7 @@ async function runEngineHulls(src, opts) {
     const asMesh = structuredClone(src);
     for (const f of asMesh.features || []) if (f.type === "B" && f.inputParams) f.inputParams.asMesh = true;
     try {
-      const out = await runEngineOnce(asMesh, opts);
+      const out = await runEngineOnce(asMesh, { ...opts, smooth: true });
       out.stats = { ...out.stats, printOnly: true };
       return out;
     } catch (e) {
@@ -686,7 +719,7 @@ async function stepBooleanAsMesh(src, opts, refusal) {
   return null;
 }
 
-async function runEngineOnce(json, { rust: rk, manifold, tolerance = 0.05, trackManifolds = null, onProgress = null, edges = false } = {}) {
+async function runEngineOnce(json, { rust: rk, manifold, tolerance = 0.05, trackManifolds = null, onProgress = null, edges = false, smooth = false } = {}) {
   const src = typeof json === "string" ? JSON.parse(json) : structuredClone(json);
   delete src.meshIfRefused;     // ours (see stepBooleanAsMesh), not the kernel's
   const features = src.features || [];
@@ -812,7 +845,7 @@ async function runEngineOnce(json, { rust: rk, manifold, tolerance = 0.05, track
       solids.push(s);
     }
     for (const [name, solid] of meshes) {
-      solids.push({ name, exact: false, faces: meshFaces(solid, sourceOf) });
+      solids.push({ name, exact: false, faces: meshFaces(solid, sourceOf, smooth) });
     }
     if (!solids.length) throw new EngineRefusal("the model produced no solids", meshFeatures.size ? "mesh" : "exact");
     return {
