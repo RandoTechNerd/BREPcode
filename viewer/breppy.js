@@ -28,7 +28,11 @@
 // The app's controls are reached only by their ids and through `hooks`.
 
 const ASSET = new URL("./breppy/", import.meta.url).href;
-const K_TIPS = "breppy-tips";          // "off" turns the hover guide off
+const K_TIPS = "breppy-tips";          // "on" keeps the hover guide after the first visit (off by default)
+const K_SHOW = "breppy-show";          // "off" hides his head at the top: then he lives only in the Assistant
+const K_FOUND = "breppy-found";        // the controls found on the discovery tour
+const K_TOUR = "breppy-tour";          // "done" once the tour is finished or skipped: it never comes back
+const K_PAL = "breppy-palette";        // the triple-click easter egg's colour
 const K_SEEN = "breppy-tips-seen";     // { spotId: times shown }
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
@@ -39,7 +43,16 @@ const finePointer = () => mm("(hover: hover) and (pointer: fine)");
 const narrow = () => innerWidth < 640;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const $ = (id) => document.getElementById(id);
-const img = (name) => `${ASSET}${name}.webp`;
+// Triple-click him quickly and he changes colour: the house teal-violet
+// glitter, safety orange, a pink-blue gradient spool, tri-colour silk.
+const PALETTES = ["", "orange", "dual", "tri"];
+const PAL_FACES = new Set(["hello", "happy", "thinking", "wink", "laugh", "toot", "surprised", "sly", "determined", "starry"]);
+let palette = PALETTES.includes(lsGet(K_PAL)) ? lsGet(K_PAL) : "";
+const img = (name) => `${ASSET}${palette && PAL_FACES.has(name) ? `colors/${palette}/` : ""}${name}.webp`;
+
+const RELEASES = "https://github.com/RandoTechNerd/BREPcode/releases/latest";
+const AI_MORE = `<b>In a browser</b> an AI works well with your own API key (Gemini, Claude, OpenAI or OpenRouter): paste it in the gear. The free model that runs inside the browser is small and slow, fine for a try. <b>For a local AI</b> (Ollama, LM Studio) or to use your <b>Claude subscription</b> through Claude Code, get the desktop app for Windows or Mac: <a href="${RELEASES}" target="_blank" rel="noopener">download</a>.`;
+const DESIGN_MORE = `Design mode is in <b>beta</b>. Its toolbar sketches, pushes and pulls faces, and moves parts, and everything you do is written back as code. How-tos, keys and the FAQ are in <a href="design-help.html" target="_blank" rel="noopener">Design help</a> (also in Settings).`;
 
 // The controls Breppy knows. `via`: a control that has to be opened first for
 // this one to be on screen (the material button lives in the editor).
@@ -54,24 +67,34 @@ export const SPOTS = [
     words: ["history", "undo", "previous version", "go back"] },
   { id: "about-btn", name: "Settings and help", tip: "Click for settings, docs, the tour, and me.",
     words: ["settings", "about", "help", "docs", "documentation", "language", "contact", "discord", "breppy"] },
-  { id: "mode-switch", name: "Code / Design", tip: "Switch to Design to sketch and push faces with the mouse.",
+  { id: "mode-switch", name: "Code / Design", tip: "Switch to Design to sketch and push faces with the mouse. Same model, written back as code.",
+    more: DESIGN_MORE,
     words: ["design mode", "sketch", "draw", "push pull", "push and pull", "design"] },
   { id: "tools-btn", name: "Toolbox", tip: "Drill, support fins, texture, QR codes, stretch, thicken: tools that change the model.", via: "open-btn",
     words: ["toolbox", "tools", "drill", "fins", "texture", "knurl", "qr", "stretch", "thicken"] },
+  { id: "neg-btn", name: "Cut-out outlines", tip: "The dashed box shows every hole and cut-out (the subtracted shapes) as a dashed ghost inside the part. Click a ghost to select that hole.", via: "open-btn",
+    words: ["dashed", "dashed box", "negative", "holes", "cut out", "cutout", "subtracted", "ghost"] },
+  { id: "anchor-btn", name: "Handle mode", tip: "Click to switch handles between STUCK (only the side you pull moves) and CENTERED (grows evenly from the middle). Double-click it to move the selected part to the centre of the plate.", via: "open-btn",
+    words: ["recenter", "re-center", "recentre", "center", "centre", "middle of the plate", "handle mode", "anchor", "location", "crosshair"] },
   { id: "import-btn", name: "Import", tip: "Bring in an STL, 3MF or OBJ. You can also drop one anywhere on the page.", via: "open-btn",
     words: ["import", "upload", "open file", "load"] },
   { id: "undo-btn", name: "Undo", tip: "Step back one change. Ctrl+Z does the same.", via: "open-btn",
     words: ["undo", "step back"] },
-  { id: "gear-btn", name: "AI settings", tip: "Connect an AI here: free in your browser, your own key, or Claude Code on the desktop app.", via: "chat-btn",
+  { id: "gear-btn", name: "AI settings", tip: "Connect a real AI here. Without one the Assistant uses its built-in helper and the catalog.", via: "chat-btn",
+    more: AI_MORE,
     words: ["connect ai", "ai key", "api key", "gemini", "openrouter", "provider"] },
   { id: "export-btn", name: "Download", tip: "Click to download an STL. 3MF, STEP and more are in its menu.", via: "open-btn",
     words: ["export", "download", "stl file", "3mf", "step file", "glb", "save as"] },
   { id: "params-btn", name: "Parameters", tip: "Sliders for every named size in the model.", via: "open-btn",
     words: ["parameters", "parameter", "slider", "sliders", "dimensions", "customizer", "customize"] },
-  { id: "mat-btn", name: "Material and lighting", tip: "Colours, special spools (glitter, silk, gradient) and the lights.", via: "open-btn",
+  { id: "mat-btn", name: "Material and lighting", tip: "How the model looks on screen: the filament, the lights and the plate.", via: "open-btn",
+    more: "<b>Material</b>: pick a preset (PLA, PETG, metals, wood, glass, glow in the dark...), then colour, glow, metalness, roughness and opacity. <b>Filament</b> picks a real spool, including the glitter, silk and gradient ones, and <b>Pattern</b> adds a surface texture. <b>Lighting</b> sets the lights and exposure, <b>Grid</b> the plate, and <b>Reset</b> puts it all back.",
     words: ["material", "materials", "lighting", "light", "lights", "colour", "color", "glitter", "silk", "gradient", "filament", "spool", "look"] },
 ];
 const spot = (id) => SPOTS.find((s) => s.id === id);
+// The discovery tour's stops (editor ones appear once the editor is open).
+export const DISCOVER = ["open-btn", "chat-btn", "mode-switch", "cheat-btn", "hist2-btn", "params-btn", "mat-btn",
+  "tools-btn", "export-btn", "neg-btn", "anchor-btn"];
 
 // Quick answers, so a question gets answered where it was asked. Kept short:
 // the docs and Design help hold the long versions.
@@ -91,14 +114,18 @@ export const FAQ = [
     words: ["print", "printing", "slicer", "bambu", "prusa", "orca", "cura", "printer"] },
   { q: "How does the AI assistant work?", a: "Say what you want ('a hook for my yoga mat'). It looks for a tested design in the catalog first, then writes code you can edit. Pick its provider in the assistant's settings.",
     words: ["ai", "assistant", "chat", "key", "api", "claude", "openai", "gpt", "llm", "model"], spot: "chat-btn" },
-  { q: "How do I connect an AI?", a: "Open the Assistant and press its gear. Pick In your browser (free, no key), paste a Gemini, Claude or OpenRouter key, or use Claude Code with the desktop app.",
+  { q: "How do I connect an AI?", a: "Open the Assistant and press its gear. In a browser, your own API key (Gemini, Claude, OpenAI or OpenRouter) works best; the free in-browser model is small and slow. For a local AI (Ollama, LM Studio) or your Claude subscription through Claude Code, get the desktop app for Windows or Mac.",
     words: ["connect", "ai", "key", "api", "gemini", "claude", "openrouter", "openai", "provider", "llm"], spot: "gear-btn" },
   { q: "How do I undo?", a: "Ctrl+Z (Cmd+Z on a Mac), or open History and step back.", words: ["undo", "mistake", "back", "revert"], spot: "hist2-btn" },
   { q: "What does BREP mean?", a: "Boundary representation: real faces and true curves, not triangles. That is why STEP exports are exact and fillets stay round.",
     words: ["brep", "b-rep", "boundary", "kernel", "exact", "nurbs"] },
   { q: "Does it work on a phone?", a: "Yes, it runs on phones and tablets. A mouse and keyboard make editing code much nicer.",
     words: ["phone", "mobile", "tablet", "ipad", "android", "iphone app"] },
-  { q: "Can I change colours and materials?", a: "Yes. Open the editor and press Material and lighting: colours, see-through spools, glitter, silk and gradients, and the lights.",
+  { q: "What is the dashed box?", a: "It outlines the cut-outs: every hole and subtracted shape shows as a dashed ghost inside the part, and clicking a ghost selects that hole. It is in the editor's bottom row.",
+    words: ["dashed", "box", "negative", "ghost", "holes", "outline", "cutout", "subtracted"], spot: "neg-btn" },
+  { q: "How do I centre a part?", a: "Double-click the crosshair (Handle mode) in the editor's bottom row: the selected part moves to the middle of the plate. A single click switches handles between STUCK and CENTERED.",
+    words: ["center", "centre", "recenter", "recentre", "middle", "crosshair", "location", "anchor"], spot: "anchor-btn" },
+  { q: "Can I change colours and materials?", a: "Yes. Open the editor and press Material and lighting. Material has presets (PLA, PETG, metals, wood, glass...) plus colour, glow, metalness, roughness and opacity; Filament picks a real spool, glitter, silk and gradients included; Lighting sets the lights; Grid the plate; Reset puts it all back.",
     words: ["colour", "color", "material", "glitter", "silk", "gradient", "lighting"], spot: "mat-btn" },
 ];
 
@@ -178,6 +205,14 @@ function style() {
   .bp-mini .bp-answer { max-height: 38vh; overflow-y: auto; overscroll-behavior: contain; }
   .bp-mini .bp-boat { touch-action: none; cursor: grab; }
   .bp-mini.dragging, .bp-mini.dragging .bp-boat { transition: none !important; cursor: grabbing; }
+  .bp-mark { position: fixed; z-index: 8985; width: 16px; height: 19px; margin: -10px 0 0 -8px; pointer-events: none;
+    filter: drop-shadow(0 2px 3px rgba(0,0,0,.6)); animation: bp-mark 2.4s ease-in-out infinite; }
+  .bp-mark img { width: 100%; height: 100%; object-fit: contain; display: block; }
+  @keyframes bp-mark { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+  .bp-skip { border: 0; background: none; color: #7fd8ff; font: 600 12px system-ui; cursor: pointer; padding: 2px 4px; white-space: nowrap; }
+  .bp-skip:hover { text-decoration: underline; }
+  .bp-say a, .bp-say .bp-link { color: #7fd8ff; }
+  @media (prefers-reduced-motion: reduce) { .bp-mark { animation: none; } }
   #bp-dock { position: fixed; z-index: 8980; top: 8px; left: 50%; transform: translateX(-50%); width: 36px; height: 40px; padding: 0;
     border: 1px solid rgba(60,200,189,.45); border-radius: 12px; background: rgba(16,21,34,.85); cursor: pointer;
     box-shadow: 0 6px 16px rgba(0,0,0,.35); animation: bp-in .3s ease-out; }
@@ -578,7 +613,7 @@ function liveHereNote(minimised) {
 // back. The Assistant's header has a "Breppy" button that does the same.
 let hooksRef = null;
 function showDock(force = false) {
-  if (!hooksRef || $("bp-dock") || (introOpen && !force)) return;
+  if (!hooksRef || $("bp-dock") || (introOpen && !force) || lsGet(K_SHOW) === "off") return;
   style();
   const d = document.createElement("button");
   d.id = "bp-dock";
@@ -623,7 +658,7 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
   box.innerHTML = `
     <div class="bp-say" aria-live="polite"></div>
     <div class="bp-boat" title="Breppy" aria-hidden="true"><div class="bp-wake"></div><img src="${img("hello")}" alt="" draggable="false"></div>
-    <div class="bp-row2"><div class="bp-cap">Click anything to start the tour, or ask:</div>
+    <div class="bp-row2"><div class="bp-cap">Click anything to start the tour, or ask:</div><button class="bp-skip" hidden>Skip tour</button>
       <button class="bp-close bp-min" title="Minimise to a tiny icon at the top" aria-label="Minimise Breppy">&minus;</button>
       <button class="bp-close" title="Into the Assistant (Esc)" aria-label="Put Breppy in the Assistant">&times;</button></div>
     <form class="bp-search" role="search">
@@ -650,7 +685,7 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
   // spot is still clear. On a phone the CSS keeps him along the bottom.
   const obstacles = () => {
     const rs = [];
-    for (const el of document.querySelectorAll("section.card.open, #tools-menu.open, #more-menu.open, #complete, #chat-complete, [role=menu], .bc-tour-pop, .wl-card, #mode-switch, #bp-dock")) {
+    for (const el of document.querySelectorAll("section.card.open, #tools-menu.open, #more-menu.open, #complete, #chat-complete, [role=menu], .bc-tour-pop, .wl-card, #mode-switch, #bp-dock, .dz-ui")) {
       const r = visible(el); if (r) rs.push(r);
     }
     const dock = visible($("open-btn")?.parentElement); if (dock) rs.push(dock);
@@ -670,10 +705,16 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
       box.style.left = `${c.x}px`; box.style.top = `${c.y}px`;
       return;
     }
-    const w = box.offsetWidth, h = box.offsetHeight, m = 18;
+    const w = box.offsetWidth, h = box.offsetHeight;
+    // in Design mode a toolbar runs down the left edge: start right of it
+    let m = 18;
+    for (const el of document.querySelectorAll(".dz-ui")) {
+      const r = visible(el);
+      if (r && r.left < 120 && r.height > 200) m = Math.max(m, r.right + 14);
+    }
     const spots = {
       left: { x: m, y: Math.max(70, (innerHeight - h) * 0.42) },
-      "bottom-left": { x: 150, y: innerHeight - h - m },
+      "bottom-left": { x: Math.max(150, m), y: innerHeight - h - 18 },
       "bottom-middle": { x: (innerWidth - w) / 2, y: innerHeight - h - 70 },
       "top-left": { x: m, y: 64 },
     };
@@ -720,10 +761,33 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
     drag = null;
     box.classList.remove("dragging");
     if (was) { if (!reduced()) boat.classList.add("bob"); say("Here's good."); }
-    else toot();
+    else { toot(); tapped(); }
+  };
+  // three quick clicks: a new paint job
+  let taps = [];
+  const tapped = () => {
+    const now = performance.now();
+    taps = taps.filter((t) => now - t < 700);
+    taps.push(now);
+    if (taps.length < 3) return;
+    taps = [];
+    palette = PALETTES[(PALETTES.indexOf(palette) + 1) % PALETTES.length];
+    lsSet(K_PAL, palette);
+    boatImg.src = img("laugh");
+    const dock = $("bp-dock")?.querySelector("img"); if (dock) dock.src = img("hello");
+    say({ "": "Back to my teal-violet glitter.", orange: "<b>Safety orange!</b>", dual: "<b>Gradient spool!</b> Pink to blue.", tri: "<b>Tri-colour silk!</b>" }[palette]);
+    clearTimeout(faceT);
+    faceT = setTimeout(() => { boatImg.src = img("hello"); }, 1500);
+    drawMarks();
   };
   boat.addEventListener("pointerup", endDrag);
   boat.addEventListener("pointercancel", endDrag);
+
+  bubble.addEventListener("click", (e) => {
+    const b = e.target.closest("[data-more]");
+    if (b) { const sp = spot(b.dataset.more); if (sp?.more) say(sp.more); relayout(); }
+  });
+  const relayout = () => place();
 
   // the bubble: one line at a time, popped in
   const say = (html) => {
@@ -743,16 +807,72 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
   // gets its name and what it does in the bubble, and an arrow on it.
   const narrate = (sp, how) => {
     clearTimeout(nextLine);
-    say(`<b>${esc(sp.name)}</b>: ${esc(sp.tip)}`);
+    say(`<b>${esc(sp.name)}</b>: ${esc(sp.tip)}${sp.more ? ` <button class="bp-link" data-more="${sp.id}">More</button>` : ""}`);
+    // after a look round Design mode: it is in beta, and where the docs are
+    if (sp.id === "mode-switch" && how === "click") setTimeout(() => {
+      if (document.body.classList.contains("design-mode") && introOpen) say(DESIGN_MORE);
+    }, 2600);
     face(how === "click" ? "wink" : "thinking", 1400);
     if (how !== "click") pointAt($(sp.id), "", { bare: true });
   };
   introSay = narrate;
+
+  // The discovery tour: a tiny Breppy sits on each key control nobody has
+  // tried yet; clicking it gets the explanation and the marker goes for good.
+  // Skip (or closing Breppy) ends the tour and it never comes back.
+  const found = new Set((() => { try { return JSON.parse(lsGet(K_FOUND) || "[]"); } catch { return []; } })());
+  let touring = lsGet(K_TOUR) !== "done";
+  const cap = box.querySelector(".bp-cap"), skipBtn = box.querySelector(".bp-skip");
+  const left = () => DISCOVER.filter((id) => !found.has(id)).length;
+  const caption = () => {
+    if (!touring) { cap.textContent = "Click anything, or ask:"; skipBtn.hidden = true; return; }
+    cap.textContent = `Find the little Breppys (${DISCOVER.length - left()}/${DISCOVER.length}), or ask:`;
+    skipBtn.hidden = false;
+  };
+  const drawMarks = () => {
+    document.querySelectorAll(".bp-mark").forEach((m) => m.remove());
+    if (!touring) return;
+    for (const id of DISCOVER) {
+      if (found.has(id)) continue;
+      const r = visible($(id));
+      if (!r) continue;
+      const mk = document.createElement("div");
+      mk.className = "bp-mark";
+      mk.innerHTML = `<img src="${img("hello")}" alt="">`;
+      mk.style.left = `${r.right - 3}px`; mk.style.top = `${r.top + 1}px`;
+      document.body.appendChild(mk);
+    }
+  };
+  const endTour = () => {
+    touring = false;
+    lsSet(K_TOUR, "done");
+    clearInterval(markT);
+    drawMarks();
+    caption();
+  };
+  const markT = setInterval(() => { if (touring) drawMarks(); }, 1200);
+  skipBtn.addEventListener("click", () => { endTour(); say("Tour skipped. I'm still here if you need me."); });
+  caption();
+  setTimeout(drawMarks, 300);
+  const foundOne = (id) => {
+    if (!touring || found.has(id) || !DISCOVER.includes(id)) return;
+    found.add(id);
+    lsSet(K_FOUND, JSON.stringify([...found]));
+    drawMarks();
+    caption();
+    if (!left()) {
+      endTour();
+      say("<b>You found them all!</b> You know your way around now.");
+      face("starry", 3000);
+      import("./tour.js").then((T) => T.celebrate?.({ mascot: (f) => img(f) })).catch(() => {});
+    }
+  };
   let moveT = 0;
   const clicked = (e) => {
     if (box.contains(e.target)) return;
     const sp = SPOTS.find((x) => $(x.id)?.contains(e.target));
-    if (sp) narrate(sp, "click");
+    if (sp) { narrate(sp, "click"); foundOne(sp.id); }
+    setTimeout(drawMarks, 500);
     // whatever the click opens takes a moment to appear; then get out of its way
     const at = { x: e.clientX, y: e.clientY };
     clearTimeout(moveT);
@@ -799,6 +919,8 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
     leaving = true;
     clearTimeout(idleT); clearTimeout(nextLine);
     introSay = null;
+    endTour();
+    document.querySelectorAll(".bp-mark").forEach((m) => m.remove());
     document.removeEventListener("keydown", key, true);
     document.removeEventListener("pointerdown", clicked, true);
     removeEventListener("resize", onResize);
@@ -826,6 +948,7 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
     introOpen = false;
     showDock();
     if (!again) liveHereNote(how === "min");
+    if (lsGet(K_TIPS) !== "on") stopGuide();
     onDone?.();
     if (after) setTimeout(after, reduced() ? 0 : 250);
   };
@@ -853,11 +976,22 @@ function aboutBlock(hooks) {
     <div class="bp-row" style="justify-content:space-between;flex-wrap:wrap">
       <span class="bp-row"><img src="${img("hello")}" alt=""><b>Breppy</b></span>
       <button class="bp-link" data-a="out">Bring Breppy out</button></div>
-    <label><input type="checkbox" ${lsGet(K_TIPS) === "off" ? "" : "checked"}> Point things out as I move the mouse</label>`;
+    <label><input type="checkbox" data-k="show" ${lsGet(K_SHOW) === "off" ? "" : "checked"}> Show Breppy's head at the top (off: he lives in the Assistant only)</label>
+    <label><input type="checkbox" data-k="tips" ${lsGet(K_TIPS) === "on" ? "checked" : ""}> Point things out as I move the mouse</label>
+    <button class="bp-link" data-a="tour" style="align-self:flex-start">Start the discovery tour again</button>`;
   body.prepend(el);
-  el.querySelector("input[type=checkbox]").addEventListener("change", (e) => {
+  el.querySelector("[data-k=tips]").addEventListener("change", (e) => {
     lsSet(K_TIPS, e.target.checked ? "on" : "off");
     if (e.target.checked) startGuide(); else stopGuide();
+  });
+  el.querySelector("[data-k=show]").addEventListener("change", (e) => {
+    lsSet(K_SHOW, e.target.checked ? "on" : "off");
+    if (e.target.checked) showDock(); else hideDock();
+  });
+  el.querySelector("[data-a=tour]").addEventListener("click", () => {
+    lsSet(K_TOUR, ""); lsSet(K_FOUND, "[]");
+    if ($("about")?.classList.contains("open")) $("about-btn")?.click();
+    setTimeout(bringOut, 150);
   });
   el.querySelector("[data-a=out]").addEventListener("click", () => {
     if ($("about")?.classList.contains("open")) $("about-btn")?.click();
@@ -869,7 +1003,7 @@ function aboutBlock(hooks) {
 let guideOn = false, guideOff = null;
 const seen = () => { try { return JSON.parse(lsGet(K_SEEN) || "{}"); } catch { return {}; } };
 export function startGuide({ intro = false } = {}) {
-  if (guideOn || !finePointer() || (!intro && lsGet(K_TIPS) === "off")) return;
+  if (guideOn || !finePointer() || (!intro && lsGet(K_TIPS) !== "on")) return;
   guideOn = true;
   const trail = [];
   let held = false, cand = null, candSince = 0, lastShow = 0, raf = 0;
