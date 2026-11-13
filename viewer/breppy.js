@@ -134,10 +134,10 @@ function style() {
   const css = document.createElement("style");
   css.id = "breppy-css";
   css.textContent = `
-  .bp-mini { position: fixed; z-index: 8990; left: 22px; top: 50%; width: 290px; transform: translate(-16px, -50%); opacity: 0;
-    transition: opacity .3s, transform .4s cubic-bezier(.2,.9,.3,1.2); font: 14px/1.45 system-ui, sans-serif; color: var(--text, #e6ecf7);
+  .bp-mini { position: fixed; z-index: 8990; left: 22px; top: 30%; width: 290px; transform: translateX(-16px); opacity: 0;
+    transition: opacity .3s, transform .4s cubic-bezier(.2,.9,.3,1.2), left .6s cubic-bezier(.3,.8,.3,1), top .6s cubic-bezier(.3,.8,.3,1); font: 14px/1.45 system-ui, sans-serif; color: var(--text, #e6ecf7);
     display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
-  .bp-mini.on { opacity: 1; transform: translate(0, -50%); }
+  .bp-mini.on { opacity: 1; transform: none; }
   .bp-mini > * { pointer-events: auto; }
   .bp-say { position: relative; max-width: 270px; margin: 0 0 14px 34px; padding: 10px 13px; border-radius: 16px;
     background: rgba(16,21,34,.94); border: 1px solid rgba(60,200,189,.5); box-shadow: 0 12px 30px rgba(0,0,0,.45);
@@ -580,6 +580,47 @@ export function showIntro(hooks, { onDone } = {}) {
     boat.addEventListener("animationend", () => { boat.classList.remove("sail"); boat.classList.add("bob"); }, { once: true });
   }
 
+  // Out of the way, always: four places he can sit (left, bottom left,
+  // bottom middle, top left). After each click, once any window it opened
+  // has appeared, he moves to whichever covers the least of what is open
+  // (cards, the dock, the mode switch, the view cube), staying put when his
+  // spot is still clear. On a phone the CSS keeps him along the bottom.
+  const obstacles = () => {
+    const rs = [];
+    for (const el of document.querySelectorAll("section.card.open, .bc-tour-pop, .wl-card, #mode-switch")) {
+      const r = visible(el); if (r) rs.push(r);
+    }
+    const dock = visible($("open-btn")?.parentElement); if (dock) rs.push(dock);
+    rs.push({ left: 0, top: innerHeight - 140, right: 140, bottom: innerHeight });   // the view cube's corner
+    return rs;
+  };
+  const overlap = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+  let spotNow = "left";
+  const place = (avoid = null) => {
+    if (narrow()) { box.style.left = ""; box.style.top = ""; return; }
+    const w = box.offsetWidth, h = box.offsetHeight, m = 18;
+    const spots = {
+      left: { x: m, y: Math.max(70, (innerHeight - h) * 0.42) },
+      "bottom-left": { x: 150, y: innerHeight - h - m },
+      "bottom-middle": { x: (innerWidth - w) / 2, y: innerHeight - h - 70 },
+      "top-left": { x: m, y: 64 },
+    };
+    const obs = obstacles();
+    if (avoid) obs.push({ left: avoid.x - 70, top: avoid.y - 70, right: avoid.x + 70, bottom: avoid.y + 70 });
+    const cost = (k) => {
+      const o = spots[k], r = { left: o.x, top: o.y, right: o.x + w, bottom: o.y + h };
+      return obs.reduce((n, b) => n + overlap(r, b), 0);
+    };
+    let best = spotNow;
+    if (cost(spotNow) > 0) for (const k of Object.keys(spots)) if (cost(k) < cost(best)) best = k;
+    spotNow = best;
+    box.style.left = `${Math.round(spots[best].x)}px`;
+    box.style.top = `${Math.round(spots[best].y)}px`;
+  };
+  place();
+  const onResize = () => place();
+  addEventListener("resize", onResize);
+
   // the bubble: one line at a time, popped in
   const say = (html) => {
     bubble.innerHTML = html;
@@ -603,10 +644,15 @@ export function showIntro(hooks, { onDone } = {}) {
     if (how !== "click") pointAt($(sp.id), "", { bare: true });
   };
   introSay = narrate;
+  let moveT = 0;
   const clicked = (e) => {
     if (box.contains(e.target)) return;
     const sp = SPOTS.find((x) => $(x.id)?.contains(e.target));
     if (sp) narrate(sp, "click");
+    // whatever the click opens takes a moment to appear; then get out of its way
+    const at = { x: e.clientX, y: e.clientY };
+    clearTimeout(moveT);
+    moveT = setTimeout(() => place(at), 450);
   };
   document.addEventListener("pointerdown", clicked, true);
   startGuide({ intro: true });
@@ -652,6 +698,8 @@ export function showIntro(hooks, { onDone } = {}) {
     introSay = null;
     document.removeEventListener("keydown", key, true);
     document.removeEventListener("pointerdown", clicked, true);
+    removeEventListener("resize", onResize);
+    clearTimeout(moveT);
     if (delay) await sleep(delay);
     clearPoint();
     for (const el of box.querySelectorAll(".bp-say, .bp-row2, .bp-search, .bp-answer")) {
