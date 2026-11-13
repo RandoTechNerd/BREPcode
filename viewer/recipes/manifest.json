@@ -248,7 +248,7 @@
     },
     {
       "tag": "cutterkit",
-      "title": "Cutter kits — stamp, twist knob, stencil sheet, rolling stamp",
+      "title": "Cutter kits — stamp, screw-in knob, stencil sheet, rolling stamp",
       "file": "cutterkit.md",
       "match": [
         "cutter and stamp",
@@ -269,6 +269,7 @@
         "cutter set",
         "cutter kit",
         "twist knob",
+        "screw-in knob",
         "stamp handle"
       ]
     },

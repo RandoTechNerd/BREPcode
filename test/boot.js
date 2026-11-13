@@ -364,7 +364,7 @@ console.log("\nthe quick door (/make) is wired in\n");
   check("the door is checked before the welcome card and the ?ask= handoff, and opens at once",
     html.indexOf("} else if (!urlCarriesModel() && makeRequested()) {") > 0
     && html.indexOf("} else if (!urlCarriesModel() && makeRequested()) {") < html.indexOf("const ask = launchAsk();")
-    && html.indexOf("} else if (!urlCarriesModel() && makeRequested()) {") < html.indexOf("if (!W.welcomed()) W.showWelcome(hooks);")
+    && html.indexOf("} else if (!urlCarriesModel() && makeRequested()) {") < html.indexOf("idle(() => W.showWelcome(hooks))")
     && /makeRequested\(\)\) \{[\s\S]{0,400}openMakeDoor\(import\("\.\/welcome\.js"\)\);/.test(html));
   check("make.js is asked for from <head> on a /make visit", /\["make\.js", "icons\.js"\]\.forEach/.test(html));
   check("the door takes over the host page's stand-in (#mkc): text, submit, hidden at once",
