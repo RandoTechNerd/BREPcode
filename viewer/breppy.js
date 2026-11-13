@@ -393,6 +393,7 @@ async function act(res, text, ctx) {
   const { hooks, answerEl, from, leave } = ctx;
   if (res.kind === "none") return;
   if (res.kind === "faq") {
+    ctx.face?.(res.answers.length ? "wink" : "thinking", 2200);
     answerEl.innerHTML = answerHTML(res);
     answerEl.classList.add("on");
     answerEl.onclick = (e) => {
@@ -410,6 +411,7 @@ async function act(res, text, ctx) {
   if (res.kind === "file") return leave(() => hooks.pickFile?.());
   if (res.kind === "spot") return leave(() => walkTo(res.spot));
   if (res.kind === "make") {
+    ctx.face?.("laugh", 4000);
     // Say what the catalog has, if anything, while the words fly to the chat.
     let found = null;
     try {
@@ -595,6 +597,7 @@ export function showIntro(hooks, { onDone } = {}) {
   const input = box.querySelector("input"), answer = box.querySelector(".bp-answer");
   const say = box.querySelector(".bp-bubble p");
   const untag = overviewTags();
+  for (const n of ["toot", "thinking", "wink", "laugh", "plane"]) new Image().src = img(n);
   requestAnimationFrame(() => { veil.classList.add("on"); box.classList.add("on"); });
   if (!reduced()) {
     boat.classList.add("sail");
@@ -623,10 +626,18 @@ export function showIntro(hooks, { onDone } = {}) {
   };
   boat.addEventListener("click", toot);
   boat.addEventListener("mouseenter", toot);
+  // a face for a moment, then back to hello
+  let faceT = 0;
+  const face = (name, ms = 1500) => {
+    clearTimeout(faceT);
+    boatImg.src = img(name);
+    faceT = setTimeout(() => { boatImg.src = img("hello"); }, ms);
+  };
   let leanT = 0;
   input.addEventListener("input", () => {
     poke();
     boat.classList.add("lean");
+    face("thinking", 1200);
     clearTimeout(leanT);
     leanT = setTimeout(() => boat.classList.remove("lean"), 700);
   });
@@ -661,7 +672,7 @@ export function showIntro(hooks, { onDone } = {}) {
     onDone?.();
     if (after) setTimeout(after, reduced() ? 0 : 250);
   };
-  const ctx = { hooks, answerEl: answer, from: input, leave };
+  const ctx = { hooks, answerEl: answer, from: input, leave, face };
   const key = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); leave(); } };
   document.addEventListener("keydown", key, true);
   veil.addEventListener("click", () => leave());
