@@ -2722,7 +2722,15 @@
       #buttons {
         overflow-x: auto; flex-wrap: nowrap;
         scrollbar-width: none; -webkit-overflow-scrolling: touch;
+        /* A sideways scroller clips everything at its edge, and the pills'
+           shadows reach past the 4/3/6px row padding: the Editor pill's lift
+           came out as a hard-edged rectangle on a light background. Room for
+           the whole shadow (the dock's width is fixed here, so wider padding
+           costs nothing), and shadows sized to fit it. */
+        padding: 6px 10px 12px;
       }
+      #buttons .dock-btn { box-shadow: 0 3px 8px rgba(0,0,0,.35); }
+      html.theme-light #buttons .dock-btn { box-shadow: 0 3px 8px rgba(40,70,140,.26); }
       #buttons::-webkit-scrollbar { display: none; }
       #buttons > * { flex: none; }
       .card { width: 100%; }
@@ -2737,7 +2745,7 @@
          hide behind. The dock is 100dvh - 20px and holds the card, a 10px gap
          and the 42px pill row; anything taller and the sticky pills — which
          have no background — end up floating over the card's last inch. */
-      .card { max-height: calc(100dvh - 76px); }
+      .card { max-height: calc(100dvh - 84px); }
       /* The fractional caps below are for SHARING. When two or more windows are
          open the dock scrolls between them, and letting each take the whole
          screen would mean scrolling a phone-length page to reach the second.
