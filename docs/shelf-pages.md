@@ -61,6 +61,14 @@ name) and /lab are a web of category balls round Breppy, drawn over the app by
   goggles and headset are new in breppy_studio3.py).
 - `tools/shelf-art.mjs`: the tracer.
 - `scripts/shelf-check.cjs`: the browser check (`npm run test:shelf`).
+- `scripts/shelf-cards.cjs`: the 1200x630 social preview cards for /models,
+  /access and /lab, rendered from the real built shelf (title and address on
+  the left, the web of balls with Breppy on the right). The host serves them
+  from `public/shelf-<page>-card.jpg`.
+- Ways in from the app: Toolbox > Browse all models (right above Parts &
+  models), Toolbox > Lab > The whole Lab shelf, Toolbox > Accessible models >
+  The whole Access shelf (`data-shelfnav`), Breppy's search, and the Toolbox
+  tip's "Browse every model" link.
 - `viewer/breppy.js`: "show me all the models", "the accessibility stuff",
   "lab generators" open the shelves; the Toolbox tip's More has a "Browse
   every model" link.

@@ -3698,6 +3698,18 @@
           <!-- The shelf. Not a click-a-face tool like the ones above — it puts
                a ready-made part into the code — so it sits with the cutter at
                the bottom rather than among them. -->
+          <!-- The shelves (brepcode.com/models, /access, /lab): every design as
+               a web of category balls round Breppy, drawn over the app by
+               shelf.js. data-shelfnav names the shelf. -->
+          <button id="models-shelf-row" data-shelfnav="models">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+                 stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="8" cy="8" r="2.4" /><circle cx="3" cy="3.4" r="1.5" /><circle cx="13" cy="3.4" r="1.5" />
+              <circle cx="3" cy="12.6" r="1.5" /><circle cx="13" cy="12.6" r="1.5" />
+              <path d="M6.2 6.6L4.1 4.5M9.8 6.6l2.1-2.1M6.2 9.4l-2.1 2.1M9.8 9.4l2.1 2.1" />
+            </svg>
+            <span><b>Browse all models <small class="beta">new</small></b><small>every design, every size a slider</small></span>
+          </button>
           <button id="shelf-row">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
                  stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
@@ -3760,6 +3772,15 @@
             <svg class="chev" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3.5l4.5 4.5L6 12.5" /></svg>
           </button>
           <div id="lab-sub-rows">
+            <button id="lab-shelf-row" data-shelfnav="lab">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+                 stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="8" cy="8" r="2.4" /><circle cx="3" cy="3.4" r="1.5" /><circle cx="13" cy="3.4" r="1.5" />
+              <circle cx="3" cy="12.6" r="1.5" /><circle cx="13" cy="12.6" r="1.5" />
+              <path d="M6.2 6.6L4.1 4.5M9.8 6.6l2.1-2.1M6.2 9.4l-2.1 2.1M9.8 9.4l2.1 2.1" />
+            </svg>
+              <span><b>The whole Lab shelf</b><small>racks, holders, caps and bench helpers</small></span>
+            </button>
             <button id="funnel-row" data-toolapp="funnel">
               <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
                    stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
@@ -3790,6 +3811,15 @@
             <svg class="chev" viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M6 3.5l4.5 4.5L6 12.5" /></svg>
           </button>
           <div id="access-sub-rows">
+            <button id="access-shelf-row" data-shelfnav="access">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+                 stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <circle cx="8" cy="8" r="2.4" /><circle cx="3" cy="3.4" r="1.5" /><circle cx="13" cy="3.4" r="1.5" />
+              <circle cx="3" cy="12.6" r="1.5" /><circle cx="13" cy="12.6" r="1.5" />
+              <path d="M6.2 6.6L4.1 4.5M9.8 6.6l2.1-2.1M6.2 9.4l-2.1 2.1M9.8 9.4l2.1 2.1" />
+            </svg>
+              <span><b>The whole Access shelf</b><small>every accessibility design, by what it helps with</small></span>
+            </button>
             <button id="squeezer-row">
               <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
                    stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
@@ -25576,6 +25606,13 @@ let SIMPLIFY_TARGET = 10000;
           box.appendChild(b);
         }
       }).catch(() => { $("tools-examples").remove(); });
+      for (const b of document.querySelectorAll("[data-shelfnav]")) {
+        b.addEventListener("click", (e) => {
+          e.stopPropagation();
+          toolsMenu.classList.remove("open");
+          window.brepscript.openShelf(b.dataset.shelfnav);
+        });
+      }
       $("shelf-row").addEventListener("click", async (e) => {
         e.stopPropagation();
         toolsMenu.classList.remove("open");

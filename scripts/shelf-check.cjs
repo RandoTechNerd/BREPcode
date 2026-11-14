@@ -230,6 +230,32 @@ app.whenReady().then(() => server.listen(0, "127.0.0.1", async () => {
     check("its sliders come forward, not the code", !r.editor && r.params, JSON.stringify(r));
     await shot("07-picked-on-plate");
 
+    // ------------------------------------------------------------ from inside the app: the Toolbox rows
+    for (const [row, page, label] of [["models-shelf-row", "models", "Browse all models"], ["lab-shelf-row", "lab", "The whole Lab shelf"], ["access-shelf-row", "access", "The whole Access shelf"]]) {
+      r = await run(`(async () => {
+        // the Toolbox button is in the editor's bar: open the editor first, as a person would
+        const tb = document.getElementById("tools-btn");
+        if (!tb.getBoundingClientRect().width) { document.getElementById("open-btn").click(); await new Promise((res) => setTimeout(res, 500)); }
+        document.getElementById("tools-btn").click();
+        await new Promise((res) => setTimeout(res, 300));
+        const sub = document.getElementById(${JSON.stringify(row)}).closest("#lab-sub-rows, #access-sub-rows");
+        if (sub && !sub.classList.contains("open")) document.getElementById(sub.id === "lab-sub-rows" ? "lab-row" : "access-row").click();
+        await new Promise((res) => setTimeout(res, 300));
+        const b = document.getElementById(${JSON.stringify(row)}), rect = b.getBoundingClientRect();
+        const shown = rect.width > 0 && rect.height > 0 && b.textContent.includes(${JSON.stringify(label)});
+        b.click();
+        for (let i = 0; i < 40 && !document.getElementById("bcshelf"); i++) await new Promise((res) => setTimeout(res, 150));
+        await new Promise((res) => setTimeout(res, 400));
+        const tab = document.querySelector('#bcshelf .sh-tabs [aria-current="page"]')?.dataset.p;
+        const q = location.search;
+        document.querySelector("#bcshelf .sh-x")?.click();
+        await new Promise((res) => setTimeout(res, 500));
+        return { shown, tab, q };
+      })()`);
+      check(`Toolbox > ${label} opens the ${page} shelf`, r.shown && r.tab === page && r.q.includes(`shelf=${page}`), JSON.stringify(r));
+      if (page === "models") { await run(`document.getElementById("tools-btn").click(); true`); await wait(500); await shot("12-toolbox-browse-all"); await run(`document.getElementById("tools-btn").click(); true`); await wait(300); }
+    }
+
     // ------------------------------------------------------------ /access, /accessibility
     await go("/accessibility/");
     r = await run(`({ q: location.search, balls: [...document.querySelectorAll("#bcshelf .ball .lbl")].map((l) => l.firstChild.textContent),
