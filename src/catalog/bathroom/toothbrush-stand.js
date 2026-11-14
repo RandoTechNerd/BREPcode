@@ -1,5 +1,5 @@
-// A countertop toothbrush block: a rounded, slightly tapered block with a
-// row (or two) of round holes the handles stand in, and an optional bigger
+// A countertop toothbrush block: a rounded block, its top edge rounded
+// over, with a row (or two) of round holes the handles stand in, and an optional bigger
 // hole for the toothpaste tube standing on its cap. The holes stop at a
 // floor, and a small drain hole runs from each one down through it, so water
 // runs out instead of pooling. Everything is vertical, so it prints upright
@@ -31,6 +31,7 @@ export default {
     floor: { default: 3, min: 1.6, max: 10, unit: "mm", label: "floor under the holes", say: ["floor", "bottom"] },
     drain: { default: 4, min: 0, max: 10, unit: "mm", label: "drain hole under each hole (0 = none)", say: ["drain"] },
     pasteD: { default: 0, min: 0, max: 60, unit: "mm", label: "toothpaste tube hole (0 = none)", say: ["toothpaste", "paste", "tube"] },
+    edgeR: { default: 2, min: 0, max: 4, unit: "mm", label: "top edge rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["electric toothbrush stand", "electric toothbrush holder", "oral b stand", "sonicare stand", "electric toothbrush block"],
@@ -49,10 +50,11 @@ export default {
       title: "Family toothbrush stand", params: { holes: 6, rows: 2, height: 60 } },
   ],
   body: `
-// the sides lean in toward the top and the top edge is chamfered, so the
-// margin round the holes is set at the bottom and is \`spacing\` at the top
-const lean = Math.min(1.5, height / 25), ch = Math.min(1.5, height / 12);
-const edge = Math.max(4, spacing) + lean + ch;
+// the top edge is rounded over, so the margin round the holes is set a
+// little wider than \`spacing\` and comes out at \`spacing\` on the flat top
+const topR = Math.min(edgeR, height / 6);
+const bedC = Math.min(0.6, height / 30);
+const edge = Math.max(4, spacing) + topR;
 
 // the holes: rows of round holes, short rows centred, and a toothpaste hole at the end
 const cols = Math.ceil(holes / Math.min(rows, holes));
@@ -71,24 +73,39 @@ const spots = Array.from({ length: holes }, (_, i) => {
   return [x0 + (c + (cols - inRow) / 2) * pitch, (r - (nRows - 1) / 2) * pitch];
 });
 
-// the corners are rounded concentric with the corner holes, so the wall is even all round
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// the corners are rounded concentric with the corner holes, so the wall is even all
+// round; the top rim is rounded over and the bed edge chamfered
 const rL = edge + r0, rR = pasteD > 0 ? edge + pr : rL;
-const corner = (R, sx, sy) => [
-  translate([sx * (W / 2 - R), sy * (D / 2 - R), 0], cylinder({ r1: R, r2: R - lean, h: height - ch, $fn: 48 })),
-  translate([sx * (W / 2 - R), sy * (D / 2 - R), height - ch], cylinder({ r1: R - lean, r2: R - lean - ch, h: ch, $fn: 48 })),
-];
-const block = hull(...corner(rL, -1, -1), ...corner(rL, -1, 1), ...corner(rR, 1, -1), ...corner(rR, 1, 1));
+const slab = chamfer({ d: bedC, edges: "bottom" }, linearExtrude({ h: height }, soft([
+  [-W / 2, -D / 2, rL], [W / 2, -D / 2, rR], [W / 2, D / 2, rR], [-W / 2, D / 2, rL]], rL)));
+let block = topR >= 0.3 ? fillet({ r: topR, edges: "top" }, slab) : slab;
 
-const cuts = [];
+// each hole is one lathed cutter: the drain, the bore with an eased floor
+// corner, and a little lead-in chamfer round the mouth
 const floorZ = Math.min(floor, height - 6);
-const bore = (x, y, r) => {
-  cuts.push(translate([x, y, floorZ], cylinder({ r, h: height, $fn: 40 })));
-  // a little lead-in chamfer round the mouth
-  cuts.push(translate([x, y, height - 1.2], cylinder({ r1: r, r2: r + 1.2, h: 1.21, $fn: 40 })));
-  if (drain > 0) cuts.push(translate([x, y, -1], cylinder({ r: Math.min(drain / 2, r - 1.5), h: floorZ + 1.5, $fn: 20 })));
+const bore = (x, y, r, lead = 1.2) => {
+  const dr = drain > 0 ? Math.min(drain / 2, r - 1.5) : 0;
+  const fr = Math.min(2, (r - dr) * 0.6, (height - floorZ) / 4);
+  const pts = [[r - fr, floorZ], arcTo([r, floorZ + fr], { r: fr }), [r, height - lead], [r + lead + 0.3, height + 0.3], [0, height + 0.3]];
+  block = difference(block, translate([x, y, 0], revolve(360, dr > 0
+    ? path2d([0, -1], [dr, -1], [dr, floorZ], ...pts)
+    : path2d([0, floorZ], ...pts))));
 };
 for (const [x, y] of spots) bore(x, y, holeD / 2);
 if (pasteD > 0) bore(W / 2 - edge - pr, 0, pr);
-return difference(block, ...cuts);
+return block;
 `,
 };

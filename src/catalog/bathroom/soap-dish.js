@@ -2,8 +2,8 @@
 // drain slots through the floor between them, so the soap dries instead of
 // sitting in a puddle. A drip tray with its own low supports prints beside
 // it; the dish sits in the tray on those supports and the water collects
-// underneath. The walls lean out a few degrees, well inside what prints
-// without support, and every cut is vertical.
+// underneath. The walls are upright with a rounded rim and a wide bevel
+// round the base, and every cut is vertical.
 
 export default {
   id: "soap-dish",
@@ -29,7 +29,7 @@ export default {
     width: { default: 110, min: 50, max: 200, unit: "mm", label: "outside width at the base", say: ["wide", "width", "long", "length"], more: ["wider", "longer", "bigger"], less: ["narrower", "smaller"] },
     depth: { default: 80, min: 40, max: 160, unit: "mm", label: "outside depth at the base", say: ["deep", "depth"], more: ["deeper"] },
     height: { default: 20, min: 8, max: 50, unit: "mm", label: "dish height", say: ["tall", "high", "height"], more: ["taller", "higher"], less: ["shorter", "lower", "flatter"] },
-    cornerR: { default: 16, min: 3, max: 80, unit: "mm", label: "corner radius (half the depth = round ends)", say: ["corner", "round"] },
+    cornerR: { default: 16, min: 3, max: 80, unit: "mm", label: "corner radius (half the depth = round ends)", say: ["corner", "round"], role: "round" },
     wall: { default: 2.4, min: 1.6, max: 5, unit: "mm", label: "wall thickness", say: ["wall"] },
     floor: { default: 2.4, min: 1.6, max: 5, unit: "mm", label: "floor thickness", say: ["floor"] },
     ribs: { default: 7, min: 0, max: 20, unit: "count", label: "ribs the soap sits on", say: ["rib", "ridge", "bar"] },
@@ -55,52 +55,86 @@ export default {
       params: { width: 130, depth: 70, height: 20, cornerR: 12, ribs: 9 } },
   ],
   body: `
-const k = Math.tan(8.5 * Math.PI / 180);             // the walls lean out 8.5 degrees
-const rr = Math.max(wall + 1, Math.min(cornerR, width / 2, depth / 2));
-// a rounded box from half-sizes; the corner centres stay put as r changes, so offsets stay concentric
-const rbox = (hw, hd, r, z, h, grow) => hull(...[[1, 1], [1, -1], [-1, 1], [-1, -1]].map(([sx, sy]) =>
-  translate([sx * Math.max(0, hw - r), sy * Math.max(0, hd - r), z], cylinder({ r1: r, r2: r + grow, h, $fn: 40 }))));
 const hw = width / 2, hd = depth / 2;
+const rr = Math.max(wall + 1, Math.min(cornerR, hw, hd));
 const fl = Math.min(floor, height - 3);
-const ihw = hw - wall + fl * k, ihd = hd - wall + fl * k, ir = rr - wall + fl * k;
-const dishBody = difference(
-  rbox(hw, hd, rr, 0, height, height * k),
-  rbox(ihw, ihd, ir, fl, height - fl + 1, (height - fl + 1) * k),
-);
+// a rounded rectangle from half-sizes, as true arcs (a corner radius of half the depth gives round ends)
+const rrect = (a, b, r) => {
+  const x = Math.max(0, a - r), y = Math.max(0, b - r), it = [[a, -y]];
+  if (y > 1e-6) it.push([a, y]);
+  it.push(arcTo([x, b], { center: [x, y] }));
+  if (x > 1e-6) it.push([-x, b]);
+  it.push(arcTo([-a, y], { center: [-x, y] }));
+  if (y > 1e-6) it.push([-a, -y]);
+  it.push(arcTo([-x, -b], { center: [-x, -y] }));
+  if (x > 1e-6) it.push([x, -b]);
+  it.push(arcTo([a, -y], { center: [x, -y] }));
+  return path2d(...it);
+};
+// a slot with round ends lying along y, centred on [u, 0]
+const pill = (u, half, r) => {
+  const a = Math.max(0.01, half - r);
+  return path2d([u + r, -a], [u + r, a], arcTo([u - r, a], { center: [u, a] }), [u - r, -a], arcTo([u + r, -a], { center: [u, -a] }));
+};
+// a low bar along y, centred on [u, 0], narrower at the top so nothing sharp meets the soap
+const rib = (u, half, t, h, z) => translate([u, half, z - 0.5], rotate([90, 0, 0], linearExtrude({ h: 2 * half },
+  polygon([[-t / 2, 0], [t / 2, 0], [t / 2, 0.5], [t / 4, h + 0.5], [-t / 4, h + 0.5], [-t / 2, 0.5]]))));
+// how far a bar at offset u can reach inside a rounded rectangle (half-sizes a across
+// and b along the bar, corner radius r) while staying m clear of its wall
+const reach = (u, a, b, r, m) => {
+  const e = Math.abs(u) - (a - r), rm = Math.max(0.1, r - m);
+  if (Math.abs(u) > a - m || e > rm) return 0;
+  return e <= 0 ? b - m : b - r + Math.sqrt(rm * rm - e * e);
+};
+// a tray: the outline extruded, a wide bevel round the bed edge (it reads as a dish, and
+// lifts cleanly), hollowed, then the rim rounded over inside and out
+const trayOf = (a, b, r, h, w, f, bev) => {
+  const outer = chamfer({ d: bev, edges: "bottom" }, linearExtrude({ h }, rrect(a, b, r)));
+  const cup = difference(outer, translate([0, 0, f], linearExtrude({ h }, rrect(a - w, b - w, r - w))));
+  return fillet({ r: Math.min(1.2, w * 0.4), edges: "top" }, cup);
+};
 
-// ribs across the floor, clipped to the inside so they run right into the walls
+const ihw = hw - wall, ihd = hd - wall, ir = rr - wall;
+let dish = trayOf(hw, hd, rr, height, wall, fl, Math.min(2, wall + fl - 1.7, height / 4));
+
+// drain slots between the ribs, with round ends, stopping 3 mm short of the walls
 const rh = Math.min(ribH, height - fl - 1);
 const pitch = 2 * ihw / (ribs + 1);
 const ribT = Math.max(1.6, Math.min(3, pitch * 0.3));
-const parts = [dishBody];
-if (ribs > 0) {
-  const bar = (x) => translate([x, hd + 1, fl - 0.01], rotate([90, 0, 0], linearExtrude({ h: depth + 2 },
-    polygon([[-ribT / 2, 0], [ribT / 2, 0], [ribT / 4, rh + 0.01], [-ribT / 4, rh + 0.01]]))));
-  const bars = Array.from({ length: ribs }, (_, i) => bar(-ihw + (i + 1) * pitch));
-  parts.push(intersection(union(...bars), rbox(ihw + 0.4, ihd + 0.4, ir + 0.4, fl - 0.02, rh + 0.03, rh * k)));
-}
-let dish = union(...parts);
-
-// drain slots between the ribs, stopping 3 mm short of the walls
 const sw = Math.min(drainW, pitch - ribT - 1);
 if (sw >= 1) {
-  const m = 3;
-  const slotBars = Array.from({ length: ribs + 1 }, (_, j) => translate([-ihw + (j + 0.5) * pitch - sw / 2, -hd, -1], cube([sw, depth, fl + 2])));
-  dish = difference(dish, intersection(union(...slotBars), rbox(ihw - m, ihd - m, Math.max(0.5, ir - m), -1.5, fl + 3, 0)));
+  const cuts = [];
+  for (let j = 0; j <= ribs; j++) {
+    const x = -ihw + (j + 0.5) * pitch;
+    const half = reach(Math.abs(x) + sw / 2, ihw, ihd, ir, 3);
+    if (half > sw) cuts.push(translate([0, 0, -1], linearExtrude({ h: fl + 2 }, pill(x, half, sw / 2))));
+  }
+  if (cuts.length) dish = difference(dish, ...cuts);
 }
+// ribs the soap sits on, stopping just short of the walls so water runs round their ends to the slots
+const bars = [];
+for (let i = 0; i < ribs; i++) {
+  const x = -ihw + (i + 1) * pitch;
+  const half = reach(Math.abs(x) + ribT / 2, ihw, ihd, ir, 1.5);
+  if (half > ribT) bars.push(rib(x, half, ribT, rh, fl));
+}
+if (bars.length) dish = union(dish, bars.length > 1 ? union(...bars) : bars[0]);
 if (tray !== "yes") return dish;
 
-// the drip tray: the dish sits inside it on three low supports
-const c = 2 + height * k * 0.4;                      // room round the dish, which leans out as it rises
+// the drip tray: the dish sits inside it on low supports
+const c = Math.min(2, hw / 4);                        // room round the dish
 const tw = Math.max(2, wall * 0.8), tf = Math.max(2, floor * 0.8), sup = Math.max(2.5, ribH * 0.6);
 const tH = Math.max(8, Math.min(14, height * 0.6));
 const thw = hw + c + tw, thd = hd + c + tw, tr = rr + c + tw;
+let trayPart = trayOf(thw, thd, tr, tH, tw, tf, Math.min(1.5, tw + tf - 1.7));
 const nS = Math.max(2, Math.round(depth / 28));
-const supports = intersection(
-  union(...Array.from({ length: nS }, (_, i) => translate([-thw, -thd + (i + 0.5) * 2 * thd / nS - 1.5, tf - 0.01], cube([2 * thw, 3, sup + 0.01])))),
-  rbox(thw - tw + 0.3, thd - tw + 0.3, tr - tw + 0.3, tf - 0.02, sup + 0.03, 0),
-);
-const trayPart = union(difference(rbox(thw, thd, tr, 0, tH, 0), rbox(thw - tw, thd - tw, tr - tw, tf, tH, 0)), supports);
-return group(dish, translate([0, hd + height * k + 10 + thd, 0], trayPart));
+const pads = [];
+for (let i = 0; i < nS; i++) {
+  const y = -thd + (i + 0.5) * 2 * thd / nS;
+  const half = reach(Math.abs(y) + 1.5, thd - tw, thw - tw, tr - tw, 1.5);
+  if (half > 3) pads.push(translate([0, y, 0], rotate([0, 0, 90], rib(0, half, 3, sup, tf))));
+}
+if (pads.length) trayPart = union(trayPart, pads.length > 1 ? union(...pads) : pads[0]);
+return group(dish, translate([0, hd + 10 + thd, 0], trayPart));
 `,
 };

@@ -3,7 +3,9 @@
 // back edge, and a triangular cheek at each end. It prints exactly as it
 // hangs: the shelf flat on the bed, the back plate and cheeks standing up
 // from it, so nothing overhangs. The screw holes through the back plate are
-// pointed at the top (a teardrop) so they print clean without support.
+// pointed at the top (a teardrop) so they print clean without support. The
+// notches are part of the shelf's outline, so easing its top edge eases every
+// notch a brush hangs in.
 
 export default {
   id: "toothbrush-rack",
@@ -30,6 +32,7 @@ export default {
     screwD: { default: 4.5, min: 3, max: 6, unit: "mm", label: "screw hole diameter", say: ["screw"] },
     mount: { default: "screws", unit: "choice", choices: ["screws", "tape"], label: "how it mounts",
       words: { tape: ["tape", "adhesive", "stick on", "no screws", "no drilling", "command strip", "sticky"], screws: ["screws", "screw", "screwed"] } },
+    edgeR: { default: 1.6, min: 0, max: 3, unit: "mm", label: "edge rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["razor holder", "razor hanger", "razor rack", "wall razor holder", "razor wall mount"], title: "Razor holder",
@@ -52,55 +55,69 @@ const W = 2 * gT + slots * notchW + (slots + 1) * gapW;
 const D = Math.max(depth, backT + notchW + 8);
 const nL = Math.max(notchW / 2 + 2, Math.min(notchL, D - backT - 6));          // leave a bridge of plastic behind each notch
 const rC = Math.min(6, (D - backT) / 3);              // rounded front corners
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+const bed = Math.min(0.6, plateT / 6, backT / 6);     // a small chamfer wherever a piece meets the bed
+const ease = (bottom, top, prism) => {
+  const p = bottom >= 0.3 ? chamfer({ d: bottom, edges: "bottom" }, prism) : prism;
+  return top >= 0.3 ? chamfer({ d: top, edges: "top" }, p) : p;
+};
 
-// a profile drawn in (x, z) and stood up as a wall from y0 to y0 + t
-const inXZ = (pts, y0, t) => translate([0, y0 + t, 0], rotate([90, 0, 0], linearExtrude({ h: t }, polygon(pts))));
-// a profile drawn in (y, z) and stood up from x0 to x0 + t
-const inYZ = (pts, x0, t) => translate([x0, 0, 0], rotate([90, 90, 0], linearExtrude({ h: t }, polygon(pts))));
-
-const shelfPlate = hull(
-  cube([W, 1, plateT]),
-  translate([rC, D - rC, 0], cylinder({ r: rC, h: plateT, $fn: 32 })),
-  translate([W - rC, D - rC, 0], cylinder({ r: rC, h: plateT, $fn: 32 })),
-);
-const rT = Math.min(8, W / 4, (backH - plateT) / 2);   // rounded top corners on the back plate
-const arcPts = (cx, a0, a1, n = 10) => Array.from({ length: n + 1 }, (_, i) => {
-  const t = a0 + (a1 - a0) * i / n;
-  return [cx + rT * Math.cos(t), backH - rT + rT * Math.sin(t)];
-});
-const backPlate = inXZ([[0, 0], [W, 0], ...arcPts(W - rT, 0, Math.PI / 2), ...arcPts(rT, Math.PI / 2, Math.PI)], 0, backT);
-const cheek = [[backT - 0.01, plateT - 0.01], [D - rC - 1, plateT - 0.01], [backT - 0.01, backH - rT]];
-let part = union(shelfPlate, backPlate, inYZ(cheek, 0, gT), inYZ(cheek, W - gT, gT));
-
-// the notches: a straight U open to the front, with a flared mouth
-const cuts = [];
+// the shelf: ONE outline with the notches in it (a straight U open to the front, with
+// a flared mouth), so easing its top edge also eases every notch a brush hangs in
 const fl = Math.min(2, gapW / 4);
-for (let i = 0; i < slots; i++) {
-  const x = gT + gapW + notchW / 2 + i * (notchW + gapW);
-  const y1 = D - nL + notchW / 2;
-  cuts.push(hull(
-    translate([x, y1, -1], cylinder({ r: notchW / 2, h: plateT + 2, $fn: 32 })),
-    translate([x - notchW / 2, D - 1, -1], cube([notchW, 2, plateT + 2])),
-  ));
-  cuts.push(translate([0, 0, -1], linearExtrude({ h: plateT + 2 }, polygon([
-    [x - notchW / 2, D - fl - 0.01], [x + notchW / 2, D - fl - 0.01], [x + notchW / 2 + fl, D + 0.01], [x - notchW / 2 - fl, D + 0.01]]))));
+const front = [];
+for (let i = slots - 1; i >= 0; i--) {
+  const x = gT + gapW + notchW / 2 + i * (notchW + gapW), h = notchW / 2;
+  const y1 = D - nL + h;
+  front.push([x + h + fl, D], [x + h, D - fl], [x + h, y1], arcTo([x - h, y1], { center: [x, y1], cw: true }), [x - h, D - fl], [x - h - fl, D]);
 }
+const shelfTop = Math.min(edgeR / 2, plateT / 4);
+const shelfPlate = ease(bed, shelfTop, linearExtrude({ h: plateT }, path2d(
+  [0, 0], [W, 0], [W, D - rC], arcTo([W - rC, D], { center: [W - rC, D - rC] }),
+  ...front, [rC, D], arcTo([0, D - rC], { center: [rC, D - rC] }))));
 
-// screw holes through the back plate: teardrops (pointed up, so they print), countersunk on the room side
+// the back plate: drawn in (x, z) with round top corners, both faces eased, stood up from y = 0 to backT
+const rT = Math.min(8, W / 4, (backH - plateT) / 2);
+const backC = Math.min(edgeR / 2, backT / 4);
+let backPlate = ease(backC, backC, linearExtrude({ h: backT }, soft([
+  [bed, 0, 0], [W - bed, 0, 0], [W, bed, 0], [W, backH, rT], [0, backH, rT], [0, bed, 0]], rT)));
+// screw holes through it: teardrops (pointed up, so they print), countersunk on the room side.
+// Drawn here in the plate's own frame: x along the wall, y up, z from the room side to the wall side.
 if (mount === "screws") {
   const r = screwD / 2;
   const zH = plateT + Math.max(r + 3, (backH - plateT) * 0.55);
-  const tear = polygon([...Array.from({ length: 25 }, (_, i) => {
-    const t = 3 * Math.PI / 4 + i * (3 * Math.PI / 2) / 24;
+  const tear = polygon([...Array.from({ length: 19 }, (_, i) => {
+    const t = (135 + i * 15) * Math.PI / 180;
     return [r * Math.cos(t), r * Math.sin(t)];
   }), [0, r * Math.SQRT2]]);
   const xs = W < 70 ? [W / 2] : [W * 0.22, W * 0.78];
   for (const x of xs) {
-    cuts.push(translate([x, backT + 1, zH], rotate([90, 0, 0], linearExtrude({ h: backT + 2 }, tear))));
-    cuts.push(translate([x, backT + 0.01, zH], rotate([90, 0, 0], cylinder({ r1: r + r, r2: r, h: r, $fn: 32 }))));
+    backPlate = difference(backPlate, translate([x, zH, -1], linearExtrude({ h: backT + 2 }, tear)));
+    backPlate = difference(backPlate, translate([x, zH, -0.01], cylinder({ r1: 2 * r, r2: r, h: r, $fn: 32 })));
   }
 }
-part = difference(part, ...cuts);
+backPlate = translate([0, backT, 0], rotate([90, 0, 0], backPlate));
+
+// a cheek at each end: drawn in (y, z), a triangle with a blunt rounded toe, its two
+// faces eased; it starts inside the shelf and the back plate so no seam shows
+const toe = Math.min(2, (backH - rT - plateT) / 4);
+const cheekC = Math.min(edgeR / 2, gT / 5);
+const cheek = rotate([90, 90, 0], ease(cheekC, cheekC, linearExtrude({ h: gT }, soft([
+  [backT / 2, plateT / 2, 0], [D - rC - 1, plateT / 2, 0], [D - rC - 1, plateT + toe], [backT, backH - rT, 0], [backT / 2, backH - rT, 0]], edgeR))));
+
+const part = union(shelfPlate, backPlate, union(cheek, translate([W - gT, 0, 0], cheek)));
 // turned so the notches face the front of the view
 return rotate([0, 0, 180], translate([-W / 2, -D / 2, 0], part));
 `,

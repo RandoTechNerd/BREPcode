@@ -2,8 +2,10 @@
 // cotton balls, floss picks, hair ties, bath salts; bigger, it is a kitchen
 // canister for sugar, coffee or tea. The push-fit lid prints upside down
 // beside the jar with its insert ring pointing up, so its top comes off the
-// bed smooth and nothing overhangs. A small notch in the rim gives a thumb
-// somewhere to lift the lid from.
+// bed smooth and nothing overhangs. A small scallop in the rim gives a thumb
+// somewhere to lift the lid from. The round jar is lathed in one piece with a
+// rounded rim, an eased inside floor corner and a chamfered base; the lid has
+// a bevelled top edge and a lead-in on its insert.
 
 export default {
   id: "swab-jar",
@@ -31,6 +33,7 @@ export default {
       words: { no: ["no lid", "without lid", "without a lid", "open top", "lidless"], yes: ["with lid", "with a lid", "lid", "cover"] } },
     form: { default: "round", unit: "choice", choices: ["round", "hex", "octagon"], label: "outline",
       words: { hex: ["hex", "hexagon", "hexagonal"], octagon: ["octagon", "octagonal"], round: ["round", "circular", "cylinder"] } },
+    edgeR: { default: 1.5, min: 0, max: 6, unit: "mm", label: "edge and corner rounding (0 = sharp)", say: ["rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["qtip holder", "q tip holder", "cotton swab holder", "q tip jar", "qtip jar", "cotton bud holder", "swab jar", "q tip container", "qtip dispenser"],
@@ -57,41 +60,71 @@ export default {
       params: { diameter: 42, height: 60, wall: 1.8, lipD: 5 } },
   ],
   body: `
-const sides = form === "hex" ? 6 : form === "octagon" ? 8 : 96;
+const round = form === "round";
+const sides = form === "hex" ? 6 : 8;
 const r = diameter / 2;
-const flatR = r * Math.cos(Math.PI / sides);           // the outline's flats are this far out
+const flatR = round ? r : r * Math.cos(Math.PI / sides);   // the outline's flats are this far out
 const ri = Math.max(4, flatR - wall);                  // a round inside, so the lid fits any outline
 const lipH = Math.min(lipD, height / 3);
-const jarBody = difference(
-  cylinder({ r, h: height, $fn: sides }),
-  translate([0, 0, Math.min(floor, height - 5)], cylinder({ r: ri, h: height, $fn: 96 })),
-);
-const parts = [jarBody];
+const fz = Math.min(floor, height - 5);
+const bedC = Math.min(0.6, fz / 3);                     // a chamfer where it meets the bed
+const rimR = Math.min(edgeR, (flatR - ri) * 0.4);       // the rim's inside and outside edges
+const floorR = Math.min(3, ri / 3, (height - fz) / 4);  // the inside floor corner, eased so it wipes clean
+const cornerR = Math.min(edgeR, r * Math.sin(Math.PI / sides) * 0.6);   // the upright corners of a hex or octagon
+// a hex or octagon prism with its upright corners rounded
+const prism = (h) => cornerR >= 0.3 ? fillet({ r: cornerR, edges: "z" }, cylinder({ r, h, $fn: sides })) : cylinder({ r, h, $fn: sides });
+
+let jar;
+if (round) {
+  // lathed in one piece: the wall's section with the cavity in it
+  const rim = rimR >= 0.25
+    ? [[r, height - rimR], arcTo([r - rimR, height], { r: rimR }), [ri + rimR, height], arcTo([ri, height - rimR], { r: rimR })]
+    : [[r, height], [ri, height]];
+  jar = revolve(360, path2d([0, 0], [r - bedC, 0], [r, bedC], ...rim,
+    [ri, fz + floorR], arcTo([ri - floorR, fz], { r: floorR, cw: true }), [0, fz]));
+} else {
+  const hollow = revolve(360, path2d([0, fz], [ri - floorR, fz], arcTo([ri, fz + floorR], { r: floorR }), [ri, height + 1], [0, height + 1]));
+  const cup = difference(chamfer({ d: bedC, edges: "bottom" }, prism(height)), hollow);
+  jar = rimR >= 0.25 ? fillet({ r: rimR, edges: "top" }, cup) : cup;
+}
 if (compartments > 1) {
   const divT = Math.max(1.2, wall * 0.8);
   const divH = height - (lid === "yes" ? lipH + 1 : 0);
-  const fz = Math.min(floor, height - 5);
-  for (let i = 0; i < compartments; i++) {
-    parts.push(rotate([0, 0, i * 360 / compartments + 90], translate([-divT / 2, 0, fz - 0.1], cube([divT, ri + wall / 2, divH - fz + 0.1]))));
+  const parts = [];
+  // an even count is whole walls right across (two radial walls end to end would share faces); an odd one is spokes
+  const even = compartments % 2 === 0;
+  const reach = ri + (flatR - ri) / 2;
+  for (let i = 0; i < (even ? compartments / 2 : compartments); i++) {
+    parts.push(rotate([0, 0, i * 360 / compartments + 90], translate([-divT / 2, even ? -reach : -divT / 2, fz - 0.1], cube([divT, even ? 2 * reach : reach + divT / 2, divH - fz + 0.1]))));
   }
-  if (compartments > 2) parts.push(translate([0, 0, fz - 0.1], cylinder({ r: divT, h: divH - fz + 0.1, $fn: 16 })));
+  // a small hub where they meet (the walls must not cross the lathed floor's centre point bare)
+  parts.push(translate([0, 0, fz - 0.1], cylinder({ r: divT, h: divH - fz + 0.1, $fn: 16 })));
+  jar = union(jar, union(...parts));
 }
-let jar = union(...parts);
 if (lid !== "yes") return jar;
 
-// a thumb notch in the front of the rim, under the lid's edge
+// a thumb scallop in the front of the rim, under the lid's edge
 const nW = Math.min(14, r * 0.5), nD = Math.min(2.5, lipH / 2);
-jar = difference(jar, translate([-nW / 2, -r - 1, height - nD], cube([nW, r - ri + 1.5, nD + 1])));
+const nR = (nW * nW / 4 + nD * nD) / (2 * nD);
+jar = difference(jar, translate([0, -ri + 0.5, height - nD + nR], rotate([90, 0, 0], cylinder({ r: nR, h: r - ri + 1.5, $fn: 48 }))));
 
-// the lid, upside down: a cap the size of the jar, an insert ring standing up from it
+// the lid, upside down: a cap the size of the jar with a bevelled top edge (on the bed),
+// and an insert ring standing up from it with a lead-in so it finds the jar
 const capT = Math.max(2, wall);
 const ro = ri - fit;
 const ring = Math.max(1.4, Math.min(2.4, ro / 6));
-const cap = union(
-  cylinder({ r, h: capT, $fn: sides }),
-  difference(translate([0, 0, capT - 0.1], cylinder({ r: ro, h: lipH + 0.1, $fn: 96 })),
-    translate([0, 0, capT - 0.2], cylinder({ r: ro - ring, h: lipH + 1, $fn: 96 }))),
-);
+const topC = Math.min(Math.max(edgeR, bedC), capT * 0.45);
+const seamC = Math.min(0.5, edgeR, capT * 0.2);          // a fine shadow line where the lid meets the jar
+const lead = Math.min(0.8, ring * 0.4, lipH / 3);
+const insert = [[ro, capT + lipH - lead], [ro - lead, capT + lipH], [ro - ring + lead / 2, capT + lipH], [ro - ring, capT + lipH - lead / 2], [ro - ring, capT]];
+let cap;
+if (round) {
+  cap = revolve(360, path2d([0, 0], [r - topC, 0], [r, topC], [r, capT - seamC], [r - seamC, capT], [ro, capT], ...insert, [0, capT]));
+} else {
+  const plate = chamfer({ d: topC, edges: "bottom" }, prism(capT));
+  cap = union(seamC >= 0.2 ? chamfer({ d: seamC, edges: "top" }, plate) : plate,
+    revolve(360, path2d([ro - ring, capT - 0.5], [ro, capT - 0.5], ...insert)));
+}
 return group(jar, translate([2 * r + 10, 0, 0], cap));
 `,
 };

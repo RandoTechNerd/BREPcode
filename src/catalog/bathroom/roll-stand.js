@@ -1,8 +1,8 @@
 // A freestanding roll stand: a heavy round base and a tall post the roll's
 // core drops over, for a spare toilet roll by the toilet or the kitchen roll
-// on the counter. It is lathed in two pieces: a solid base disc with a
+// on the counter. It is lathed in one piece: a solid base disc with a
 // rounded-off edge, and a hollow post (open underneath, with a pointed roof
-// inside) that tapers a little toward the top. The post is limited to what
+// inside) that sweeps out of the base and tapers a little toward the top. The post is limited to what
 // fits a printer, so a 280 mm paper towel roll stands a little taller than it.
 
 export default {
@@ -28,6 +28,7 @@ export default {
     baseD: { default: 150, min: 70, max: 240, unit: "mm", label: "base diameter", say: ["base", "across", "wide", "foot"], more: ["wider", "bigger"], less: ["smaller"] },
     baseT: { default: 9, min: 4, max: 20, unit: "mm", label: "base thickness", say: ["thick", "thickness", "heavy"], more: ["heavier"] },
     wall: { default: 3, min: 2, max: 6, unit: "mm", label: "post wall thickness", say: ["wall"], more: ["stronger"] },
+    edgeR: { default: 4, min: 0, max: 8, unit: "mm", label: "edge rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["spare toilet paper stand", "toilet paper tower", "spare toilet paper holder", "toilet paper reserve", "extra toilet paper stand", "spare roll stand"],
@@ -40,25 +41,35 @@ export default {
       title: "Single roll stand", params: { height: 135, baseD: 135 } },
   ],
   body: `
-// the base: a disc with a softened top edge
+// one lathed section: the base disc, the post and the hollow inside it
 const rB = baseD / 2;
-const e = Math.min(baseT * 0.6, 4);
-const base = revolve(360, polygon([[0, 0], [rB, 0], [rB, baseT - e], [rB - e, baseT], [0, baseT]]));
-
-// the post: a root cone into the base, a slight taper, a bevelled top
+const e = Math.min(baseT * 0.6, edgeR);                   // the base's top edge, rounded over
+const bedC = Math.min(0.8, baseT / 8);                // and its bed edge, chamfered
 const R = Math.min(postD / 2, rB - 8);
 const H = Math.max(height, baseT + 40);
-const rTop = R - Math.min(1.5, R * 0.08);
-const root = Math.min(8, R * 0.5);
-const bev = Math.min(3, rTop / 3);
-const post = revolve(360, polygon([
-  [0, baseT - 0.5], [R + root, baseT - 0.5], [R + root, baseT], [R, baseT + root],
-  [rTop, H - bev], [rTop - bev, H], [0, H],
-]));
+const rTop = R - Math.min(1.5, R * 0.08);             // the post tapers a little
+const root = Math.min(8, R * 0.5);                    // and sweeps into the base
+const bev = Math.min(edgeR, 3, rTop / 3);
 // hollow inside, open underneath, roofed at 45 degrees so it prints
 const ri = Math.max(2, rTop - wall);
 const roofZ = H - Math.max(3, wall) - ri;
-const inside = revolve(360, polygon([[0, -1], [ri, -1], [ri, roofZ], [0, roofZ + ri]]));
-return difference(union(base, post), inside);
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+return revolve(360, soft([
+  [ri, 0, 0], [rB - bedC, 0, 0], [rB, bedC, 0], [rB, baseT, e],
+  [R + root, baseT, root], [R, baseT + root, 3 * root],
+  [rTop, H, bev], [0, H, 0], [0, roofZ + ri, 0], [ri, roofZ, 0],
+], e));
 `,
 };

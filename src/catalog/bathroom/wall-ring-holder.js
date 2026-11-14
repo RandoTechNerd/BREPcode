@@ -5,6 +5,8 @@
 // the plate on its bottom edge, the collar on its rim, the arm between them,
 // so there is no overhang at all. An optional gap in the front of the collar
 // lets a hose or a cord pass through; the screws go in above the collar.
+// The collar is lathed with the bore in its section and both edges of its rim
+// rounded; the plate and the arm have their faces eased.
 
 export default {
   id: "wall-ring-holder",
@@ -36,6 +38,7 @@ export default {
     screwD: { default: 4.5, min: 3, max: 6, unit: "mm", label: "screw hole diameter", say: ["screw"] },
     mount: { default: "screws", unit: "choice", choices: ["screws", "tape"], label: "how it mounts",
       words: { tape: ["tape", "adhesive", "stick on", "no screws", "no drilling", "command strip", "sticky"], screws: ["screws", "screw", "screwed"] } },
+    edgeR: { default: 2, min: 0, max: 4, unit: "mm", label: "edge rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["curling iron holder", "curling wand holder", "curling iron stand", "curling iron hanger"], title: "Curling iron holder",
@@ -59,51 +62,78 @@ const rT = topD / 2, rB = Math.min(botD, topD) / 2;   // never narrower at the t
 const Ro = rT + wallT;
 const sp = Math.max(6, wallT * 1.5);                  // between neighbouring rings
 const W = Math.max(plateW, rings * 2 * Ro + (rings - 1) * sp + 12);
-const g = Math.max(0, Math.min(14, offWall + wallT * 0.8, (plateH - ringH) * 0.35));
+const g = Math.max(0, Math.min(14, offWall * 0.9, (plateH - ringH) * 0.35));   // the gusset on the arm, never out over the ring
 const minH = ringH + g + (mount === "screws" ? 4 * screwD + 10 : 4);
 const H = Math.max(plateH, minH);
 const yc = -(offWall + Ro);
 const armW = Math.min(Ro * 1.2, 2 * Ro - 2);
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+const bed = Math.min(0.6, wallT / 4, plateT / 4);     // a small chamfer wherever a piece meets the bed
+const ease = (d, prism) => d >= 0.3 ? chamfer({ d, edges: "bottom" }, chamfer({ d, edges: "top" }, prism)) : prism;
 
-// a profile drawn in (x, z) and stood up as a wall from y0 to y0 + t
-const inXZ = (pts, y0, t) => translate([0, y0 + t, 0], rotate([90, 0, 0], linearExtrude({ h: t }, polygon(pts))));
-// a profile drawn in (y, z) and stood up from x0 to x0 + t
-const inYZ = (pts, x0, t) => translate([x0, 0, 0], rotate([90, 90, 0], linearExtrude({ h: t }, polygon(pts))));
-
+// the wall plate: its outline drawn in (x, z) with round top corners, both faces eased, stood up from y = 0 to plateT
 const rc = Math.min(10, W / 4, (H - ringH) / 2);
-const arcPts = (cx, a0, a1, n = 8) => Array.from({ length: n + 1 }, (_, i) => {
-  const t = a0 + (a1 - a0) * i / n;
-  return [cx + rc * Math.cos(t), H - rc + rc * Math.sin(t)];
-});
-const parts = [inXZ([[-W / 2, 0], [W / 2, 0], ...arcPts(W / 2 - rc, 0, Math.PI / 2), ...arcPts(-W / 2 + rc, Math.PI / 2, Math.PI)], 0, plateT)];
-const centers = Array.from({ length: rings }, (_, i) => (i - (rings - 1) / 2) * (2 * Ro + sp));
-for (const xc of centers) {
-  parts.push(translate([xc, yc, 0], cylinder({ r: Ro, h: ringH, $fn: 64 })));
-  parts.push(translate([xc - armW / 2, yc, 0], cube([armW, plateT / 2 - yc, ringH])));
-  if (g > 0.5) parts.push(inYZ([[plateT / 2, ringH - 0.01], [plateT / 2, ringH + g], [-g, ringH - 0.01]], xc - armW / 2, armW));
-}
-const cuts = [];
-const gw = Math.min(gap, 1.8 * rB);
-for (const xc of centers) {
-  // the tapered bore: wider at the top, so it never overhangs
-  cuts.push(translate([xc, yc, -0.01], cylinder({ r1: rB, r2: rT, h: ringH + 0.02, $fn: 64 })));
-  if (gw > 0) cuts.push(translate([xc - gw / 2, yc - Ro - 1, -1], cube([gw, Ro + 1, ringH + 2])));
-}
-
+const plateC = Math.min(edgeR / 2, plateT / 4);
+let plate = ease(plateC, linearExtrude({ h: plateT }, soft([
+  [-W / 2 + bed, 0, 0], [W / 2 - bed, 0, 0], [W / 2, bed, 0], [W / 2, H, rc], [-W / 2, H, rc], [-W / 2, bed, 0]], rc)));
+plate = translate([0, plateT, 0], rotate([90, 0, 0], plate));
 // screw holes above the ring: teardrops pointed up (they print), countersunk on the room side
 if (mount === "screws") {
   const r = screwD / 2;
   const zS = ringH + g + (H - ringH - g) / 2;
-  const tear = polygon([...Array.from({ length: 25 }, (_, i) => {
-    const t = 3 * Math.PI / 4 + i * (3 * Math.PI / 2) / 24;
+  const tear = polygon([...Array.from({ length: 19 }, (_, i) => {
+    const t = (135 + i * 15) * Math.PI / 180;           // straight-sided, so the countersink cuts it quickly
     return [r * Math.cos(t), r * Math.sin(t)];
   }), [0, r * Math.SQRT2]]);
   const xs = W >= 50 ? [-W / 2 + 2 * screwD + 5, W / 2 - 2 * screwD - 5] : [0];
   for (const x of xs) {
-    cuts.push(translate([x, plateT + 1, zS], rotate([90, 0, 0], linearExtrude({ h: plateT + 2 }, tear))));
-    cuts.push(translate([x, -0.01, zS], rotate([-90, 0, 0], cylinder({ r1: 2 * r, r2: r, h: r, $fn: 32 }))));
+    plate = difference(plate, translate([x, plateT + 1, zS], rotate([90, 0, 0], linearExtrude({ h: plateT + 2 }, tear))));
+    plate = difference(plate, translate([x, -0.01, zS], rotate([-90, 0, 0], cylinder({ r1: 2 * r, r2: r, h: r, $fn: 32 }))));
   }
 }
-return translate([0, -yc / 2, 0], difference(union(...parts), ...cuts));
+
+// one collar, lathed: the tapered bore (wider at the top, so it never overhangs) is in its
+// section, and both edges of the rim the tool rests on are rounded
+const rimR = Math.min(edgeR, wallT * 0.45);
+const section = soft([[rB, 0, 0], [Ro - bed, 0, 0], [Ro, bed, 0], [Ro, ringH], [rT, ringH]], rimR);
+const gw = Math.min(gap, 1.8 * rB);
+let collar;
+if (gw > 0) {
+  // a gap for a hose or cord: the collar is lathed only part of the way round, leaving the
+  // gap (its full width at the narrowest point, the bottom of the bore) facing out, and
+  // the two outside corners of its mouth are broken so nothing catches on the way in
+  const half = Math.asin(gw / (2 * rB)) * 180 / Math.PI;
+  const fl = Math.min(edgeR, wallT * 0.4);
+  const nick = translate([Ro, 0, -1], rotate([0, 0, 45], translate([-fl, -fl, 0], cube([2 * fl, 2 * fl, ringH + 2]))));
+  collar = revolve(360 - 2 * half, section);              // it sweeps clockwise from +x
+  if (fl >= 0.3) collar = difference(difference(collar, nick), rotate([0, 0, 2 * half], nick));
+  collar = rotate([0, 0, -90 - half], collar);
+} else collar = revolve(360, section);
+// the arm from the collar to the plate with a gusset on top, drawn in (y, z) and
+// extruded across its width; its side edges are eased, and it stops in the middle of
+// the collar's wall so the bore stays clean
+const armPts = [[yc, 0, 0], [plateT / 2, 0, 0], [plateT / 2, ringH + (g > 0.5 ? g : 0), 0]];
+if (g > 0.5) armPts.push([-g, ringH, 2 * edgeR]);
+armPts.push([yc, ringH, 0]);
+const armC = Math.min(edgeR / 2, armW / 8);
+const arm = difference(
+  translate([-armW / 2, 0, 0], rotate([90, 90, 0], ease(armC, linearExtrude({ h: armW }, soft(armPts, 0))))),
+  translate([0, yc, -1], cylinder({ r: Ro - wallT / 2, h: ringH + g + 2, $fn: 64 })));
+
+const centers = Array.from({ length: rings }, (_, i) => (i - (rings - 1) / 2) * (2 * Ro + sp));
+const holders = centers.map((xc) => translate([xc, 0, 0], union(translate([0, yc, 0], collar), arm)));
+return translate([0, -yc / 2, 0], union(plate, holders.length > 1 ? union(...holders) : holders[0]));
 `,
 };

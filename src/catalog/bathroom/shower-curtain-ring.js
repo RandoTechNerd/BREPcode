@@ -1,8 +1,10 @@
 // A shower curtain hook: a C-shaped ring that snaps over the rod (or a
 // closed ring you thread on), a short stem, and a J-hook below it that the
 // curtain's grommet hangs on; double, it carries the curtain and the liner
-// on separate hooks. It is one flat profile, extruded, so it prints flat in
-// minutes with every layer running round the ring and the hook.
+// on separate hooks. It is one flat outline of true arcs, extruded, so it
+// prints flat in minutes with every layer running round the ring and the
+// hook; the ends are round noses and both faces are chamfered all round, so
+// nothing sharp slides on the rod or the curtain.
 
 export default {
   id: "shower-curtain-ring",
@@ -30,6 +32,7 @@ export default {
     hookD: { default: 12, min: 6, max: 40, unit: "mm", label: "curtain hook inside diameter", say: ["hook", "grommet", "eyelet"] },
     drop: { default: 10, min: 2, max: 60, unit: "mm", label: "stem between the ring and the hook", say: ["drop", "stem", "long", "lower"], more: ["longer", "lower"], less: ["shorter"] },
     hooks: { default: 1, min: 1, max: 2, unit: "count", label: "hooks (2 = curtain and liner)", say: ["hook"] },
+    edgeR: { default: 1, min: 0, max: 2, unit: "mm", label: "edge easing (0 = sharp)", say: ["round", "rounding", "radius", "soft", "chamfer"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["shower curtain ring", "shower ring", "bath curtain ring", "closed shower ring", "shower curtain loop"],
@@ -44,38 +47,54 @@ export default {
       title: "Shower hook for a 1-1/4 in rod", params: { rodD: 32 } },
   ],
   body: `
-// flat profile in x, y (the rod runs along z through the ring); extruded \`thick\`
+// flat profile in x, y (the rod runs along z through the ring); extruded \`thick\`.
+// The ring, the stem and the hook(s) are ONE outline made of true arcs, so there is
+// no seam between them and the easing below runs unbroken round the whole part.
 const ri = rodD / 2 + clear, ro = ri + ringT;
-const arc = (cx, cy, r, a0, a1, n) => Array.from({ length: n + 1 }, (_, i) => {
-  const t = a0 + (a1 - a0) * i / n;
-  return [cx + r * Math.cos(t), cy + r * Math.sin(t)];
-});
-const prism = (pts) => linearExtrude({ h: thick }, polygon(pts));
 const deg = Math.PI / 180;
-
-// the ring: a C open toward the upper right (a parallel-sided gap), or two halves of a closed ring
-const parts = [];
-const w = snap * rodD;
-if (w > 0.5) {
-  const g = 20 * deg;                                     // where the opening faces
-  const ao = Math.asin(Math.min(0.99, w / 2 / ro)), ai = Math.asin(Math.min(0.99, w / 2 / ri));
-  parts.push(prism([...arc(0, 0, ro, g + ao, g + 2 * Math.PI - ao, 40), ...arc(0, 0, ri, g + 2 * Math.PI - ai, g + ai, 40)]));
-} else {
-  parts.push(prism([...arc(0, 0, ro, -0.02, Math.PI + 0.02, 24), ...arc(0, 0, ri, Math.PI + 0.02, -0.02, 24)]));
-  parts.push(prism([...arc(0, 0, ro, Math.PI, 2 * Math.PI, 24), ...arc(0, 0, ri, 2 * Math.PI, Math.PI, 24)]));
-}
-
-// the stem and the J-hook(s): the hook's band meets the stem at its side, then curls down and up
-const hr = hookD / 2, rm = hr + ringT / 2;
+const at = (c, r, t) => [c[0] + r * Math.cos(t), c[1] + r * Math.sin(t)];
+const O = [ri - ri, 0];                                  // the ring's centre
+const hw = ringT / 2;                                     // half the stem's width
+const hr = hookD / 2, rm = hr + hw, Ro = hr + ringT;
 const cy = -(ro + drop + hr * 0.3);
-parts.push(prism([[-ringT / 2, cy - ringT / 2], [ringT / 2, cy - ringT / 2], [ringT / 2, -ri - 0.5], [-ringT / 2, -ri - 0.5]]));
 const tipA = 30 * deg;
-for (const sx of hooks > 1 ? [1, -1] : [1]) {
-  const band = [...arc(rm, cy, hr + ringT, Math.PI, 2 * Math.PI + tipA, 28), ...arc(rm, cy, hr, 2 * Math.PI + tipA, Math.PI, 28)];
-  const tip = arc(rm + rm * Math.cos(tipA), cy + rm * Math.sin(tipA), ringT / 2, 0, 2 * Math.PI - 0.2, 16);
-  parts.push(prism(band.map(([x, y]) => [sx * x, y])));
-  parts.push(prism(tip.map(([x, y]) => [sx * x, y])));
+
+// the stem's two sides leave the ring's outside here
+const yS = -Math.sqrt(ro * ro - hw * hw);
+const SL = [-hw, yS], SR = [hw, yS];
+// the hook(s): down the stem's left side, round the J and back up its right side
+const CR = [rm, cy], CL = [-rm, cy];
+const right = [arcTo(at(CR, Ro, tipA), { center: CR }), arcTo(at(CR, hr, tipA), { center: at(CR, rm, tipA) }), arcTo([hw, cy], { center: CR, cw: true })];
+const left = [arcTo(at(CL, hr, Math.PI - tipA), { center: CL, cw: true }), arcTo(at(CL, Ro, Math.PI - tipA), { center: at(CL, rm, Math.PI - tipA) }),
+  arcTo([0, cy - Math.sqrt(Ro * Ro - rm * rm)], { center: CL })];
+const below = [[-hw, cy], ...(hooks > 1 ? left : []), ...right, SR];
+
+// the ring: a C open toward the upper right with round noses that the rod snaps past, or a closed ring
+const w = snap * rodD;
+const open = w > 0.5;
+const g = 20 * deg;                                       // where the opening faces
+const rc = (ri + ro) / 2;
+const al = Math.asin(Math.min(0.98, (w + ringT) / (2 * rc)));   // the noses leave exactly the snap opening between them
+const outline = open
+  ? path2d(at(O, ro, g + al), arcTo(SL, { center: O }), ...below,
+      arcTo(at(O, ro, g - al), { center: O }), arcTo(at(O, ri, g - al), { center: at(O, rc, g - al) }),
+      arcTo(at(O, ri, g + al), { center: O, cw: true }), arcTo(at(O, ro, g + al), { center: at(O, rc, g + al) }))
+  : path2d([0, ro], arcTo(SL, { center: O }), ...below, arcTo([0, ro], { center: O }));
+
+// both faces eased with a chamfer all round: the rod, the curtain's grommet and the bed all meet a broken edge
+// (the bed side a little less, so the first layers stay well inside what prints without support)
+const c = Math.min(edgeR, thick / 4, ringT / 4);
+const cb = Math.min(c, 0.6);
+const flat = linearExtrude({ h: thick }, outline);
+let part = c >= 0.3 ? chamfer({ d: cb, edges: "bottom" }, chamfer({ d: c, edges: "top" }, flat)) : flat;
+if (!open) {
+  // a closed ring: bore it, then ease the bore's two rims the same way
+  part = difference(part, translate([0, 0, -1], cylinder({ r: ri, h: thick + 2, $fn: 64 })));
+  if (c >= 0.3) {
+    part = difference(part, translate([0, 0, -0.01], cylinder({ r1: ri + cb + 0.01, r2: ri, h: cb + 0.01, $fn: 64 })));
+    part = difference(part, translate([0, 0, thick - c], cylinder({ r1: ri, r2: ri + c + 0.01, h: c + 0.01, $fn: 64 })));
+  }
 }
-return translate([0, -cy / 2, 0], union(...parts));
+return translate([0, -cy / 2, 0], part);
 `,
 };
