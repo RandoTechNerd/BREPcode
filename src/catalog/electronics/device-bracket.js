@@ -1,9 +1,11 @@
-// A U bracket that holds a box-shaped gadget against a wall: a router, a
+// A J cradle that holds a box-shaped gadget against a wall: a router, a
 // modem, a power strip, a network switch, a USB hub, a hard drive. The device
-// drops into the U and leans on the back plate; use two, one near each end.
-// One side profile printed on its side (as the cradle hook is), so nothing
-// overhangs; the screw holes run across the print and are countersunk on
-// the inside so the device covers the heads.
+// drops into the cradle and leans on the back plate; use two, one near each
+// end. One side profile printed on its side (as the cradle hook is), so
+// nothing overhangs: the back plate and the lip end in round noses, the heel
+// sweeps round under the lip, the inside corner is a welded fillet, and both
+// faces have their rims broken. The screw holes run across the print and are
+// countersunk on the inside so the device covers the heads.
 
 export default {
   id: "device-bracket",
@@ -36,6 +38,7 @@ export default {
     screwD: { default: 4, min: 3, max: 6, unit: "mm", label: "screw hole diameter", say: ["screw", "hole"] },
     mount: { default: "screw", unit: "choice", choices: ["tape", "screw"], label: "how it fixes on",
       words: { tape: ["tape", "adhesive", "sticky", "stick on", "command strip"], screw: ["screw", "screws", "screw holes"] } },
+    edgeR: { default: 2.5, min: 0, max: 5, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["router wall mount", "router mount", "router holder", "router bracket", "wifi router mount", "wifi router holder"],
@@ -61,19 +64,42 @@ export default {
 // side profile: x out from the wall, y up; printed lying on it
 const w = wall, g = deviceT + room;
 const lip = Math.max(lipH, w + 2);
-const c = Math.min(3, g / 3);                        // a small gusset in the inside corner
+const c = Math.min(3, g / 3);                        // the gusset in the inside corner
 const back = Math.max(backH, w + c + 6);
-const outline = [[0, 0], [2 * w + g, 0], [2 * w + g, lip], [w + g, lip], [w + g, w], [w + c, w], [w, w + c], [w, back], [0, back]];
-const piece = linearExtrude({ h: width }, polygon(outline));
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+const nose = w / 2;                                  // the plate and lip tops: a full round
+const toe = Math.min(edgeR, room + 0.5);             // under the device's front edge: kept inside the room
+const heel = Math.min(edgeR + w, lip * 0.6, g * 0.4);    // the big sweep under the lip
+const outline = edgeR
+  ? [[0, 0, Math.min(edgeR, w / 2)], [2 * w + g, 0, heel], [2 * w + g, lip, nose], [w + g, lip, nose], [w + g, w, toe],
+     [w, w, c], [w, back, nose], [0, back, nose]]
+  : [[0, 0], [2 * w + g, 0], [2 * w + g, lip], [w + g, lip], [w + g, w], [w + c, w], [w, w + c], [w, back], [0, back]];
+const slab = linearExtrude({ h: width }, soft(outline, edgeR));
+// both faces get their rims broken: one lies on the bed, the other is the one you see
+const faceC = Math.min(edgeR / 2.5, w / 4, (lip - w) * 0.3);
+const piece = faceC >= 0.3 ? chamfer({ d: faceC, edges: "bottom" }, chamfer({ d: faceC, edges: "top" }, slab)) : slab;
 if (mount !== "screw") return piece;
 // countersunk holes through the back plate, above the cradle, heads on the inside
 const yh = w + c + (back - w - c) / 2;
 const zs = width < 45 ? [width / 2] : [width * 0.25, width * 0.75];
-const k = Math.min(screwD / 2, w - 1);
-const holes = zs.flatMap((z) => [
-  translate([-1, yh, z], rotate([0, 90, 0], cylinder({ r: screwD / 2, h: w + 2, $fn: 24 }))),
-  translate([w - k + 0.02, yh, z], rotate([0, 90, 0], cylinder({ r1: screwD / 2, r2: screwD / 2 + k, h: k, $fn: 24 }))),
-]);
-return difference(piece, ...holes);
+const k = Math.min(screwD / 2, w - 1, width / 2 - faceC - 0.8 - screwD / 2);   // the countersink stays on the flat
+let out = piece;
+for (const z of zs) {
+  if (k >= 0.3) out = difference(out, translate([w - k, yh, z], rotate([0, 90, 0], cylinder({ r1: screwD / 2, r2: screwD / 2 + k + 0.5, h: k + 0.5 }))));
+  out = difference(out, translate([-1, yh, z], rotate([0, 90, 0], cylinder({ r: screwD / 2, h: w + 2 }))));
+}
+return out;
 `,
 };

@@ -3,7 +3,8 @@
 // buttons or switches, the long walls can carry vent slots, and a cable notch
 // opens down from the rim of one end so the lid closes it into a hole with no
 // bridge to print. The lid prints beside the box, outside face up so the
-// screw countersinks open upward.
+// screw countersinks open upward. Box and lid are rounded boxes of true arcs
+// with chamfered bed edges; the lid's outside rim is rolled over.
 
 export default {
   id: "project-box",
@@ -25,7 +26,7 @@ export default {
     depth: { default: 60, min: 25, max: 180, unit: "mm", label: "outside depth", say: ["deep", "depth"], more: ["deeper"], less: ["shallower"] },
     height: { default: 35, min: 15, max: 120, unit: "mm", label: "box height", say: ["tall", "high", "height"], more: ["taller"], less: ["shorter", "lower"] },
     wall: { default: 2, min: 1.6, max: 4, unit: "mm", label: "wall thickness", say: ["wall"] },
-    cornerR: { default: 4, min: 1, max: 6, unit: "mm", label: "corner radius", say: ["corner", "round"] },
+    cornerR: { default: 4, min: 1, max: 6, unit: "mm", label: "corner radius", say: ["corner", "round"], role: "round" },
     vents: { default: 0, min: 0, max: 12, unit: "count", label: "vent slots per long side", say: ["vent", "vents", "slot"] },
     holes: { default: 0, min: 0, max: 8, unit: "count", label: "panel holes in the lid", say: ["hole", "holes", "button", "switch"] },
     holeD: { default: 16, min: 6, max: 30, unit: "mm", label: "panel hole diameter", say: ["button", "switch", "panel"] },
@@ -46,17 +47,23 @@ export default {
   body: `
 const pr = Math.max(3.2, wall + 1.2);                // corner post radius, round an M3 self-tapping screw
 const rr = Math.min(cornerR, wall + pr);             // the posts nest into the corners
-const rounded = (w, d, h, r, z = 0) => hull(...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) =>
-  translate([sx * (w / 2 - r), sy * (d / 2 - r), z], cylinder({ r, h, $fn: 32 }))));
+// a rounded rectangle drawn as true arcs, extruded: it stays exact through every cut
+const rounded = (w, d, h, r, z = 0) => translate([0, 0, z], linearExtrude({ h }, path2d(
+  [-w / 2 + r, -d / 2], [w / 2 - r, -d / 2], arcTo([w / 2, -d / 2 + r], { r }), [w / 2, d / 2 - r], arcTo([w / 2 - r, d / 2], { r }),
+  [-w / 2 + r, d / 2], arcTo([-w / 2, d / 2 - r], { r }), [-w / 2, -d / 2 + r], arcTo([-w / 2 + r, -d / 2], { r }))));
+const bedC = Math.min(0.6, wall / 3);                // the break where each part meets the bed
 const floor = wall;
 const iw = width - 2 * wall, id = depth - 2 * wall;
 const px = width / 2 - wall - pr + 0.8, py = depth / 2 - wall - pr + 0.8;
 const posts = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => translate([sx * px, sy * py, floor - 0.01], cylinder({ r: pr, h: height - floor + 0.01, $fn: 24 })));
-const parts = [difference(rounded(width, depth, height, rr), rounded(iw, id, height, Math.max(0.5, rr - wall), floor)), ...posts];
+const parts = [difference(chamfer({ d: bedC, edges: "bottom" }, rounded(width, depth, height, rr)), rounded(iw, id, height, Math.max(0.5, rr - wall), floor)), ...posts];
 if (tabs === "yes") {
-  for (const s of [-1, 1]) parts.push(difference(
-    translate([s > 0 ? width / 2 - 0.5 : -width / 2 - 11.5, -Math.min(depth, 30) / 2, 0], cube([12, Math.min(depth, 30), wall * 1.5])),
-    translate([s * (width / 2 + 6), 0, -1], cylinder({ d: 4.5, h: wall * 1.5 + 2, $fn: 20 }))));
+  // an ear at each end: round outer corners, a chamfered bed edge, a screw hole
+  const th = Math.min(depth, 30) / 2, tr = Math.min(4, th / 2), xa = width / 2 - 0.5, xb = width / 2 + 11.5;
+  const ear = difference(
+    chamfer({ d: bedC, edges: "bottom" }, linearExtrude({ h: wall * 1.5 }, path2d([xa, -th], [xb - tr, -th], arcTo([xb, -th + tr], { r: tr }), [xb, th - tr], arcTo([xb - tr, th], { r: tr }), [xa, th]))),
+    translate([width / 2 + 6, 0, -1], cylinder({ d: 4.5, h: wall * 1.5 + 2, $fn: 20 })));
+  parts.push(ear, mirror([1, 0, 0], ear));
 }
 const cuts = [...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => translate([sx * px, sy * py, floor + 2], cylinder({ d: 2.6, h: height, $fn: 16 })))];
 // vents: tall narrow slots through both long walls
@@ -85,7 +92,9 @@ const hd = Math.min(holeD, id - 4, iw - 4);
 const hp = hd + 6;
 const nh = Math.min(holes, Math.max(0, Math.floor((iw - 2 * pr - 4) / hp)));
 for (let i = 0; i < nh; i++) lidCuts.push(translate([(i - (nh - 1) / 2) * hp, 0, -1], cylinder({ d: hd, h: lt + 2, $fn: 40 })));
-const lid = difference(rounded(width, depth, lt, rr), ...lidCuts);
+// the lid's bed edge is chamfered and its outside rim rolled over before the holes are cut
+const lidC = Math.min(0.8, lt / 3);
+const lid = difference(fillet({ r: lidC, edges: "top" }, chamfer({ d: Math.min(bedC, lt / 4), edges: "bottom" }, rounded(width, depth, lt, rr))), ...lidCuts);
 return group(box, translate([0, depth + 10, 0], lid));
 `,
 };

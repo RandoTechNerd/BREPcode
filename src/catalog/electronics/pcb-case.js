@@ -2,7 +2,8 @@
 // mounting holes (the screws self-tap into them), port openings cut down
 // from the rim so the lid closes their tops with nothing to bridge, and a
 // lid with a locating lip and optional vents. Boards with no mounting holes
-// rest on a ledge round the inside instead.
+// rest on a ledge round the inside instead. Tray and lid are rounded boxes
+// of true arcs with chamfered bed edges, and the tray's rim is rounded.
 //
 // Hole patterns are from the boards' own drawings: the Pi 3/4/5's four
 // holes sit 3.5 mm in from one end, NOT centred on its 85 mm length, and the
@@ -47,6 +48,7 @@ export default {
     wall: { default: 2, min: 1.6, max: 3.5, unit: "mm", label: "wall thickness", say: ["wall"] },
     pattern: { default: "rect", unit: "choice", choices: ["rect", "uno"], label: "hole pattern",
       words: { uno: ["uno", "arduino uno", "leonardo"], rect: ["rectangle", "rect"] } },
+    edgeR: { default: 3, min: 0, max: 6, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft", "corner"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["raspberry pi 4 case", "pi 4 case", "raspberry pi 4 enclosure"], title: "Raspberry Pi 4 case", spec: "pcb-pi4" },
@@ -70,8 +72,15 @@ const iw = boardW + 2 * gap, id = boardD + 2 * gap;
 const W = iw + 2 * wall, D = id + 2 * wall;
 const boardZ = floor + postH;                        // underside of the board
 const H = boardZ + 1.6 + headroom;
-const rounded = (w, d, h, r, z = 0) => hull(...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) =>
-  translate([sx * (w / 2 - r), sy * (d / 2 - r), z], cylinder({ r, h, $fn: 24 }))));
+// a rounded rectangle drawn as true arcs, extruded: it stays exact through every cut
+const rounded = (w, d, h, r, z = 0) => translate([0, 0, z], linearExtrude({ h }, r < 0.2
+  ? polygon([[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]])
+  : path2d([-w / 2 + r, -d / 2], [w / 2 - r, -d / 2], arcTo([w / 2, -d / 2 + r], { r }), [w / 2, d / 2 - r], arcTo([w / 2 - r, d / 2], { r }),
+      [-w / 2 + r, d / 2], arcTo([-w / 2, d / 2 - r], { r }), [-w / 2, -d / 2 + r], arcTo([-w / 2 + r, -d / 2], { r }))));
+const outR = Math.min(edgeR, W / 4, D / 4);          // the outside corners
+const inR = Math.max(1, outR - wall);                // the cavity's corners follow them
+const bedC = Math.min(0.6, floor / 3, edgeR);        // the break where each part meets the bed
+const onBed = (solid) => bedC >= 0.2 ? chamfer({ d: bedC, edges: "bottom" }, solid) : solid;
 const x0 = -boardW / 2, y0 = -boardD / 2;            // the board's corner
 const holes = pattern === "uno"
   ? [[14.0, 2.5], [15.3, 50.6], [66.0, 17.8], [66.0, 45.7]].map(([x, y]) => [x0 + x, y0 + y])
@@ -85,7 +94,10 @@ const supports = holes.length
       translate([x, y, floor + 0.6], cylinder({ d: holeD - 0.5, h: postH, $fn: 16 }))))
   // no holes: the board rests on a ledge round the inside
   : [difference(rounded(iw + 0.02, id + 0.02, postH + 0.01, 1, floor - 0.01), translate([0, 0, -1], rounded(iw - 3, id - 3, postH + floor + 2, 0.5)))];
-const tray = union(difference(rounded(W, D, H, 3), rounded(iw, id, H, 1, floor)), ...supports);
+// the open box, its rim rounded inside and out, then the supports
+const rimR = Math.min(edgeR / 3, wall * 0.4);
+const open = difference(onBed(rounded(W, D, H, outR)), rounded(iw, id, H, inR, floor));
+const tray = union(rimR >= 0.3 ? fillet({ r: rimR, edges: "top" }, open) : open, ...supports);
 // port openings, cut down from the rim to just below the board's top face
 const portZ = boardZ + 1.1;
 const cuts = [];
@@ -97,14 +109,14 @@ const caseBody = cuts.length ? difference(tray, ...cuts) : tray;
 // the lid: a plate with a lip that drops inside the walls, and vent slots
 const fit = Math.min(0.3, wall / 5), lipT = Math.max(1.2, wall * 0.6), lipH = Math.min(3, headroom - 1);
 const lid = union(
-  rounded(W, D, 2, 3),
-  difference(rounded(iw - 2 * fit, id - 2 * fit, lipH + 0.01, 1, 1.99), rounded(iw - 2 * fit - 2 * lipT, id - 2 * fit - 2 * lipT, lipH + 1, 0.5, 1.5)),
+  onBed(rounded(W, D, 2, outR)),
+  difference(rounded(iw - 2 * fit, id - 2 * fit, lipH + 0.4, inR, 1.6), rounded(iw - 2 * fit - 2 * lipT, id - 2 * fit - 2 * lipT, lipH + 1, Math.max(0.5, inR - lipT), 1.5)),
 );
 const vlen = Math.max(4, id * 0.55);
 const vp = Math.max(5, wall + 3);
 const nv = Math.min(vents, Math.floor((iw - 10) / vp));
 const slots = Array.from({ length: Math.max(0, nv) }, (_, i) =>
-  translate([(i - (nv - 1) / 2) * vp, 0, -1], hull(translate([0, -vlen / 2, 0], cylinder({ d: 2.4, h: 5, $fn: 12 })), translate([0, vlen / 2, 0], cylinder({ d: 2.4, h: 5, $fn: 12 })))));
+  translate([(i - (nv - 1) / 2) * vp, 0, -1], linearExtrude({ h: 5 }, path2d([-1.2, -vlen / 2], arcTo([1.2, -vlen / 2], { r: 1.2 }), [1.2, vlen / 2], arcTo([-1.2, vlen / 2], { r: 1.2 })))));
 const lidDone = slots.length ? difference(lid, ...slots) : lid;
 return group(caseBody, translate([0, D + 10, 0], lidDone));
 `,

@@ -7,7 +7,8 @@
 // slots (the default) are a dozen cuts; rings need only two crossing spokes;
 // round holes are many cuts and take a few seconds on big fans. A honeycomb
 // or a square grid crossing every bar took the kernel minutes, so it is not
-// offered.
+// offered. The plate and the slots are outlines of true arcs, and both rims
+// of the plate are chamfered before anything is cut.
 
 export default {
   id: "fan-grill",
@@ -33,6 +34,7 @@ export default {
     holeD: { default: 4.3, min: 2.5, max: 5.5, unit: "mm", label: "screw hole diameter", say: ["hole", "screw"] },
     pattern: { default: "slots", unit: "choice", choices: ["slots", "rings", "holes"], label: "grille pattern",
       words: { rings: ["rings", "circles", "concentric", "spokes"], holes: ["round holes", "holes", "perforated", "dots"], slots: ["slots", "louvres", "louvers", "lines"] } },
+    edgeR: { default: 0.5, min: 0, max: 1.2, unit: "mm", label: "edge easing (0 = sharp)", say: ["round", "rounding", "radius", "soft", "chamfer"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["40mm fan grill", "40mm fan guard", "40 mm fan grill"], title: "40 mm fan grill", spec: "fan-40" },
@@ -56,8 +58,12 @@ const spacingFor = (s) => {
 };
 const sp = spacingFor(fanSize);
 const r = Math.max(2, fanSize * 0.08);
-const plate = hull(...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) =>
-  translate([sx * (fanSize / 2 - r), sy * (fanSize / 2 - r), 0], cylinder({ r, h: plateT, $fn: 24 }))));
+// the plate: a rounded square drawn as true arcs, with both rims broken before anything is cut
+const F = fanSize / 2;
+const blank = linearExtrude({ h: plateT }, path2d([-F + r, -F], [F - r, -F], arcTo([F, -F + r], { r }), [F, F - r], arcTo([F - r, F], { r }),
+  [-F + r, F], arcTo([-F, F - r], { r }), [-F, -F + r], arcTo([-F + r, -F], { r })));
+const rimC = Math.min(edgeR, plateT / 3);
+const plate = rimC >= 0.2 ? chamfer({ d: rimC, edges: "bottom" }, chamfer({ d: rimC, edges: "top" }, blank)) : blank;
 const screws = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) => translate([sx * sp / 2, sy * sp / 2, -1], cylinder({ d: holeD, h: plateT + 2, $fn: 20 })));
 // the opening stays clear of the screw holes
 const R = Math.min(fanSize * 0.46, sp / 2 * Math.SQRT2 - holeD / 2 - 1.6);
@@ -88,7 +94,7 @@ if (pattern === "holes") {
     const y = k * pitch;
     const hl = Math.sqrt(Math.max(0, R * R - (Math.abs(y) + g / 2) ** 2)) - g / 2;
     if (hl <= 0.2) continue;
-    cuts.push(through(hull(translate([-hl, y, 0], cylinder({ d: g, h: plateT + 2, $fn: 24 })), translate([hl, y, 0], cylinder({ d: g, h: plateT + 2, $fn: 24 })))));
+    cuts.push(through(translate([0, y, 0], linearExtrude({ h: plateT + 2 }, path2d([-hl, -g / 2], [hl, -g / 2], arcTo([hl, g / 2], { r: g / 2 }), [-hl, g / 2], arcTo([-hl, -g / 2], { r: g / 2 }))))));
   }
 }
 return difference(plate, ...screws, ...cuts);

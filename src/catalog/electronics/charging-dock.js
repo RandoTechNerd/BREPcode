@@ -3,7 +3,9 @@
 // through the floor; the cable runs out the back through a tunnel along the
 // bed whose roof is a 45 degree peak, not a flat bridge. A puck lies in a
 // round pocket and its cable leaves through a groove in the top. Sized from
-// the cases' and pucks' published dimensions.
+// the cases' and pucks' published dimensions. The block is a rounded box of
+// true arcs with a chamfered bed edge, and the pocket's rim and the block's
+// are rounded together, which also leads the case in.
 
 export default {
   id: "charging-dock",
@@ -37,6 +39,7 @@ export default {
     wall: { default: 3, min: 2, max: 8, unit: "mm", label: "wall thickness", say: ["wall"] },
     form: { default: "rect", unit: "choice", choices: ["rect", "round"], label: "pocket shape",
       words: { round: ["round", "puck", "circular", "watch"], rect: ["rectangular", "square"] } },
+    edgeR: { default: 1.2, min: 0, max: 3, unit: "mm", label: "rim rounding (0 = sharp)", say: ["rounding", "radius", "soft", "rim"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["airpods dock", "airpods charging stand", "airpods pro charging stand", "airpods holder", "airpods pro dock", "airpods pro stand", "airpods stand"],
@@ -54,12 +57,18 @@ const round = form === "round";
 const pw = devW + 2 * fit, pt = (round ? devW : devT) + 2 * fit;
 const W = Math.max(pw + 2 * wall, 40), D = Math.max(pt + 2 * wall, 40);
 const H = baseH + pocket;
-const rounded = (w, d, h, r, z = 0) => hull(...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) =>
-  translate([sx * (w / 2 - r), sy * (d / 2 - r), z], cylinder({ r, h, $fn: 32 }))));
-const block = rounded(W, D, H, Math.min(8, W / 4, D / 4));
-const cuts = [round
-  ? translate([0, 0, baseH], cylinder({ d: pw, h: pocket + 1, $fn: 64 }))
-  : rounded(pw, pt, pocket + 1, Math.min(pt / 2 - 0.1, 6), baseH)];
+// a rounded rectangle drawn as true arcs, extruded: it stays exact through every cut
+const rounded = (w, d, h, r, z = 0) => translate([0, 0, z], linearExtrude({ h }, path2d(
+  [-w / 2 + r, -d / 2], [w / 2 - r, -d / 2], arcTo([w / 2, -d / 2 + r], { r }), [w / 2, d / 2 - r], arcTo([w / 2 - r, d / 2], { r }),
+  [-w / 2 + r, d / 2], arcTo([-w / 2, d / 2 - r], { r }), [-w / 2, -d / 2 + r], arcTo([-w / 2 + r, -d / 2], { r }))));
+const block = chamfer({ d: Math.min(0.8, wall / 3), edges: "bottom" }, rounded(W, D, H, Math.min(8, W / 4, D / 4)));
+// the pocket first, then its rim and the block's are rounded in one go: a lead-in for the case
+const hollow = difference(block, round
+  ? translate([0, 0, baseH], cylinder({ d: pw, h: pocket + 1 }))
+  : rounded(pw, pt, pocket + 1, Math.min(pt / 2 - 0.1, pw / 2 - 0.1, 6), baseH));
+const rimR = Math.min(edgeR, wall * 0.4, pocket / 3);
+const dock = rimR >= 0.3 ? fillet({ r: rimR, edges: "top" }, hollow) : hollow;
+const cuts = [];
 const ct = cableD + 1.5;                             // cable channel width
 if (plugW > 0 && !round) {
   // the plug comes up through the floor; its cable leaves along the bed under a 45 degree roof
@@ -73,6 +82,6 @@ if (plugW > 0 && !round) {
   // the cable leaves the pocket through a groove in the top, out the back
   cuts.push(translate([-ct / 2, 0, baseH], cube([ct, D / 2 + 1, pocket + 1])));
 }
-return difference(block, ...cuts);
+return difference(dock, ...cuts);
 `,
 };
