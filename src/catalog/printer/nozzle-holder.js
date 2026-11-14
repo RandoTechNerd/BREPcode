@@ -1,7 +1,10 @@
 // A block of threaded-nozzle seats: each hole is a little under the M6
-// thread, so a nozzle screws in and stays put. Rows can step up toward the
-// back so the sizes stamped on the hex are all in view; each step is a plain
-// vertical face.
+// thread, so a nozzle screws in and stays put, and each has a countersunk
+// mouth so the thread finds it. Rows can step up toward the back so the sizes
+// stamped on the hex are all in view. The block is one side profile run
+// across its width: a raked front, rounded nosings on every step, a filleted
+// inside corner under each riser and a chamfer at the bed, with both ends
+// chamfered too.
 
 export default {
   id: "nozzle-holder",
@@ -25,6 +28,7 @@ export default {
     blockH: { default: 10, min: 5, max: 25, unit: "mm", label: "front row height", say: ["tall", "high", "height"] },
     arrange: { default: "flat", unit: "choice", choices: ["flat", "stepped"], label: "rows level or stepped",
       words: { stepped: ["stepped", "steps", "tiered", "stadium", "angled"], flat: ["flat", "level"] } },
+    edgeR: { default: 2, min: 0, max: 4, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["e3d v6 nozzle holder", "v6 nozzle holder", "mk8 nozzle holder", "m6 nozzle holder"], title: "V6 nozzle holder", params: { threadD: 5.6 } },
@@ -34,18 +38,48 @@ export default {
     { names: ["big nozzle holder", "nozzle collection holder", "large nozzle organizer"], title: "Big nozzle holder", params: { rows: 4, cols: 10, arrange: "stepped" } },
   ],
   body: `
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
 const H = Math.max(blockH, holeDepth + 2);           // the hole never breaks through the floor
 const rise = arrange === "stepped" ? Math.max(3, pitch * 0.5) : 0;
-const W = cols * pitch, D = pitch;
-const rowBlocks = Array.from({ length: rows }, (_, j) =>
-  translate([-W / 2, -rows * D / 2 + j * D, 0], cube([W, D + (j < rows - 1 ? 0.01 : 0), H + j * rise])));
-const holes = [];
-for (let j = 0; j < rows; j++) {
-  for (let i = 0; i < cols; i++) {
-    holes.push(translate([-W / 2 + (i + 0.5) * pitch, -rows * D / 2 + (j + 0.5) * D, H + j * rise - holeDepth],
-      cylinder({ d: threadD, h: holeDepth + 1, $fn: 24 })));
-  }
+const W = cols * pitch, D = pitch, Dt = rows * D;
+const cs = Math.min(0.8, threadD / 6, (pitch - threadD) / 2 - 0.5);   // the countersink at each mouth
+const nose = Math.max(0, Math.min(edgeR, (D - threadD) / 2 - cs - 0.4, H * 0.3));
+const inner = Math.min(edgeR, rise * 0.3);           // the welded corner under each riser
+const lean = H * 0.2;                                // the front leans back a little
+const bed = Math.min(0.6, H / 8);
+// side profile: x runs front to back, y up
+const prof = [[-lean + bed, 0, 0], [Dt - bed, 0, 0], [Dt, bed, 0], [Dt, H + (rows - 1) * rise, nose]];
+for (let j = rows - 1; j >= 0; j--) {
+  prof.push([j * D, H + j * rise, nose]);
+  if (j > 0 && rise > 0) prof.push([j * D, H + (j - 1) * rise, inner]);
 }
-return difference(rows > 1 ? union(...rowBlocks) : rowBlocks[0], ...holes);
+prof.push([-lean + bed * 0.2, bed, 0]);
+const ce = Math.min(nose / 3, 0.8);
+const bar = linearExtrude({ h: W }, soft(prof, 0));
+const block = translate([-W / 2, -Dt / 2, 0], rotate([0, 0, 90], rotate([90, 0, 0],
+  ce >= 0.15 ? chamfer({ d: ce, edges: "bottom" }, chamfer({ d: ce, edges: "top" }, bar)) : bar)));
+// one turned cutter per seat: the bore and its countersink together
+const seat = revolve(360, polygon(cs >= 0.2
+  ? [[0, -holeDepth], [threadD / 2, -holeDepth], [threadD / 2, -cs], [threadD / 2 + cs + 0.3, 0.3], [0, 0.3]]
+  : [[0, -holeDepth], [threadD / 2, -holeDepth], [threadD / 2, 1], [0, 1]]));
+const seats = [];
+for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++)
+  seats.push(translate([-W / 2 + (i + 0.5) * pitch, -Dt / 2 + (j + 0.5) * D, H + j * rise], seat));
+// a row at a time: one long difference over every seat is several times slower
+let holder = block;
+for (let j = 0; j < rows; j++) holder = difference(holder, ...seats.slice(j * cols, (j + 1) * cols));
+return holder;
 `,
 };

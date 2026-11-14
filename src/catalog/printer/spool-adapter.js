@@ -1,8 +1,10 @@
 // A hub that plugs a spool's big centre hole down to a bearing or a rod. A
 // flange stops it pushing through; the hub slips into the hole; the middle
 // is a seat for a 608 skate bearing (22 x 7, the commonest there is) or a
-// plain hole for a rod. Big hubs get a ring of lightening holes, cut
-// straight down so nothing has to bridge.
+// plain hole for a rod. The flange is a disc with a rounded rim and a
+// chamfer on the bed; the hub is a second disc with a chamfered nose so it
+// finds the spool's hole, and the seat's mouth is countersunk too. Big hubs
+// get a ring of lightening holes, cut straight down so nothing has to bridge.
 
 export default {
   id: "spool-adapter",
@@ -28,6 +30,7 @@ export default {
     centre: { default: "608", unit: "choice", choices: ["608", "rod"], label: "what goes through the middle",
       words: { rod: ["rod", "bar", "pipe", "dowel", "no bearing"], "608": ["608", "bearing", "skate bearing"] } },
     rodD: { default: 8.5, min: 3, max: 30, unit: "mm", label: "rod diameter (rod centre)", say: ["rod", "bar", "pipe", "dowel"] },
+    edgeR: { default: 1.2, min: 0, max: 2.5, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["608 spool adapter", "608 bearing spool hub", "skate bearing spool adapter"], title: "608 spool adapter", params: { centre: "608" } },
@@ -39,25 +42,34 @@ export default {
   body: `
 const seat = centre === "608" && boreD >= 27;       // a 608 is 22 across: it needs a hub to live in
 const hubR = boreD / 2 - 0.3;                        // slips into the spool's hole
-const tall = (flange >= 1 ? plateT : 0) + hubL;
-const solid = flange >= 1
-  ? union(cylinder({ r: boreD / 2 + flange, h: plateT, $fn: 72 }), translate([0, 0, plateT - 0.01], cylinder({ r: hubR, h: hubL + 0.01, $fn: 72 })))
-  : cylinder({ r: hubR, h: hubL, $fn: 72 });
+const lip = flange >= 1;
+const tall = (lip ? plateT : 0) + hubL;
 const holeR = seat ? 11.08 : Math.min(rodD / 2 + 0.2, hubR - 3);
-const cuts = seat
-  ? [translate([0, 0, tall - Math.min(7.2, tall - 1.2)], cylinder({ r: holeR, h: 8, $fn: 64 })),
-     translate([0, 0, -1], cylinder({ r: 9.5, h: tall + 2, $fn: 64 }))]   // push the bearing out from below
-  : [translate([0, 0, -1], cylinder({ r: holeR, h: tall + 2, $fn: 64 }))];
-// lightening holes in the ring between the middle and the hub wall
+const bed = Math.min(edgeR, 0.6, plateT / 4);
+const rim = Math.min(edgeR, plateT * 0.45);
+const nose = Math.min(edgeR, hubL / 4, (hubR - holeR) / 4);
+const mouth = Math.min(edgeR / 2, 0.6);
+const outR = lip ? boreD / 2 + flange : hubR;
+const seatZ = tall - Math.min(7.2, tall - 1.2);
+// a turned disc: a chamfer at the bed, and a fillet (r > 0) or a chamfer (r < 0) on top
+const disc = (r, h, top, low) => {
+  let d = cylinder({ r, h });
+  if (low >= 0.2) d = chamfer({ d: low, edges: "bottom" }, d);
+  return top === 0 ? d : top > 0 ? fillet({ r: top, edges: "top" }, d) : chamfer({ d: -top, edges: "top" }, d);
+};
+const hub = lip ? translate([0, 0, plateT - 0.5], disc(hubR, hubL + 0.5, nose >= 0.2 ? -nose : 0, 0)) : disc(hubR, hubL, nose >= 0.2 ? -nose : 0, bed);
+let body = lip ? union(disc(outR, plateT, rim >= 0.2 ? rim : 0, bed), hub) : hub;
+if (mouth >= 0.2) body = difference(body, translate([0, 0, tall - mouth - 0.3], cylinder({ r1: holeR - 0.3, r2: holeR + mouth + 0.3, h: mouth + 0.6 })));
+// a 608 is pushed out from below through the smaller hole; lightening holes in the ring
 const band = hubR - holeR - 4;
+const cuts = [translate([0, 0, seat ? seatZ : -1], cylinder({ r: holeR, h: tall + 2 }))];
+if (seat) cuts.push(translate([0, 0, -1], cylinder({ r: 9.5, h: tall + 2 })));
 if (band >= 8) {
   const hr = band / 2 - 1, rc = holeR + 2 + band / 2;
   const n = Math.max(3, Math.floor(2 * Math.PI * rc / (2 * hr + 4)));
-  for (let i = 0; i < n; i++) {
-    const a = 2 * Math.PI * i / n;
-    cuts.push(translate([rc * Math.cos(a), rc * Math.sin(a), -1], cylinder({ r: hr, h: tall + 2, $fn: 32 })));
-  }
+  for (let i = 0; i < n; i++) cuts.push(rotate([0, 0, 360 * i / n], translate([rc, 0, -1], cylinder({ r: hr, h: tall + 2 }))));
 }
-return difference(solid, ...cuts);
+body = difference(body, cuts[0]);                    // the seat first: it overlaps the push-out hole
+return difference(body, ...cuts.slice(1));
 `,
 };
