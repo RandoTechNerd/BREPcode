@@ -3,7 +3,9 @@
 // kinara, a tealight tray) or a ring (an advent wreath). Each holder is a
 // turned profile: a stem that flares out at 45 degrees into the cup, so it
 // prints upright. The middle candle can stand taller, as a menorah's shamash
-// does.
+// does. The cup's rim is rounded inside and out, its floor corner eased and
+// the stem's knee and flare softened, all as arcs in the turned profile; the
+// base is a disc or a stadium with a chamfer at the bed and a rounded top edge.
 
 export default {
   id: "candle-holder",
@@ -33,6 +35,7 @@ export default {
     wall: { default: 2.4, min: 1.6, max: 6, unit: "mm", label: "cup wall", say: ["wall"] },
     baseT: { default: 4, min: 2, max: 12, unit: "mm", label: "base thickness", say: ["base", "thick"] },
     margin: { default: 8, min: 2, max: 40, unit: "mm", label: "base border round the cups", say: ["border", "margin"] },
+    edgeR: { default: 1.5, min: 0, max: 4, unit: "mm", label: "edge rounding (0 = sharp)", say: ["rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["tealight holder", "tea light holder", "tealight candle holder", "led tealight holder", "tealight cup"], title: "Tealight holder", spec: "candle-tealight" },
@@ -66,6 +69,19 @@ const ringR = count < 2 ? 0 : Math.max(pitch / (2 * Math.sin(Math.PI / count)), 
 const spots = Array.from({ length: count }, (_, i) => arrange === "ring" && count > 1
   ? [ringR * Math.cos(2 * Math.PI * i / count), ringR * Math.sin(2 * Math.PI * i / count), 0]
   : [(i - (count - 1) / 2) * pitch, 0, arrange === "row" && i === mid && count > 2 ? centerLift : 0]);
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
 // one holder: an optional stem that flares at 45 degrees into the cup
 const stemR = Math.max(4, Math.min(rout * 0.4, rout - 2));
 const holderAt = (lift) => {
@@ -74,15 +90,27 @@ const holderAt = (lift) => {
   const flare = col > 0 && stemH > 0 ? rout - r0 : 0;
   const zCup = baseT + col + flare;                  // the cup's floor
   const top = zCup + cupDepth;
+  // corner radii: the rim (each edge), the inside floor, the stem's knee and flare
+  const rimR = Math.min(edgeR, wall * 0.45);
+  const floorR = Math.min(edgeR * 1.5, rin * 0.3, cupDepth / 3);
+  const knee = Math.min(edgeR * 2, flare * 0.8, col / 2);
   const pts = r0 < rout
-    ? [[0, baseT - 0.5], [r0, baseT - 0.5], [r0, baseT + col], [rout, zCup], [rout, top], [rin, top], [rin, zCup], [0, zCup]]
-    : [[0, baseT - 0.5], [rout, baseT - 0.5], [rout, top], [rin, top], [rin, zCup], [0, zCup]];
-  return revolve(360, polygon(pts));
+    ? [[0, baseT - 0.5, 0], [r0, baseT - 0.5, 0], [r0, baseT + col, knee], [rout, zCup, knee], [rout, top, rimR], [rin, top, rimR], [rin, zCup, floorR], [0, zCup, 0]]
+    : [[0, baseT - 0.5, 0], [rout, baseT - 0.5, 0], [rout, top, rimR], [rin, top, rimR], [rin, zCup, floorR], [0, zCup, 0]];
+  return revolve(360, soft(pts, 0));
 };
-const base = count === 1 || arrange === "ring"
-  ? cylinder({ r: ringR + rout + margin, h: baseT, $fn: 96 })
-  : hull(translate([-(count - 1) / 2 * pitch, 0, 0], cylinder({ r: rout + margin, h: baseT, $fn: 64 })),
-    translate([(count - 1) / 2 * pitch, 0, 0], cylinder({ r: rout + margin, h: baseT, $fn: 64 })));
-return union(base, ...spots.map(([x, y, lift]) => translate([x, y, 0], holderAt(lift))));
+// the base: a disc or a stadium, chamfered at the bed, its top edge rounded
+const bedC = Math.min(0.6, baseT / 4);
+const topR = Math.min(edgeR, baseT - bedC - 0.4, margin * 0.45);
+let slab;
+if (count === 1 || arrange === "ring") {
+  slab = cylinder({ r: ringR + rout + margin, h: baseT });
+} else {
+  const rb = rout + margin, L = (count - 1) * pitch;
+  slab = linearExtrude({ h: baseT }, path2d([-L / 2, -rb], [L / 2, -rb], arcTo([L / 2, rb], { center: [L / 2, 0] }), [-L / 2, rb], arcTo([-L / 2, -rb], { center: [-L / 2, 0] })));
+}
+slab = chamfer({ d: bedC, edges: "bottom" }, slab);
+const base = topR >= 0.3 ? fillet({ r: topR, edges: "top" }, slab) : slab;
+return union(base, union(...spots.map(([x, y, lift]) => translate([x, y, 0], holderAt(lift)))));
 `,
 };

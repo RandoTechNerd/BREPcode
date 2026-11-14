@@ -1,8 +1,11 @@
 // A tabletop Christmas tree: a cone with a skirt of branches at each tier,
 // each skirt's underside sloping up at a little over 45 degrees, so it prints
-// upright with no supports. Faceted tiers (a hull of turned polygons) can
-// turn a little more at each level for a low-poly spiral; round tiers are
-// turned. An optional stand disc keeps it steady.
+// upright with no supports. The round tree (the default) is one turned outline,
+// stand and trunk included: a chamfer at the bed, a rounded stand rim, a top
+// that domes up to a fillet round the trunk, and every skirt's rim rounded, so
+// it builds exact. Faceted tiers are a hull of three turned polygons each,
+// stacked face to face, and can turn a little at each level for a low-poly
+// spiral; those build on the mesh lane (exact hulls joined took over 30 s).
 
 export default {
   id: "christmas-tree",
@@ -15,18 +18,19 @@ export default {
   nouns: ["tree"],
   keywords: ["christmas", "xmas", "holiday", "festive", "table", "decoration", "pine", "fir"],
   primary: "height",
-  tips: ["200 mm tall", "low poly", "6 tiers", "round"],
+  tips: ["200 mm tall", "low poly", "6 tiers", "8 facets"],
   examples: ["I want a christmas tree", "make me a mini christmas tree 100mm tall",
     "a low poly christmas tree with 5 tiers", "a round xmas tree"],
   params: {
     height: { default: 140, min: 40, max: 250, unit: "mm", label: "height", say: ["tall", "high", "height"], more: ["taller"], less: ["shorter", "smaller"] },
     width: { default: 90, min: 30, max: 200, unit: "mm", label: "width of the lowest branches", say: ["wide", "width", "across", "diameter"], more: ["wider", "fuller"], less: ["narrower", "slimmer"] },
     tiers: { default: 4, min: 2, max: 8, unit: "count", label: "tiers of branches", say: ["tier", "level", "layer"] },
-    sides: { default: 8, min: 0, max: 12, unit: "count", label: "facets (0 = round)", say: ["side", "facet", "point"] },
+    sides: { default: 0, min: 0, max: 12, unit: "count", label: "facets (0 = round)", say: ["side", "facet", "point"] },
     twist: { default: 15, min: 0, max: 45, unit: "deg", label: "turn at each tier (faceted)", say: ["twist", "turn", "spiral"] },
     trunkH: { default: 12, min: 0, max: 40, unit: "mm", label: "trunk height below the branches", say: ["trunk"] },
     trunkD: { default: 14, min: 5, max: 40, unit: "mm", label: "trunk diameter", say: ["thick"] },
     standD: { default: 50, min: 0, max: 150, unit: "mm", label: "stand diameter (0 = none)", say: ["stand", "base"] },
+    edgeR: { default: 1.5, min: 0, max: 4, unit: "mm", label: "edge rounding (0 = sharp)", say: ["rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["mini christmas tree", "small christmas tree", "tiny christmas tree", "mini xmas tree"], title: "Mini Christmas tree",
@@ -59,7 +63,9 @@ const tiersOut = Array.from({ length: tiers }, (_, i) => {
   const top = i === tiers - 1;
   if (i === 0) {
     const zt = top ? height : Math.min(height, zw0 + step * 0.9);
-    return { zb: z0, rin: rt, Rk: R, zw: zw0, zt, rTop: top ? 0.4 : core(zt) };
+    // starts just outside the trunk, so the two never share a surface
+    const rin = (rt + 0.6) / (sides >= 3 ? Math.cos(Math.PI / sides) : 1);
+    return { zb: z0, rin, Rk: R, zw: zw0, zt, rTop: top ? 0.4 : core(zt) };
   }
   const zb = zw0 + (i - 0.5) * step;
   const zt = top ? height : Math.min(height, zb + step * 1.4);
@@ -70,13 +76,72 @@ const tiersOut = Array.from({ length: tiers }, (_, i) => {
 const facet = sides >= 3;
 const ring = (z, r, a) => translate([0, 0, z], linearExtrude({ h: 0.01 }, polygon(Array.from({ length: sides }, (_, i) =>
   [r * Math.cos(a + 2 * Math.PI * i / sides), r * Math.sin(a + 2 * Math.PI * i / sides)]))));
-const tierSolid = (t, i) => facet
-  ? hull(ring(t.zb, t.rin, twist * Math.PI / 180 * i), ring(t.zw, t.Rk, twist * Math.PI / 180 * i), ring(t.zt - 0.01, t.rTop, twist * Math.PI / 180 * i))
-  : revolve(360, polygon([[0, t.zb], [t.rin, t.zb], [t.Rk, t.zw], [t.rTop, t.zt], [0, t.zt]]));
-const parts = tiersOut.map(tierSolid);
-// the trunk runs up into the lowest tier
-parts.push(cylinder({ r: rt, h: z0 + 2, $fn: 32 }));
-if (standD > 0) parts.push(cylinder({ r: Math.max(standD / 2, rt + 3), h: 3, $fn: 64 }));
-return union(...parts);
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// the stand and trunk: bed chamfer, rounded rim, a top that domes up to the
+// trunk, a fillet into it; the trunk's top is the lowest skirt's underside
+const bedC = Math.min(0.6, rt / 4);
+const foot = [];
+if (standD > 0) {
+  const Rs = Math.max(standD / 2, rt + 3);
+  const rise = Math.min(2, trunkH * 0.3, (Rs - rt) * 0.15);
+  foot.push([0, 0, 0], [Rs - bedC, 0, 0], [Rs, bedC, 0], [Rs, 3, Math.min(edgeR, 1.2)],
+    [rt, 3 + rise, Math.min(edgeR * 1.5, 3, trunkH / 3, (Rs - rt) / 3)]);
+} else {
+  foot.push([0, 0, 0], [rt - bedC, 0, 0], [rt, bedC, 0]);
+}
+const skirtR = (t) => Math.min(edgeR, (t.Rk - t.rin) * 0.4, (t.zt - t.zw) * 0.3);
+if (!facet) {
+  // round: the whole tree is one turned outline. Each skirt's rim is rounded;
+  // a skirt's slope runs in until it meets the underside of the next
+  const cross = (p, q, u, v) => {
+    const d1 = [q[0] - p[0], q[1] - p[1]], d2 = [v[0] - u[0], v[1] - u[1]];
+    const den = d1[0] * d2[1] - d1[1] * d2[0];
+    if (Math.abs(den) < 1e-9) return null;
+    const t = ((u[0] - p[0]) * d2[1] - (u[1] - p[1]) * d2[0]) / den;
+    return t > 0 && t < 1 ? [p[0] + t * d1[0], p[1] + t * d1[1]] : null;
+  };
+  const pts = [...foot, [rt, z0, Math.min(edgeR, 2)]];
+  tiersOut.forEach((t, i) => {
+    pts.push([t.Rk, t.zw, skirtR(t)]);
+    const nx = tiersOut[i + 1];
+    if (!nx) return;
+    const P = cross([t.Rk, t.zw], [t.rTop, t.zt], [nx.rin, nx.zb], [nx.Rk, nx.zw]);
+    if (P) pts.push([P[0], P[1], 0]);
+    else pts.push([t.rTop, t.zt, 0], [nx.rin, t.zt, 0]);
+  });
+  pts.push([0.4, height, 0], [0, height, 0]);
+  return revolve(360, soft(pts, 0));
+}
+// faceted: each tier an exact hull of three turned polygons, cut flat where the
+// next one starts so the tiers stack face to face (overlapping hulls are very
+// slow to join); the next tier starts well inside the cut, leaving a crease
+const a = (i) => twist * Math.PI / 180 * i;
+const k = Math.cos(Math.PI / sides);
+const solids = [];
+for (let i = 0; i < tiers; i++) {
+  const t = tiersOut[i], nx = tiersOut[i + 1];
+  if (!nx) {
+    solids.push(hull(ring(t.zb, t.rin, a(i)), ring(t.zw, t.Rk, a(i)), ring(t.zt - 0.01, t.rTop, a(i))));
+    break;
+  }
+  const zc = nx.zb;
+  const rc = t.Rk + (t.rTop - t.Rk) * (zc - t.zw) / (t.zt - t.zw);
+  nx.rin = Math.min(nx.rin, 0.9 * rc * k);
+  solids.push(hull(ring(t.zb, t.rin, a(i)), ring(t.zw, t.Rk, a(i)), ring(zc - 0.01, rc, a(i))));
+}
+const stand = revolve(360, soft([...foot, [rt, z0, 0], [0, z0, 0]], 0));
+return union(stand, union(...solids));
 `,
 };

@@ -2,7 +2,10 @@
 // bell, bauble, candy cane, gingerbread man, Easter egg, pumpkin, ghost,
 // crescent moon, a bunting pennant or a gift tag. Each is an outline printed
 // flat, with a smaller raised copy on top for relief, and a loop with a neck
-// that wraps over the top so even a pointed star tip holds the ribbon.
+// that wraps over the top so even a pointed star tip holds the ribbon, drawn
+// as one outline of arcs. The straight-sided shapes (star, tree, pennant, tag)
+// have every corner rounded as true arcs; those, the bell and the bauble (a
+// true circle) have their edges chamfered top and bottom, the relief's top too.
 
 export default {
   id: "ornament",
@@ -30,6 +33,7 @@ export default {
     relief: { default: 1, min: 0, max: 4, unit: "mm", label: "raised inner layer (0 = flat)", say: ["relief", "raised", "layer"] },
     holeD: { default: 4, min: 0, max: 8, unit: "mm", label: "ribbon hole (0 = none)", say: ["hole", "ribbon", "string"] },
     points: { default: 5, min: 4, max: 12, unit: "count", label: "points (star) or arms (snowflake)", say: ["point", "arm", "ray"] },
+    edgeR: { default: 1.5, min: 0, max: 4, unit: "mm", label: "corner rounding (0 = sharp)", say: ["rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["star ornament", "christmas star", "star decoration", "hanging star"], title: "Star ornament", params: { shape: "star" } },
@@ -53,7 +57,20 @@ export default {
 const S = size;
 const ring = (cx, cy, r, n = 48) => Array.from({ length: n }, (_, i) => [cx + r * Math.cos(2 * Math.PI * i / n), cy + r * Math.sin(2 * Math.PI * i / n)]);
 const prism = (pts, z0, h) => translate([0, 0, z0], linearExtrude({ h }, polygon(pts)));
-const disc = (x, y, r, z0, h) => translate([x, y, z0], cylinder({ r, h, $fn: 40 }));
+const disc = (x, y, r, z0, h) => translate([x, y, z0], cylinder({ r, h }));
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
 const bar = (x0, y0, x1, y1, w, z0, h) => {
   const len = Math.hypot(x1 - x0, y1 - y0);
   return translate([x0, y0, z0], rotate([0, 0, Math.atan2(y1 - y0, x1 - x0) * 180 / Math.PI], translate([-w / 2, -w / 2, 0], cube([len + w, w, h]))));
@@ -124,7 +141,7 @@ if (shape === "star") {
 } else if (shape === "gingerbread") {
   built = (g, z0, h) => {
     const f = g > 0 ? 0.6 : 1;
-    const limb = (x0, y0, x1, y1, r) => hull(disc(x0 * S, y0 * S, r * S * f, z0, h), disc(x1 * S, y1 * S, r * S * f, z0, h));
+    const limb = (x0, y0, x1, y1, r) => hull({ exact: true }, disc(x0 * S, y0 * S, r * S * f, z0, h), disc(x1 * S, y1 * S, r * S * f, z0, h));
     return union(disc(0, 0.32 * S, 0.17 * S * f, z0, h), limb(0, 0.08, 0, -0.18, 0.17),
       limb(-0.12, 0.1, -0.36, 0, 0.075), limb(0.12, 0.1, 0.36, 0, 0.075),
       limb(-0.08, -0.2, -0.2, -0.42, 0.08), limb(0.08, -0.2, 0.2, -0.42, 0.08));
@@ -158,22 +175,39 @@ if (shape === "star") {
     return union(prism(ring(0, 0, hub, 6), z0, h), ...arms);
   };
 }
-const solidAt = (rel, z0, h) => built ? built(rel ? Math.max(1, 0.03 * S) : 0, z0, h) : prism(outline(rel ? 0.8 : 1), z0, h);
-const parts = [solidAt(false, 0, thick)];
-// the relief sinks 0.4 mm into the base: a hair's overlap makes slivers that are slow to union
-if (relief > 0) parts.push(solidAt(true, thick - 0.4, relief + 0.4));
+// straight-sided outlines get their corners rounded (a star's tips and valleys)
+const cornered = ["star", "tree", "pennant", "tag"].includes(shape);
+const flat = (pts, k) => cornered && edgeR > 0 ? soft(pts, edgeR * k) : polygon(pts);
+// a bauble is a true circle, so its edges break cheaply
+const solidAt = (rel, z0, h) => built ? built(rel ? Math.max(1, 0.03 * S) : 0, z0, h)
+  : shape === "bauble" ? translate([0, -0.06 * S * (rel ? 0.8 : 1), z0], cylinder({ r: 0.44 * S * (rel ? 0.8 : 1), h }))
+  : translate([0, 0, z0], linearExtrude({ h }, flat(outline(rel ? 0.8 : 1), rel ? 0.7 : 1)));
+// outlines with few edges get their edges broken (a chamfer kept under the corner
+// radius); densely sampled curves and built-up shapes stay square-edged, where a
+// chamfer costs seconds
+const light = edgeR > 0 && (cornered || shape === "bell" || shape === "bauble");
+const bedC = light ? Math.min(0.6, thick / 4, edgeR / 3) : 0;
+const base0 = solidAt(false, 0, thick);
+const base = [bedC >= 0.2 ? chamfer({ d: bedC, edges: "bottom" }, chamfer({ d: bedC, edges: "top" }, base0)) : base0];
 const rl = holeD / 2 + 2.2;
 const cuts = [];
 if (holeD > 0 && loop) {
-  // a ring above the top, and a neck that wraps over it
-  const cy = yTop + rl - 1.2;
-  parts.push(disc(0, cy, rl, 0, thick), translate([-rl * 0.6, yTop - 4, 0], cube([rl * 1.2, cy - yTop + 4, thick])));
-  cuts.push(translate([0, cy, -1], cylinder({ r: holeD / 2, h: thick + 2, $fn: 24 })));
+  // a ring above the top, and a neck that wraps over it, as one outline
+  const cy = yTop + rl - 1.2, w = rl * 0.6, hy = cy - Math.sqrt(rl * rl - w * w);
+  base.push(linearExtrude({ h: thick }, path2d([-w, yTop - 4], [w, yTop - 4], [w, hy],
+    arcTo([0, cy + rl], { center: [0, cy] }), arcTo([-w, hy], { center: [0, cy] }))));
+  cuts.push(translate([0, cy, -1], cylinder({ r: holeD / 2, h: thick + 2 })));
 } else if (holeD > 0) {
   const ys = shape === "tag" ? [[0, 0.36 * S]] : [[-0.25 * S, 0.42 * S], [0.25 * S, 0.42 * S]];
-  ys.forEach(([x, y]) => cuts.push(translate([x, y, -1], cylinder({ r: holeD / 2, h: thick + relief + 2, $fn: 24 }))));
+  ys.forEach(([x, y]) => cuts.push(translate([x, y, -1], cylinder({ r: holeD / 2, h: thick + relief + 2 }))));
 }
-const piece = union(...parts);
+let piece = base.length > 1 ? union(...base) : base[0];
+if (relief > 0) {
+  // the relief sinks 0.4 mm into the base: a hair's overlap makes slivers that are slow to union
+  const relC = light ? Math.min(0.5, relief / 2.5, edgeR / 4) : 0;
+  const rel = solidAt(true, thick - 0.4, relief + 0.4);
+  piece = union(piece, relC >= 0.2 ? chamfer({ d: relC, edges: "top" }, rel) : rel);
+}
 return cuts.length ? difference(piece, ...cuts) : piece;
 `,
 };
