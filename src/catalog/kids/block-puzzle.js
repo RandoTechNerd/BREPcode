@@ -1,9 +1,11 @@
 // Block puzzles made of unit squares and cubes: the twelve pentominoes
 // (with a 6 x 10 tray they fill in 2339 ways), the seven tetrominoes, or the
-// seven Soma pieces that build a 3 x 3 x 3 cube. Each cell is a block a
-// little smaller than the grid, joined to its neighbours by a bridge, so
-// the pieces have a clearance all round; every Soma piece is laid with its
-// raised cube over another, so nothing hangs.
+// seven Soma pieces that build a 3 x 3 x 3 cube. Each flat piece is the
+// outline of its cells, moved in by half the clearance and extruded, with
+// every outside edge chamfered (corners, top and bed alike) so no edge is
+// sharp in the hand. A Soma piece's raised cube is a chamfered cube standing
+// on the cell below it, joined by a short post across the clearance gap, so
+// nothing hangs; the pieces keep their fit.
 
 export default {
   id: "block-puzzle",
@@ -25,6 +27,7 @@ export default {
     gap: { default: 0.4, min: 0.1, max: 1.5, unit: "mm", label: "clearance round each piece", say: ["gap", "clearance"] },
     tray: { default: "no", unit: "choice", choices: ["no", "yes"], label: "6 x 10 tray (pentominoes)",
       words: { no: ["no tray", "without a tray"], yes: ["tray", "with a tray", "box"] } },
+    edgeR: { default: 0.8, min: 0, max: 2, unit: "mm", label: "edge chamfer (0 = sharp)", say: ["round", "rounding", "chamfer", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["pentomino tray", "pentomino puzzle with tray", "6x10 pentomino"], title: "Pentominoes with tray", params: { kind: "pentomino", tray: "yes", unit: 16 } },
@@ -54,30 +57,46 @@ const SETS = {
 const u = unit, g = gap;
 const h = kind === "soma" ? u : thick;                    // layer pitch
 const tall = kind === "soma" ? u - g : thick;             // a layer's own height
-// one layer of a piece, inset g/2 all round: a box per run of cells along x, and a bridge
-// per run of cells shared with the next row up (merged, so a 2 x 2 block has no pinhole)
-const layer = (cells, z) => {
+const ch = Math.min(edgeR, (u - g) / 6, tall / 5);        // the chamfer on every outside edge
+// the outline of a set of unit cells, counter-clockwise, moved in by k all round
+const outline = (cells, k) => {
   const has = new Set(cells.map(([x, y]) => x + "," + y));
-  const ys = [...new Set(cells.map((c) => c[1]))];
-  const runs = (y, keep) => {
-    const xs = cells.filter((c) => c[1] === y && keep(c[0])).map((c) => c[0]).sort((p, q) => p - q);
-    const out = [];
-    for (const x of xs) { const last = out[out.length - 1]; if (last && last[1] === x - 1) last[1] = x; else out.push([x, x]); }
-    return out;
-  };
-  const parts = [];
-  for (const y of ys) {
-    for (const [x0, x1] of runs(y, () => true)) parts.push(translate([x0 * u + g / 2, y * u + g / 2, z], cube([(x1 - x0 + 1) * u - g, u - g, tall])));
-    for (const [x0, x1] of runs(y, (x) => has.has(x + "," + (y + 1)))) parts.push(translate([x0 * u + g / 2, (y + 1) * u - g / 2 - 0.01, z], cube([(x1 - x0 + 1) * u - g, g + 0.02, tall])));
+  const next = new Map();
+  for (const [x, y] of cells) {
+    if (!has.has(x + "," + (y - 1))) next.set(x + "," + y, [x + 1, y]);
+    if (!has.has((x + 1) + "," + y)) next.set((x + 1) + "," + y, [x + 1, y + 1]);
+    if (!has.has(x + "," + (y + 1))) next.set((x + 1) + "," + (y + 1), [x, y + 1]);
+    if (!has.has((x - 1) + "," + y)) next.set(x + "," + (y + 1), [x, y]);
   }
-  return parts;
+  const start = next.keys().next().value.split(",").map(Number);
+  const loop = [start];
+  for (let p = next.get(start.join(",")); p.join(",") !== start.join(","); p = next.get(p.join(","))) loop.push(p);
+  // keep the corners only, then move each one in along both of its edges
+  const n = loop.length;
+  const corners = loop.filter((p, i) => {
+    const a = loop[(i + n - 1) % n], b = loop[(i + 1) % n];
+    return (p[0] - a[0]) * (b[1] - p[1]) - (p[1] - a[1]) * (b[0] - p[0]) !== 0;
+  });
+  const m = corners.length;
+  return corners.map((p, i) => {
+    const a = corners[(i + m - 1) % m], b = corners[(i + 1) % m];
+    const da = [Math.sign(p[0] - a[0]), Math.sign(p[1] - a[1])], db = [Math.sign(b[0] - p[0]), Math.sign(b[1] - p[1])];
+    return [p[0] * u + k * (-da[1] - db[1]), p[1] * u + k * (da[0] + db[0])];
+  });
 };
+const eased = (solid) => (ch >= 0.2 ? chamfer({ d: ch, edges: "convex" }, solid) : solid);
 const piece = (cells) => {
   const flat = cells.filter((c) => !(c[2] > 0));
-  const parts = layer(flat, 0);
-  // a Soma piece's raised cube stands on the one below it, joined across the gap
-  for (const [x, y, zc] of cells.filter((c) => c[2] > 0)) parts.push(translate([x * u + g / 2, y * u + g / 2, zc * h - g - 0.01], cube([u - g, u - g, tall + g + 0.01])));
-  return parts.length > 1 ? union(...parts) : parts[0];
+  const layer = eased(linearExtrude({ h: tall }, polygon(outline(flat, g / 2))));
+  const raised = cells.filter((c) => c[2] > 0);
+  if (!raised.length) return layer;
+  // a Soma piece's raised cube stands on the one below it, a post joining them across the gap
+  const cubeC = eased(cube([u - g, u - g, tall]));
+  const m = ch + 0.5, post = u - g - 2 * m;
+  const parts = raised.map(([x, y, zc]) => union(
+    translate([x * u + g / 2, y * u + g / 2, zc * h], cubeC),
+    translate([x * u + g / 2 + m, y * u + g / 2 + m, zc * h - g - 1], cube([post, post, g + 2]))));
+  return union(layer, parts.length > 1 ? union(...parts) : parts[0]);
 };
 // lay the pieces out in rows, each turned so it is wider than it is deep
 const set = SETS[kind].map((cells) => {
@@ -96,7 +115,11 @@ const all = translate([-width / 2, -(y + row) / 2, 0], group(...placed));
 if (kind !== "pentomino" || tray !== "yes") return all;
 // a 6 x 10 tray with a little room
 const rim = 4, fl = 2, clr = 0.5, TW = 10 * u + 2 * clr, TD = 6 * u + 2 * clr;
-const box = difference(cube([TW + 2 * rim, TD + 2 * rim, fl + thick * 0.6]), translate([rim, rim, fl], cube([TW, TD, thick])));
+const outR = Math.max(edgeR + rim / 2, 1), inR = Math.max(0.5, Math.min(edgeR, 1.5)), rimR = Math.min(edgeR, rim * 0.4);
+let outer = fillet({ r: outR, edges: "z" }, cube([TW + 2 * rim, TD + 2 * rim, fl + thick * 0.6]));
+if (edgeR >= 0.4) outer = chamfer({ d: Math.min(0.6, edgeR / 2), edges: "bottom" }, outer);
+const hollow = difference(outer, translate([rim, rim, fl], fillet({ r: inR, edges: "z" }, cube([TW, TD, thick]))));
+const box = rimR >= 0.3 ? fillet({ r: rimR, edges: "top" }, hollow) : hollow;
 return group(all, translate([-(TW + 2 * rim) / 2, (y + row) / 2 + 6, 0], box));
 `,
 };

@@ -3,7 +3,9 @@
 // between the studs (pins on a one-wide brick) so they clutch any brick of
 // the same system. The cavity's ceiling is a short bridge, the only one.
 // Stud and tube sizes are dials because every printer's holes come out a
-// little different: nudge them until the clutch feels right.
+// little different: nudge them until the clutch feels right. The top edges
+// and stud tops carry a small chamfer, and the bed edge a matching one so
+// the first layer does not flare; none of them touches a fit size.
 
 export default {
   id: "building-brick",
@@ -31,6 +33,7 @@ export default {
     tubeD: { default: 6.51, min: 6.2, max: 6.8, unit: "mm", label: "underside tube diameter", say: ["tube"] },
     wall: { default: 1.2, min: 1, max: 2, unit: "mm", label: "wall thickness", say: ["wall"] },
     fit: { default: 0.1, min: 0, max: 0.3, unit: "mm", label: "outside trim per side", say: ["fit", "tolerance", "clearance"] },
+    edgeR: { default: 0.4, min: 0, max: 0.8, unit: "mm", label: "edge and stud chamfer (0 = sharp)", say: ["round", "rounding", "chamfer", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   triple: ["studsX", "studsY", "plates"],
   things: [
@@ -56,7 +59,12 @@ const join = (list) => (list.length > 1 ? union(...list) : list[0]);
 const brick = (P = 8, plateH = 3.2, top = 1, studH = 1.8) => {
   const W = studsX * P - 2 * fit, D = studsY * P - 2 * fit, H = plates * plateH;
   const ceiling = H - top;
-  const parts = [bottom === "solid" ? cube([W, D, H]) : difference(cube([W, D, H]), translate([wall, wall, -1], cube([W - 2 * wall, D - 2 * wall, ceiling + 1])))];
+  // the outside: top edges chamfered, the bed edge too (a little less, it is the fit face)
+  const topC = Math.min(edgeR, H / 4), bedC = Math.min(edgeR * 0.75, wall / 3);
+  let shellBox = cube([W, D, H]);
+  if (topC >= 0.1) shellBox = chamfer({ d: topC, edges: "top" }, shellBox);
+  if (bedC >= 0.1) shellBox = chamfer({ d: bedC, edges: "bottom" }, shellBox);
+  const parts = [bottom === "solid" ? shellBox : difference(shellBox, translate([wall, wall, -1], cube([W - 2 * wall, D - 2 * wall, ceiling + 1])))];
   const under = [];
   if (bottom !== "solid" && studsX > 1 && studsY > 1) {
     // tubes where four studs meet, from the floor up into the ceiling
@@ -69,9 +77,13 @@ const brick = (P = 8, plateH = 3.2, top = 1, studH = 1.8) => {
   }
   if (under.length) parts.push(join(under));
   if (studs === "yes") {
+    // each stud's top edge chamfered, which also leads it into the brick above: one lathed
+    // profile per stud (a chamfer op on every stud copy costs far more)
+    const studC = Math.min(edgeR, studH / 4), sr = studD / 2, sh = studH + 0.5;
+    const stud = revolve({ angle: 360, $fn: 24 }, polygon(studC >= 0.1 ? [[0, 0], [sr, 0], [sr, sh - studC], [sr - studC, sh], [0, sh]] : [[0, 0], [sr, 0], [sr, sh], [0, sh]]));
     const tops = [];
     for (let i = 0; i < studsX; i++) for (let j = 0; j < studsY; j++)
-      tops.push(translate([P / 2 - fit + i * P, P / 2 - fit + j * P, H - 0.5], cylinder({ r: studD / 2, h: studH + 0.5, $fn: 24 })));
+      tops.push(translate([P / 2 - fit + i * P, P / 2 - fit + j * P, H - 0.5], stud));
     parts.push(join(tops));
   }
   return translate([-W / 2, -D / 2, 0], join(parts));

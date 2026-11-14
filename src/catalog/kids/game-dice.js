@@ -1,8 +1,7 @@
-// Six-sided dice with pips. Each die is a cube with chamfered edges (a hull
-// of three crossed boxes, so every chamfer is 45 degrees and the bottom
-// edges print clean) and conical pips: a 90 degree cone is steep enough on
-// the sides and the underside alike. Opposite faces add to seven, with the
-// one on the bed.
+// Six-sided dice with pips. Each die is a cube with every edge chamfered
+// (45 degrees, so the bottom edges print clean and the part stays exact)
+// and conical pips: a 90 degree cone is steep enough on the sides and the
+// underside alike. Opposite faces add to seven, with the one on the bed.
 
 export default {
   id: "game-dice",
@@ -22,7 +21,7 @@ export default {
     count: { default: 1, min: 1, max: 12, unit: "count", label: "how many dice", say: ["dice", "die"] },
     pips: { default: "dots", unit: "choice", choices: ["dots", "blank"], label: "pips or blank faces",
       words: { blank: ["blank", "no dots", "no pips", "plain"], dots: ["dots", "pips", "spots"] } },
-    edge: { default: 1.5, min: 0.4, max: 5, unit: "mm", label: "edge chamfer", say: ["edge", "chamfer", "round"] },
+    edge: { default: 1.5, min: 0.4, max: 5, unit: "mm", label: "edge chamfer", say: ["edge", "chamfer", "round", "rounding"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
     pipR: { default: 0.09, min: 0.05, max: 0.13, unit: "ratio", label: "pip size, as a share of the die", say: ["pip", "dot"] },
   },
   things: [
@@ -35,21 +34,18 @@ export default {
     { names: ["pair of dice", "two dice", "dice pair"], title: "Pair of dice", params: { size: 18, count: 2, edge: 1.2 } },
   ],
   body: `
-const s = size, c = Math.min(edge, s / 5);
-// a cube with every edge chamfered at 45 degrees: the hull of three crossed boxes
-const block = hull(
-  translate([-s / 2, -s / 2 + c, -s / 2 + c], cube([s, s - 2 * c, s - 2 * c])),
-  translate([-s / 2 + c, -s / 2, -s / 2 + c], cube([s - 2 * c, s, s - 2 * c])),
-  translate([-s / 2 + c, -s / 2 + c, -s / 2], cube([s - 2 * c, s - 2 * c, s])),
-);
-// pips: 90 degree cones sunk into each face; opposite faces add to seven
-const pr = s * pipR, q = s * 0.26;
+const s = size, q = s * 0.26;
+// pips: 90 degree cones sunk into each face; they stay clear of each other and of the chamfers
+const pr = Math.min(s * pipR, q / 2 - 0.4);
+const c = Math.min(edge, s / 5, pips === "dots" ? s / 2 - q - pr - 0.6 : s / 5);
+// a cube with every edge chamfered at 45 degrees
+const block = translate([-s / 2, -s / 2, -s / 2], chamfer({ d: c }, cube([s, s, s])));
 const LAYOUT = {
   1: [[0, 0]], 2: [[-q, -q], [q, q]], 3: [[-q, -q], [0, 0], [q, q]], 4: [[-q, -q], [q, -q], [-q, q], [q, q]],
   5: [[-q, -q], [q, -q], [0, 0], [-q, q], [q, q]], 6: [[-q, -q], [q, -q], [-q, 0], [q, 0], [-q, q], [q, q]],
 };
 // a pip cutter pointing down into the top face, then turned onto each face
-const pip = (u, v) => translate([u, v, s / 2 - pr], cylinder({ r1: 0, r2: pr + 0.4, h: pr + 0.4, $fn: 24 }));
+const pip = (u, v, over = 0.2) => translate([u, v, s / 2 - pr], cylinder({ r1: 0, r2: pr + over, h: pr + over }));
 const FACES = [[6, [0, 0, 0]], [1, [180, 0, 0]], [2, [90, 0, 0]], [5, [-90, 0, 0]], [3, [0, 90, 0]], [4, [0, -90, 0]]];
 const cuts = pips === "dots" ? FACES.flatMap(([n, r]) => LAYOUT[n].map(([u, v]) => rotate(r, pip(u, v)))) : [];
 const die = translate([0, 0, s / 2], cuts.length ? difference(block, ...cuts) : block);
