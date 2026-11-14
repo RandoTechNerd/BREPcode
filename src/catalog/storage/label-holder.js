@@ -2,7 +2,9 @@
 // way to hang it: a hook over a bin's rim, a clamp round the front of a
 // shelf board, or a flat back for tape. Everything is one side profile,
 // printed standing on its end, so every layer is the whole profile and
-// nothing overhangs; the label's length is the print's height.
+// nothing overhangs; the label's length is the print's height. Outside
+// corners, lips and hook tips are rounded; the corners the label or the rim
+// seat in stay square, and both ends are chamfered.
 
 export default {
   id: "label-holder",
@@ -47,25 +49,39 @@ const lipO = Math.min(2.5, labelH * 0.12);           // how far the lips cover t
 const H = labelH + 2 * wall;
 const bx = lipT + paperT;                            // inside face of the back plate
 const bk = bx + wall;                                // outside of the back plate
-const rect = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
-const pieces = [[
-  [0, 0], [bk, 0], [bk, H], [0, H], [0, H - wall - lipO], [lipT, H - wall - lipO], [lipT, H - wall],
-  [bx, H - wall], [bx, wall], [lipT, wall], [lipT, wall + lipO], [0, wall + lipO],
-]];
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+const er = wall * 0.4;                               // outside corners and tips are rounded
+// the label channel, top lip round to bottom lip: its inside corners stay sharp so the label fits
+const channel = [[0, H], [0, H - wall - lipO], [lipT, H - wall - lipO, 0], [lipT, H - wall, 0],
+  [bx, H - wall, 0], [bx, wall, 0], [lipT, wall, 0], [lipT, wall + lipO, 0], [0, wall + lipO], [0, 0]];
+let back = [[bk, 0], [bk, H]];                       // tape: a flat back
+const lo = mount === "shelf" ? Math.min(0, H - 2 * wall - edgeT) : 0;   // how far the lower arm drops below the channel
 if (mount === "rim") {
   // over the top of a wall edgeT thick, and down its back
-  pieces.push(rect(bk - 0.01, H - wall, bk + edgeT + wall, H));
-  pieces.push(rect(bk + edgeT, H - wall - reach, bk + edgeT + wall, H));
+  back = [[bk, 0], [bk, H - wall, 0], [bk + edgeT, H - wall, 0], [bk + edgeT, H - wall - reach], [bk + edgeT + wall, H - wall - reach], [bk + edgeT + wall, H]];
 }
 if (mount === "shelf") {
   // arms over and under the front of a board edgeT thick, the lower one with a grip bump
   const yb = H - 2 * wall - edgeT;                   // bottom of the lower arm
-  if (yb < 0) pieces.push(rect(bx, yb, bk, 0.01));   // carry the back plate down to it
-  pieces.push(rect(bk - 0.01, H - wall, bk + reach, H));
-  pieces.push([[bk - 0.01, yb], [bk + reach, yb], [bk + reach, yb + wall], [bk + reach - 1.2, yb + wall + 0.6], [bk + reach - 2.4, yb + wall], [bk - 0.01, yb + wall]]);
+  const arm = [[bk + reach, yb], [bk + reach, yb + wall], [bk + reach - 1.2, yb + wall + 0.6, 0], [bk + reach - 2.4, yb + wall, 0],
+    [bk, yb + wall, 0], [bk, H - wall, 0], [bk + reach, H - wall], [bk + reach, H]];
+  // the back plate stops at the lower arm, or carries on down to it
+  back = yb > 0.3 ? [[bk, 0], [bk, yb, 0], ...arm] : yb < -0.3 ? [[bx, 0, 0], [bx, yb], ...arm] : [[bk + reach, 0], ...arm.slice(1)];
 }
-const solid = pieces.map((p) => linearExtrude({ h: labelW }, polygon(p)));
-const lo = mount === "shelf" ? Math.min(0, H - 2 * wall - edgeT) : 0;
-return translate([0, -lo, 0], solid.length > 1 ? union(...solid) : solid[0]);
+const endC = Math.min(0.4, wall / 4);                // both ends chamfered: one is on the bed
+const rail = linearExtrude({ h: labelW }, soft([...channel, ...back], er));
+return translate([0, -lo, 0], chamfer({ d: endC, edges: "bottom" }, chamfer({ d: endC, edges: "top" }, rail)));
 `,
 };

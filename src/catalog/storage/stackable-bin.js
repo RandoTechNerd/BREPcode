@@ -1,9 +1,10 @@
-// An open-front parts bin that stacks. The front wall is cut low so you can
-// reach in even with another bin sitting on top; the side and back walls run
-// full height, and the bottom steps in by a wall's thickness behind a 45
-// degree chamfer, so the next bin's foot drops inside these walls and its
-// chamfer rests on their top edges. The chamfer is what keeps it printable:
-// the step faces down at exactly 45 degrees, never a flat ledge.
+// An open-front parts bin that stacks. The front wall is cut low in a scoop
+// (rounded corners, flared mouth) so you can reach in even with another bin
+// sitting on top; the side and back walls run full height with a rounded rim,
+// and the bottom steps in by a wall's thickness behind a 45 degree chamfer, so
+// the next bin's foot drops inside these walls and its chamfer rests on their
+// top edges. The chamfer is what keeps it printable: the step faces down at
+// exactly 45 degrees, never a flat ledge. Every piece is an exact rounded box.
 
 export default {
   id: "stackable-bin",
@@ -26,7 +27,7 @@ export default {
     height: { default: 60, min: 25, max: 150, unit: "mm", label: "height at the back", say: ["tall", "high", "height"], more: ["taller", "higher"], less: ["shorter", "lower"] },
     frontH: { default: 25, min: 6, max: 100, unit: "mm", label: "front wall height", say: ["front"] },
     wall: { default: 1.6, min: 1.2, max: 4, unit: "mm", label: "wall thickness", say: ["wall"], more: ["stronger", "sturdier"] },
-    cornerR: { default: 5, min: 1, max: 15, unit: "mm", label: "corner radius", say: ["corner", "round"] },
+    cornerR: { default: 5, min: 1, max: 15, unit: "mm", label: "corner radius", say: ["corner", "round"], role: "round" },
     divX: { default: 0, min: 0, max: 5, unit: "count", label: "dividers, front to back", say: ["divider", "compartment", "section"] },
     stack: { default: "yes", unit: "choice", choices: ["no", "yes"], label: "stacking foot",
       words: { no: ["flat bottom", "no stacking", "not stackable", "without stacking"], yes: ["stackable", "stacking", "stack"] } },
@@ -52,30 +53,49 @@ const footH = floor + 0.8;                          // the part that drops into 
 const stacks = stack === "yes";
 // the corners must stay round through the step, inside and out
 const rr = Math.min(Math.max(cornerR, stacks ? s + wall + 0.6 : 0.8), width / 2 - 1, depth / 2 - 1);
-const cx = width / 2 - rr, cy = depth / 2 - rr;     // corner centres, the same at every height
-const corners = (r1, r2, z, h) => hull(...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) =>
-  translate([sx * cx, sy * cy, z], cylinder({ r1, r2, h, $fn: 32 }))));
-// the bin's outline offset inward by \`inset\`, from z0 up to z1: foot, 45 degree step, full size
-const stepped = (inset, z0, z1) => {
-  const r = rr - inset;
-  if (!stacks) return corners(r, r, z0, z1 - z0);
+const bedC = Math.min(0.5, wall / 3);               // chamfer where it meets the bed
+// a rounded rectangle, centred, standing at z: a box with its upright edges filleted (exact)
+const rounded = (w, d, h, r, z) => translate([-w / 2, -d / 2, z], r >= 0.3 ? fillet({ r, edges: "z" }, cube([w, d, h])) : cube([w, d, h]));
+// the bin's outline offset inward by inset, from z0 up to z1: a foot, then the
+// full size above it with its bottom edge chamfered 45 degrees to make the step
+const stepped = (inset, z0, z1, bed) => {
+  const r = rr - inset, w = width - 2 * inset, d = depth - 2 * inset;
+  const flat = (q) => bed > 0 ? chamfer({ d: bed, edges: "bottom" }, q) : q;
+  if (!stacks) return flat(rounded(w, d, z1 - z0, r, z0));
   return union(
-    corners(r - s, r - s, z0, footH - z0 + 0.01),
-    corners(r - s, r, footH, s),
-    corners(r, r, footH + s - 0.01, z1 - footH - s + 0.01),
+    flat(rounded(w - 2 * s, d - 2 * s, footH - z0 + 0.5, r - s, z0)),
+    chamfer({ d: s, edges: "bottom" }, rounded(w, d, z1 - footH, r, footH)),
   );
 };
 const fh = Math.max(floor + 2, Math.min(frontH, height - 8));
 const iw = width - 2 * wall, id = depth - 2 * wall;
-const cuts = [
-  stepped(wall, floor, height + 1),
-  // the front wall, cut down to fh; the side walls stay full height
-  translate([-iw / 2, -depth / 2 - 1, fh], cube([iw, wall + 1.01, height])),
-];
+// the walls, with the rim rounded inside and out
+const tub = fillet({ r: wall * 0.4, edges: "top" }, difference(stepped(0, 0, height, bedC), stepped(wall, floor, height + 1, 0)));
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// the front wall, cut down to fh in a scoop: rounded bottom corners and a
+// flared mouth; the side walls stay full height
+const flare = Math.min(4, (height - fh) / 3);
+const ow = Math.max(iw * 0.5, width - 2 * rr - 2 * flare) / 2;
+const scoopR = Math.min(8, (height - fh) / 2, ow * 0.6);
+const scoop = translate([0, -depth / 2 + wall + 0.5, 0], rotate([90, 0, 0], linearExtrude({ h: wall + 1.5 }, soft([
+  [-ow, fh], [ow, fh], [ow, height - flare], [ow + flare + 1, height + 1, 0], [-ow - flare - 1, height + 1, 0], [-ow, height - flare]], scoopR))));
 const divH = height - (stacks ? footH + 1 : 0) - floor;
+const into = wall * 0.4;                            // dividers run this far into the walls
 const dividers = Array.from({ length: divX }, (_, i) =>
-  translate([-iw / 2 + (i + 1) * iw / (divX + 1) - 0.6, -id / 2 - 0.1, floor - 0.1], cube([1.2, id + 0.2, divH + 0.1])));
-const bin = difference(stepped(0, 0, height), ...cuts);
+  translate([-iw / 2 + (i + 1) * iw / (divX + 1) - 0.6, -id / 2 - into, floor - 0.4], cube([1.2, id + 2 * into, divH + 0.4])));
+const bin = difference(tub, scoop);
 return dividers.length ? union(bin, ...dividers) : bin;
 `,
 };
