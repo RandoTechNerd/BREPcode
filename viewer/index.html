@@ -22399,7 +22399,8 @@ let SIMPLIFY_TARGET = 10000;
       await built;
       refreshParams(true);
     }
-    async function openShelf(page = "models") {
+    // list: a category to open as a list straight away (Breppy's way back after a pick)
+    async function openShelf(page = "models", list = null) {
       let S;
       try { S = await import("./shelf.js"); } catch (e) { console.warn("shelf did not load", e); return; }
       shelfAddress(page);
@@ -22407,7 +22408,8 @@ let SIMPLIFY_TARGET = 10000;
         open: async (id) => { shelfAddress(null); await openShelfModel(id); },
         close: () => shelfAddress(null),
         setPage: (p) => shelfAddress(p),
-      });
+        reopen: (p, key) => openShelf(p, key),
+      }, { list });
     }
     window.brepscript.openShelf = (page) => openShelf(SHELF_PAGES[page] || "models");
     // The editor normally comes forward when the chat builds something. Not

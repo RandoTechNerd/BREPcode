@@ -190,7 +190,7 @@ const CSS = `
 #bcshelf .sh-back:hover { background: rgba(40,52,78,.95); }
 #bcshelf .sh-back svg { flex: none; }
 #bcshelf .ball.dim { opacity: .14; filter: saturate(.4); }
-#bcshelf .ball.dim.away { opacity: .035; }
+#bcshelf .ball.dim.away { opacity: .035; pointer-events: none; }   /* under the bloom or the card: a click there is meant for a model */
 #bcshelf .ball.gone { opacity: 0; pointer-events: none; }
 #bcshelf .ball.open .lbl, #bcshelf .ball.listed .lbl { opacity: 0; }
 #bcshelf .ball.match { box-shadow: inset 0 0 0 2px #fff, 0 0 0 6px rgba(255,255,255,.12), 0 0 40px rgba(255,255,255,.35); }
@@ -285,8 +285,26 @@ const CSS = `
 #bcshelf .sh-flush .wp g { animation: sh-spin 1.1s linear infinite; transform-origin: 0 0; }
 #bcshelf .sh-flush .wp path { fill: none; stroke: rgba(160,235,228,.75); stroke-width: 3; stroke-linecap: round; }
 #bcshelf .sh-flush .wp circle { fill: #050912; }
-#bcshelf .sh-flush img { position: relative; height: 140px; max-width: 70vw; object-fit: contain; transition: transform 1s cubic-bezier(.6,0,.8,.4), opacity 1s; }
-#bcshelf .sh-flush.down img { transform: scale(.05) rotate(540deg); opacity: 0; }
+/* Breppy himself (no water: the whirlpool is drawn already) spins faster and smaller down the drain */
+#bcshelf .sh-flush img { position: relative; height: 130px; max-width: 70vw; object-fit: contain; transition: scale 1.05s cubic-bezier(.55,0,.85,.35), opacity 1.05s; }
+#bcshelf .sh-flush.on img { animation: sh-turn 1.3s linear infinite; }
+#bcshelf .sh-flush.down img { scale: .04; opacity: 0; animation-duration: .32s; }
+@keyframes sh-turn { to { rotate: 360deg; } }
+
+/* after a pick: Breppy waits at the top of the app with the way back to the shelf */
+#bcshelf-back { position: fixed; z-index: 9000; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px;
+  padding: 4px 6px 4px 4px; border-radius: 999px; background: rgba(14,21,38,.94); border: 1px solid rgba(60,200,189,.55); box-shadow: 0 10px 28px rgba(0,0,0,.4);
+  font: 13px/1.2 system-ui, -apple-system, Segoe UI, sans-serif; color: #e9eefb; animation: sh-backin .45s cubic-bezier(.3,1.4,.5,1); }
+@keyframes sh-backin { from { transform: translate(-50%, -24px) scale(.8); opacity: 0; } }
+#bcshelf-back .go { display: flex; align-items: center; gap: 8px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0 8px 0 0; border-radius: 999px; }
+#bcshelf-back .go img { width: 36px; height: 40px; object-fit: contain; animation: sh-alive 3.4s ease-in-out infinite; transform-origin: 50% 90%; }
+#bcshelf-back .go b { display: block; font-size: 13px; }
+#bcshelf-back .go small { display: block; font-size: 11px; color: #8fe9df; }
+#bcshelf-back .go:hover b { text-decoration: underline; }
+#bcshelf-back .x { width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(255,255,255,.08); color: #b8c4dc; font-size: 15px; line-height: 1; cursor: pointer; }
+#bcshelf-back .x:hover { background: rgba(255,255,255,.18); color: #fff; }
+#bcshelf-back :focus-visible { outline: 2px solid #8fe9df; outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { #bcshelf-back, #bcshelf-back .go img { animation: none; } }
 #bcshelf .sh-flush .ft { position: absolute; left: 0; right: 0; top: calc(50% + 140px); padding: 0 20px; text-align: center; font-weight: 700; font-size: 18px; text-shadow: 0 2px 10px #000; }
 @keyframes sh-spin { to { transform: rotate(360deg); } }
 #bcshelf .sh-stage.suck { transition: transform 1s cubic-bezier(.6,0,.8,.4), opacity .9s, filter .9s; transform: rotate(160deg) scale(.08); opacity: 0; filter: blur(2px); }
@@ -324,18 +342,42 @@ async function artFor(ids) {
 let current = null;
 export function closeShelf() { current?.destroy(); current = null; }
 export function isOpen() { return !!current; }
+const injectCSS = () => {
+  if (document.getElementById("shelf-css")) return;
+  const st = document.createElement("style"); st.id = "shelf-css"; st.textContent = CSS; document.head.appendChild(st);
+};
 
-export function showShelf(pageKey, hooks = {}) {
+// opts.list: a category key to open as a list straight away (the way back to where they were)
+export function showShelf(pageKey, hooks = {}, opts = {}) {
   if (!PAGES[pageKey]) pageKey = "models";
+  hideReturn();
   if (current) { current.setPage(pageKey); return current; }
-  if (!document.getElementById("shelf-css")) {
-    const st = document.createElement("style"); st.id = "shelf-css"; st.textContent = CSS; document.head.appendChild(st);
-  }
-  current = build(pageKey, hooks);
+  injectCSS();
+  current = build(pageKey, hooks, opts);
   return current;
 }
 
-function build(pageKey, hooks) {
+// After a pick, Breppy stays on screen with the way back: the shelf it came from,
+// opened again at the category it came from. Goes when used, closed, or a shelf opens.
+export function showReturn({ page, key, label }, hooks) {
+  hideReturn();
+  injectCSS();
+  const el = document.createElement("div");
+  el.id = "bcshelf-back";
+  el.setAttribute("role", "region");
+  el.setAttribute("aria-label", "Back to the models");
+  const where = page === "models" ? "all models" : PAGES[page].title;
+  el.innerHTML = `<button type="button" class="go" title="Back to brepcode.com/${page}"><img src="breppy/hello.webp" alt="">`
+    + `<span><b>Back to ${esc(where)}</b>${label ? `<small>${esc(label)}, where you were</small>` : `<small>brepcode.com/${page}</small>`}</span></button>`
+    + `<button type="button" class="x" title="Close" aria-label="Close">&times;</button>`;
+  el.querySelector(".go").addEventListener("click", () => { hideReturn(); hooks.reopen ? hooks.reopen(page, key) : showShelf(page, hooks, { list: key }); });
+  el.querySelector(".x").addEventListener("click", hideReturn);
+  document.body.appendChild(el);
+  return el;
+}
+export function hideReturn() { document.getElementById("bcshelf-back")?.remove(); }
+
+function build(pageKey, hooks, opts = {}) {
   const root = document.createElement("div");
   root.id = "bcshelf";
   root.setAttribute("role", "dialog");
@@ -855,19 +897,31 @@ function build(pageKey, hooks) {
     const r = from.getBoundingClientRect(), sr = stage.getBoundingClientRect();
     stage.style.transformOrigin = `${r.left + r.width / 2 - sr.left}px ${r.top + r.height / 2 - sr.top + stage.scrollTop}px`;
     fl.querySelector(".ft").textContent = `Flushing ${m.title} through to BREPcode...`;
-    flImg.src = srcOf("whirl-caught");
+    flImg.src = srcOf("laugh");
     fl.classList.add("on");
+    // where they were, for the way back: the open ball or the listed category (a search goes back to the shelf)
+    const g = state === "bloom" ? open?.g : state === "list" ? listed?.g : null;
+    const back = { page: pageKeyNow, key: g?.key, label: g?.label };
     // the model starts loading behind the whirlpool; the shelf goes when both are done
     const opening = Promise.resolve().then(() => hooks.open?.(m.id)).catch((e) => { console.warn("shelf: open failed", e); });
     if (!reduced()) {
       stage.classList.add("suck");
-      later(() => { flImg.src = srcOf("whirl-down"); fl.classList.add("down"); }, 650);
+      later(() => fl.classList.add("down"), 450);
       await new Promise((res) => later(res, 1300));
     }
     // the app not answering (a kernel that never loads) must not leave the whirlpool up for good
     await Promise.race([opening, new Promise((res) => later(res, 8000))]);
     destroy();
+    showReturn(back, hooks);
   }
+  // A click (or a double-click) where a little model ball WAS opens it: hovering it had
+  // already grown it into its card beside the bloom, so the click lands on its empty spot.
+  stage.addEventListener("click", (e) => {
+    if (state !== "bloom" || !open || e.target.closest(".nc, .ball, .sh-back")) return;
+    const r = stage.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top + stage.scrollTop;
+    const hit = open.nodes.find((nd) => Math.hypot(x - nd.bx, y - nd.by) < 30 || (nd !== sel && Math.hypot(x - nd.x, y - nd.y) < 30 * nd.s));
+    if (hit) flush(hit.m, hit.el.querySelector(".nc"));
+  });
 
   // ---------------------------------------------------------------- search, keys, glitter
   // The search looks through every model, whatever shelf is showing; the balls of this shelf
@@ -895,7 +949,10 @@ function build(pageKey, hooks) {
   $(".sh-x").addEventListener("click", () => { destroy(); hooks.close?.(); });
   backBtn.addEventListener("click", () => closeList());
   function onKey(e) {
-    if (e.key !== "Escape" || flushing) return;
+    if (flushing) return;
+    // Enter opens the model whose card is up (a list row or a ball with the focus is a button: it opens itself)
+    if (e.key === "Enter" && state === "bloom" && sel && !e.target.closest?.("input, button, [role=button]")) { e.preventDefault(); flush(sel.m, sel.el.querySelector(".nc")); return; }
+    if (e.key !== "Escape") return;
     if (state === "list") closeList();
     else if (state === "bloom") closeBloom();
     else { destroy(); hooks.close?.(); }
@@ -925,8 +982,10 @@ function build(pageKey, hooks) {
 
   glitter();
   setPage(pageKey);
-  later(() => (narrow() ? q : balls[0]?.el)?.focus({ preventScroll: true }), 50);
+  const again = opts.list && balls.find((b) => b.g.key === opts.list);
+  if (again) openList(again);
+  else later(() => (narrow() ? q : balls[0]?.el)?.focus({ preventScroll: true }), 50);
   // test hooks for the browser checks
-  const api = { root, setPage, destroy, get state() { return state; }, get balls() { return balls; }, openBloom, openList, closeList, select, place, mouseAt: (x, y) => { mouse = { x, y }; tick(); } };
+  const api = { root, setPage, destroy, get state() { return state; }, get listed() { return listed?.g.key; }, get balls() { return balls; }, openBloom, openList, closeList, select, place, mouseAt: (x, y) => { mouse = { x, y }; tick(); } };
   return api;
 }

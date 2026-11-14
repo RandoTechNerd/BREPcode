@@ -28,6 +28,11 @@ name) and /lab are a web of category balls round Breppy, drawn over the app by
   the editor; a generator opens its own window (cookie cutter, squeezer,
   makeup tray, tube rack, funnel holder, Easy cap). `?shelf` comes off the
   address. If the app never answers, the whirlpool gives up after 8 s.
+  Breppy himself spins down the drain (no water: the whirlpool is drawn).
+  A click or double-click where a model ball was (it grew into its card
+  beside the bloom) opens it; Enter opens the card that is up. After a pick,
+  Breppy waits at the top of the app with "Back to all models" (and the
+  category they came from); it reopens the shelf at that category's list.
 - **List**: clicking a ball turns it into a stacked list, the ball waiting at
   the side (it swells as the pointer comes back). Back: the ball, "back to
   all" under it, the arrow at the top left, or Escape. The search looks

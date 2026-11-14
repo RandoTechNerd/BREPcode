@@ -182,6 +182,30 @@ app.whenReady().then(() => server.listen(0, "127.0.0.1", async () => {
     r = await run(`document.querySelector("#bcshelf .node.sel .nl")?.textContent`);
     check("heading for Mug tree hands the card over", r === "Mug tree", r);
 
+    // Enter opens the card that is up; Breppy then waits up top with the way back
+    await run(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); true`);
+    await wait(500);
+    r = await run(`(() => { const im = document.querySelector("#bcshelf .sh-flush img"); return { on: document.querySelector("#bcshelf .sh-flush")?.classList.contains("on"), src: (im?.src || "").split("/").pop() }; })()`);
+    check("Enter on the picked card flushes it", r.on, JSON.stringify(r));
+    check("Breppy spins down without the water", r.src === "laugh.webp", r.src);
+    let gone2 = false;
+    for (let i = 0; i < 40 && !gone2; i++) { await wait(250); gone2 = await run(`!document.getElementById("bcshelf")`); }
+    await wait(1200);
+    r = await run(`(() => { const c = document.getElementById("bcshelf-back"), rc = c?.getBoundingClientRect();
+      return { chip: !!c, text: c?.textContent || "", img: !!c?.querySelector("img"), onScreen: !!rc && rc.top >= 0 && rc.left >= 0 && rc.right <= innerWidth,
+        head: (document.getElementById("code")?.value || "").split("\\n").find((l) => /catalog:/.test(l)) || "" }; })()`);
+    check("Enter opened Mug tree on the plate", gone2 && /catalog: mug-tree/.test(r.head), r.head);
+    check("Breppy stays on screen with the way back", r.chip && r.img && r.onScreen && /Back to all models/.test(r.text) && /Kitchen, where you were/.test(r.text), JSON.stringify(r));
+    await shot("13-back-to-models");
+    await run(`document.querySelector("#bcshelf-back .go").click(); true`);
+    for (let i = 0; i < 40; i++) { if (await run(`!!document.getElementById("bcshelf")`)) break; await wait(200); }
+    await wait(1400);
+    await run(HELP);
+    r = await run(`({ rows: document.querySelectorAll("#bcshelf .row").length, h: document.querySelector("#bcshelf .sh-list h2")?.textContent, q: location.search, chip: !!document.getElementById("bcshelf-back") })`);
+    check("the way back opens the shelf again at Kitchen", r.rows === 13 && r.h === "Kitchen" && r.q.includes("shelf=models") && !r.chip, JSON.stringify(r));
+    await run(`dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
+    await wait(900);
+
     // the list
     await run(`__sh.ball("Kitchen").click(); true`);
     await wait(1200);
@@ -328,6 +352,26 @@ app.whenReady().then(() => server.listen(0, "127.0.0.1", async () => {
         if (cat === "Kitchen") await shot("09b-laptop-card");
       }
     }
+
+    // a click on the spot where a model ball was (it grew into its card beside the bloom) opens it
+    await go("/models/");
+    await run(`__sh.enter(__sh.ball("Desk")); true`); await wait(1400);
+    r = await run(`(async () => {
+      const nd = [...document.querySelectorAll("#bcshelf .node.on")].find((e) => e.querySelector(".nl").textContent === "Pen holder");
+      const rc = nd.querySelector(".nc").getBoundingClientRect(), x = rc.x + rc.width / 2, y = rc.y + rc.height / 2;
+      __sh.move(x + 1, y); __sh.move(x, y);
+      await new Promise((res) => setTimeout(res, 900));
+      const moved = !!document.querySelector("#bcshelf .node.sel") && document.querySelector("#bcshelf .node.sel .nl").textContent === "Pen holder";
+      const el = document.elementFromPoint(x, y);
+      el.dispatchEvent(new MouseEvent("click", { clientX: x, clientY: y, bubbles: true }));
+      el.dispatchEvent(new MouseEvent("dblclick", { clientX: x, clientY: y, bubbles: true }));
+      return { moved, under: el.className?.baseVal ?? el.className };
+    })()`);
+    let gone3 = false;
+    for (let i = 0; i < 40 && !gone3; i++) { await wait(250); gone3 = await run(`!document.getElementById("bcshelf")`); }
+    await wait(1500);
+    const head3 = await run(`(document.getElementById("code")?.value || "").split("\\n").find((l) => /catalog:/.test(l)) || ""`);
+    check("a click where the model ball was opens it", r.moved && gone3 && /catalog: pen-cup/.test(head3), JSON.stringify(r) + " " + head3);
 
     // ------------------------------------------------------------ a phone
     win.setContentSize(390, 844);
