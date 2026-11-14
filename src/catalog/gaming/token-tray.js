@@ -2,6 +2,8 @@
 // each with a curved scoop at its front so you can slide a finger under the
 // last piece. Each compartment is a scooped side profile pushed across its
 // width and cut down into a rounded block, so every surface inside faces up.
+// The block's corners and scoops are true arcs, its bed edge is chamfered
+// and its top edge is rounded all round the outside.
 
 export default {
   id: "token-tray",
@@ -26,7 +28,7 @@ export default {
     wall: { default: 1.6, min: 1.2, max: 4, unit: "mm", label: "wall thickness", say: ["wall"] },
     floor: { default: 1.6, min: 1, max: 4, unit: "mm", label: "floor thickness", say: ["floor"] },
     scoop: { default: 12, min: 0, max: 30, unit: "mm", label: "scoop radius at the front (0 = square)", say: ["scoop", "curve"] },
-    cornerR: { default: 4, min: 0.5, max: 15, unit: "mm", label: "outer corner radius (limited by the wall)", say: ["corner", "round"] },
+    cornerR: { default: 4, min: 0.5, max: 15, unit: "mm", label: "outer corner radius (limited by the wall)", say: ["corner", "round"], role: "round" },
   },
   things: [
     { names: ["dice tray", "dice rolling tray", "dnd dice tray", "dice rolling box", "rolling tray for dice"], title: "Dice tray",
@@ -40,26 +42,24 @@ export default {
       params: { width: 170, depth: 60, height: 20, cols: 4, rows: 1, scoop: 15 } },
   ],
   body: `
-// a rounded rectangle w x d, h tall, from the origin corner
-const rounded = (w, d, h, r) => hull(...[[r, r], [w - r, r], [r, d - r], [w - r, d - r]].map(([x, y]) =>
-  translate([x, y, 0], cylinder({ r, h, $fn: 32 }))));
+// a rounded rectangle w x d from the origin corner, its corners true arcs
+const rounded = (w, d, r) => path2d([r, 0], [w - r, 0], arcTo([w, r], { r }), [w, d - r], arcTo([w - r, d], { r }), [r, d], arcTo([0, d - r], { r }), [0, r], arcTo([r, 0], { r }));
 // the corners can only be as round as keeps 0.8 mm of wall outside the square compartments
 const rr = Math.max(0.5, Math.min(cornerR, width / 2 - 1, depth / 2 - 1, (Math.SQRT2 * wall - 0.8) / (Math.SQRT2 - 1)));
 const cw = (width - (cols + 1) * wall) / cols, cd = (depth - (rows + 1) * wall) / rows;
 const s = Math.max(0, Math.min(scoop, cd * 0.6, height - floor - 1));
+// the block: a chamfered bed edge and a rounded top edge all round the outside
+const bedC = Math.min(0.5, floor / 3, rr * 0.8), rimR = Math.min(wall * 0.4, rr * 0.8, 1);
+const block = fillet({ r: rimR, edges: "top" }, chamfer({ d: bedC, edges: "bottom" }, linearExtrude({ h: height }, rounded(width, depth, rr))));
 // one compartment's side profile: x runs front to back, y runs up; a quarter-round scoop at the front
-const scoopArc = Array.from({ length: 13 }, (_, i) => {
-  const a = Math.PI + (Math.PI / 2) * i / 12;
-  return [s + s * Math.cos(a), floor + s + s * Math.sin(a)];
-});
 const prof = s > 0.5
-  ? [[0, height + 1], ...scoopArc, [cd, floor], [cd, height + 1]]
-  : [[0, floor], [cd, floor], [cd, height + 1], [0, height + 1]];
+  ? path2d([0, height + 1], [0, floor + s], arcTo([s, floor], { center: [s, floor + s] }), [cd, floor], [cd, height + 1])
+  : polygon([[0, floor], [cd, floor], [cd, height + 1], [0, height + 1]]);
+const cell = rotate([0, 0, 90], rotate([90, 0, 0], linearExtrude({ h: cw }, prof)));
 const cells = [];
 for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
-  cells.push(translate([wall + c * (cw + wall), wall + r * (cd + wall), 0],
-    rotate([0, 0, 90], rotate([90, 0, 0], linearExtrude({ h: cw }, polygon(prof))))));
+  cells.push(translate([wall + c * (cw + wall), wall + r * (cd + wall), 0], cell));
 }
-return translate([-width / 2, -depth / 2, 0], difference(rounded(width, depth, height, rr), ...cells));
+return translate([-width / 2, -depth / 2, 0], difference(block, ...cells));
 `,
 };

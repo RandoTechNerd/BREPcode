@@ -1,7 +1,8 @@
 // A low wedge with one slot leaning back: it stands an album sleeve, a
-// trading card, a graded slab or a game case up for show. The slot is cut
-// into the wedge's side profile, which is printed lying on its side, so the
-// slot's walls print as plain vertical walls.
+// trading card, a graded slab or a game case up for show. The wedge has a
+// round nose, a round shoulder and an eased mouth on the slot, all true arcs
+// in its side profile, which is printed lying on its side, so the slot's
+// walls print as plain vertical walls; the rims of both flat faces are chamfered.
 
 export default {
   id: "media-stand",
@@ -27,6 +28,7 @@ export default {
     frontH: { default: 10, min: 4, max: 60, unit: "mm", label: "height at the front", say: ["front"] },
     backH: { default: 22, min: 6, max: 80, unit: "mm", label: "height at the back", say: ["back", "tall", "high", "height"] },
     slotDepth: { default: 14, min: 4, max: 60, unit: "mm", label: "slot depth", say: ["slot", "sink"] },
+    edgeR: { default: 3, min: 0, max: 6, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["now playing stand", "now playing vinyl stand", "vinyl record stand", "record display stand", "album display stand",
@@ -47,20 +49,42 @@ export default {
     { names: ["cd display stand", "cd stand", "album cd stand"], title: "CD display stand", spec: "media-cd-case", params: { depth: 50, backH: 20 } },
   ],
   body: `
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
 // side profile: x runs front to back, y runs up; printed lying on it, \`width\` thick
 const D = Math.max(depth, slotT + 20);
+const sideC = Math.min(edgeR / 3, frontH / 8, 0.8);        // chamfer on both flat faces
+const e = edgeR > sideC * 1.25 + 0.1 ? edgeR : 0;
 const a = lean * Math.PI / 180;
 const u = [Math.sin(a), Math.cos(a)];            // up the slot, leaning back
 const nb = [Math.cos(a), -Math.sin(a)];          // across the slot, toward the back
 const k = (backH - frontH) / D;
 const topY = (x) => frontH + k * x;
 const xs = Math.min(D - slotT - 6, Math.max(D * 0.45, slotT / 2 + 6));
-const B = [xs, Math.max(3, topY(xs) - slotDepth)];   // the slot's bottom centre
+// the slot's bottom centre, kept high enough that its lower corner leaves a floor
+const B = [xs, Math.max(2.5 + Math.sin(a) * slotT / 2, topY(xs) - slotDepth)];
 const Fb = [B[0] - nb[0] * slotT / 2, B[1] - nb[1] * slotT / 2];
 const Bb = [B[0] + nb[0] * slotT / 2, B[1] + nb[1] * slotT / 2];
 // where a line up the slot from P meets the top
 const hit = (P) => { const t = (frontH + k * P[0] - P[1]) / (u[1] - k * u[0]); return [P[0] + t * u[0], P[1] + t * u[1]]; };
-const outline = [[0, 0], [D, 0], [D, backH], hit(Bb), Bb, Fb, hit(Fb), [0, frontH]];
-return translate([-D / 2, -backH / 2, 0], linearExtrude({ h: width }, polygon(outline)));
+// a round nose at the front, a round shoulder at the back, an eased mouth on
+// the slot; the slot's bottom corners stay square so what it holds seats flat
+const mouthR = Math.min(e / 2, 1.5);
+const outline = [[0, 0, Math.min(e, frontH * 0.3)], [D, 0, e], [D, backH, Math.min(e * 1.5, backH * 0.3)], [...hit(Bb), mouthR], [...Bb, 0], [...Fb, 0],
+  [...hit(Fb), mouthR], [0, frontH, Math.min(e * 2.5, frontH * 0.6)]];
+const slab = linearExtrude({ h: width }, soft(outline, e));
+const piece = sideC >= 0.3 ? chamfer({ d: Math.min(sideC, 0.5), edges: "bottom" }, chamfer({ d: sideC, edges: "top" }, slab)) : slab;
+return translate([-D / 2, -backH / 2, 0], piece);
 `,
 };
