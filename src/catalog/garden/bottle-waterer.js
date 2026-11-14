@@ -32,6 +32,7 @@ export default {
     spikeL: { default: 90, min: 30, max: 180, unit: "mm", label: "spike length", say: ["long", "length"], more: ["longer"], less: ["shorter"] },
     holeD: { default: 2, min: 1, max: 4, unit: "mm", label: "outlet hole or slot width", say: ["hole", "outlet", "drip"] },
     roseD: { default: 60, min: 35, max: 110, unit: "mm", label: "rose diameter", say: ["across", "diameter", "wide"] },
+    edgeR: { default: 0.8, min: 0, max: 1.5, unit: "mm", label: "rim rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["self watering spike", "self watering stake", "plant watering stake"], title: "Self-watering spike" },
@@ -44,57 +45,60 @@ export default {
     { names: ["bottle watering can top", "bottle watering can", "seedling watering cap"], title: "Bottle watering can top", params: { style: "rose", roseD: 45, holeD: 1.2 } },
   ],
   body: `
-// Everything here is FLAT-FACED: rings of points hulled into cones and tubes,
-// n-gon prisms for the bores. A true (curved) revolve with a twelve-sided
-// socket cut out of it took the kernel 15 to 25 s per build; this builds in
-// well under a second and prints the same.
+// Everything here is cylinders and cones stacked on one axis, with the
+// twelve-sided socket cut as a prism. (One lathed profile with the socket cut
+// out of it took the kernel 15 to 25 s; stacked cones cut on their axis are quick.)
 const rb = neckD / 2 + fit;                               // the socket's flats sit here
-const Rs = rb / Math.cos(Math.PI / 12) + wall;            // outside of the socket
+const rc12 = rb / Math.cos(Math.PI / 12);                 // and its corners here
+const Rs = rc12 + wall;                                   // outside of the socket
 const k60 = Math.tan(60 * Math.PI / 180), k50 = Math.tan(50 * Math.PI / 180);
-const thin = Math.min(0.5, wall / 4);                     // a hulled ring is a thin slice (derived: not a slider)
-const ringPts = (r, n, turn) => { const o = []; for (let i = 0; i < n; i++) { const a = (turn || 0) + i * 2 * Math.PI / n; o.push([r * Math.cos(a), r * Math.sin(a)]); } return o; };
-const ring = (r, z0, h, n, turn) => translate([0, 0, z0], linearExtrude({ h }, polygon(ringPts(r, n || 48, turn))));
+const taper = (r1, r2, z0, z1) => translate([0, 0, z0], cylinder({ r1, r2, h: z1 - z0 }));
+const ngon = (r, n) => polygon(Array.from({ length: n }, (_, i) => [r * Math.cos((i + 0.5) * 2 * Math.PI / n), r * Math.sin((i + 0.5) * 2 * Math.PI / n)]));
 // the twelve-sided socket bore: its flats sit at rb and bite the thread
-const sock12 = (z0, h) => ring(rb / Math.cos(Math.PI / 12), z0, h, 12, Math.PI / 12);
+const sock12 = (z0, h) => translate([0, 0, z0], linearExtrude({ h }, ngon(rc12, 12)));
+const ease = Math.min(edgeR, wall / 3);                   // rims are broken by this much
 
 if (style === "rose") {
   // face down: perforated plate, a 50 degree cone up to the socket, socket open on top
   const Rr = Math.max(roseD / 2, Rs + 4), pt = 2;
   const zc = pt + (Rr - wall - rb) * k50;                 // inside of the cone reaches the socket here
   const zs = pt + (Rr - Rs) * k50;                        // outside of the cone reaches the socket wall here
-  // the face: a flat disc cut into parallel slots holeD wide
+  const zTop = zc + sockD;
+  // the face: parallel slots holeD wide, cut through a square plate (cheap) that is then trimmed round
   const rIn = Rr - wall - 1, sp = holeD * 3;
   const slots = [];
   for (let y = -Math.floor(rIn / sp) * sp; y <= rIn - holeD; y += sp) {
     const half = Math.sqrt(Math.max(0, rIn * rIn - (Math.abs(y) + holeD / 2) ** 2)) - 1.5;
     if (half > 2) slots.push(translate([-half, y - holeD / 2, -1], cube([2 * half, holeD, pt + 2])));
   }
-  const face = difference(ring(Rr, 0, pt), ...slots);
-  // the cone: a thin-walled frustum (outer hull minus inner hull), overlapping
-  // the face by half a millimetre; then the socket tube on top of it
-  const outerC = hull(ring(Rr, pt - thin, thin), ring(Rs, zs - thin, thin));
-  const innerC = hull(ring(Rr - wall + 1.5 / k50, pt - 1.5, thin), ring(rb, zc + thin, thin));
-  // the socket tube on top. The inner cone is cut from the frustum AND the
-  // tube together: cut from the frustum alone, the tube's solid base was left
-  // as a flat ceiling over the cone, a 45 degree overhang the print needs no supports for.
-  const sockTube = ring(Rs, zs - thin, zc + sockD - zs + thin);
-  const upperShell = difference(union(outerC, sockTube), innerC, sock12(zc, sockD + 1));
-  return union(face, upperShell);
+  const rim = ease >= 0.3 ? chamfer({ d: ease, edges: "bottom" }, cylinder({ r: Rr, h: pt + 0.5 })) : cylinder({ r: Rr, h: pt + 0.5 });
+  const face = intersection(difference(translate([-Rr - 1, -Rr - 1, 0], cube([2 * Rr + 2, 2 * Rr + 2, pt])), ...slots), rim);
+  // the body: the rim disc, the cone, the socket tube with its top rim broken
+  const tubeRaw = cylinder({ r: Rs, h: zTop - zs + 1 });
+  const sockTube = translate([0, 0, zs - 1], ease >= 0.3 ? chamfer({ d: ease, edges: "top" }, tubeRaw) : tubeRaw);
+  const solid = union(translate([0, 0, pt - 0.5], cylinder({ r: Rr, h: 0.5 })), taper(Rr, Rs, pt, zs), sockTube);
+  // hollowed by the inner cone, then the socket (cone first: it is the cheaper order)
+  const hollow = difference(difference(solid, taper(Rr - wall + 1.5 / k50, rb, pt - 1.5, zc)), sock12(zc - 0.5, sockD + 1.5));
+  return union(face, hollow);
 }
 
 // spike: point up, socket open on the bed, a 60 degree cone ceiling up to a water channel
-const rc = Math.max(2, holeD / 2 + 0.6);                  // the channel
-const rp = rc + wall;                                     // the spike tube
+const rch = Math.max(2, holeD / 2 + 0.6);                 // the channel
+const rp = rch + wall;                                    // the spike tube
 const zs = sockD + (Rs - rp) * k60;                       // top of the shoulder
 const tipR = holeD / 2 + 0.8, tipL = (rp - tipR) * 2.5;
 const zt = zs + spikeL;                                   // the point starts here
-// the outside is convex (socket, shoulder, tube, point), so one hull of three rings is it
-const outer = hull(ring(Rs, 0, sockD), ring(rp, zs, zt - zs), ring(tipR, zt + tipL - thin, thin, 24));
-const zch = sockD + (rb - rc) * k60;                      // the inside cone meets the channel
-const ceiling = hull(sock12(sockD - 0.01, thin), ring(rc, zch - thin, thin, 24));
-const zEnd = zt + tipL * (rp - rc - 1) / (rp - tipR);     // keep a millimetre of wall in the point
-const channel = ring(rc, zch - 0.01, zEnd - zch + 0.01, 24);
-const outlet = ring(holeD / 2, zEnd - 1, zt + tipL - zEnd + 2, 16);
-return difference(outer, sock12(-1, sockD + 1), ceiling, channel, outlet);
+// the outside: the socket (chamfered off the bed), one long taper from its
+// top to where the point starts (a stake that wedges into the soil), the point
+const sockRaw = cylinder({ r: Rs, h: sockD });
+const outer = union(ease >= 0.3 ? chamfer({ d: ease, edges: "bottom" }, sockRaw) : sockRaw,
+  taper(Rs, rp, sockD, zt), taper(rp, tipR, zt, zt + tipL));
+const zch = sockD + (rc12 - rch) * k60;                   // the inside cone meets the channel
+const zEnd = zt + tipL * (rp - rch - 1) / (rp - tipR);    // keep a millimetre of wall in the point
+// cut in this order: the cone ceiling, the socket, the channel, the outlet
+let spike = difference(outer, taper(rc12, rch, sockD - 0.01, zch));
+spike = difference(spike, sock12(-1, sockD + 1));
+spike = difference(spike, translate([0, 0, zch - 0.5], cylinder({ r: rch, h: zEnd - zch + 0.5 })));
+return difference(spike, translate([0, 0, zEnd - 1], cylinder({ r: holeD / 2, h: zt + tipL - zEnd + 2 })));
 `,
 };

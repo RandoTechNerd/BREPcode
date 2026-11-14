@@ -1,7 +1,9 @@
 // Pot feet: small curved risers that lift a pot off a deck or saucer so it
 // drains and the floor underneath can breathe. Each foot is a slice of the
 // ring under the pot's edge, with a lip on the outside that keeps the pot
-// from sliding off. Plan outlines extruded straight up; a set prints in a row.
+// from sliding off. Plan outlines of true arcs with rounded corners, extruded
+// straight up; the rims of the pad and the lip are chamfered.
+// A set prints in a row.
 
 export default {
   id: "pot-feet",
@@ -24,6 +26,7 @@ export default {
     footD: { default: 30, min: 15, max: 60, unit: "mm", label: "how far it reaches under the pot", say: ["deep", "under"] },
     lipH: { default: 4, min: 0, max: 12, unit: "mm", label: "outer lip height (0 = none)", say: ["lip"] },
     count: { default: 3, min: 1, max: 8, unit: "count", label: "how many feet", say: ["feet", "foot", "riser", "toe", "lifter"] },
+    edgeR: { default: 3, min: 0, max: 6, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["invisible pot feet", "hidden pot risers", "low pot risers"], title: "Hidden pot risers", params: { lift: 8, lipH: 0, footW: 25, footD: 25 } },
@@ -38,13 +41,37 @@ const r = potD / 2;
 const lipT = lipH > 0 ? 3 : 0;
 const ro = r + 0.5 + lipT, ri = Math.max(ro - footD, ro * 0.3);   // the foot's outer and inner radius
 const half = Math.min(1.2, footW / 2 / ro);              // its half angle round the pot
-// a slice of a ring, from radius a to b
-const slice = (a, b, n = 16) => polygon([
-  ...Array.from({ length: n + 1 }, (_, i) => { const t = -half + 2 * half * i / n; return [b * Math.cos(t), b * Math.sin(t)]; }),
-  ...Array.from({ length: n + 1 }, (_, i) => { const t = half - 2 * half * i / n; return [a * Math.cos(t), a * Math.sin(t)]; }),
-]);
-const pad = linearExtrude({ h: lift }, slice(ri, ro));
-const one = lipH > 0 ? union(pad, linearExtrude({ h: lift + lipH }, slice(r + 0.5, ro))) : pad;
+// A slice of a ring from radius a to b, as true arcs, its four corners
+// rounded: ca at the inner pair, cb at the outer pair (under 0.3 = sharp).
+const slice = (a, b, ca, cb) => {
+  const at = (rad, t) => [rad * Math.cos(t), rad * Math.sin(t)], O = [0, 0];
+  const ci = Math.min(ca, (b - a) * 0.45, a * Math.sin(half) * 0.6), co = Math.min(cb, (b - a) * 0.45, b * Math.sin(half) * 0.4);
+  const inner = ci >= 0.3
+    ? [at(Math.sqrt(a * (a + 2 * ci)), half), arcTo(at(a, half - Math.asin(ci / (a + ci))), { r: ci }),
+      arcTo(at(a, -half + Math.asin(ci / (a + ci))), { center: O, cw: true }), arcTo(at(Math.sqrt(a * (a + 2 * ci)), -half), { r: ci })]
+    : [at(a, half), arcTo(at(a, -half), { center: O, cw: true })];
+  const outer = co >= 0.3
+    ? [at(Math.sqrt(b * (b - 2 * co)), -half), arcTo(at(b, -half + Math.asin(co / (b - co))), { r: co }),
+      arcTo(at(b, half - Math.asin(co / (b - co))), { center: O }), arcTo(at(Math.sqrt(b * (b - 2 * co)), half), { r: co })]
+    : [at(b, -half), arcTo(at(b, half), { center: O })];
+  return path2d(...outer, ...inner);
+};
+// the pad: plan corners rounded, top rim broken, foot chamfered off the bed
+// (a corner radius smaller than the chamfers is no use: below that it is sharp)
+const cr = edgeR >= 0.8 ? edgeR : 0;
+const step = lipH > 0 && cr > 0 ? 0.5 : 0;               // the lip stands this far in from the pad's edge
+const bedC = Math.min(0.6, lift / 5), topC = Math.min(edgeR / 2, lift / 4, 1.2);
+let pad = chamfer({ d: bedC, edges: "bottom" }, linearExtrude({ h: lift }, slice(ri, ro + step, cr, lipH > 0 ? Math.min(cr, 1.2 + step) : cr)));
+if (topC >= 0.3) pad = chamfer({ d: topC, edges: "top" }, pad);
+let one = pad;
+if (lipH > 0) {
+  // the lip: its own rounded slice standing in the pad, its top rims broken
+  // (a chamfer: a fillet round so thin a strip takes the kernel seconds)
+  const lr = Math.min(cr, 1.2), sink = Math.min(1, lift / 3);
+  const lipRaw = linearExtrude({ h: lipH + sink }, slice(r + 0.5, ro, lr, lr));
+  const tc = Math.min(edgeR, 0.8, lipH * 0.45);
+  one = union(pad, translate([0, 0, lift - sink], tc >= 0.3 ? chamfer({ d: tc, edges: "top" }, lipRaw) : lipRaw));
+}
 const pitch = footW + 8;
 return group(...Array.from({ length: count }, (_, i) => translate([-(ri + ro) / 2, (i - (count - 1) / 2) * pitch, 0], one)));
 `,

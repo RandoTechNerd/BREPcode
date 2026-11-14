@@ -1,8 +1,9 @@
 // A hose guide: a spool that drops over a stake or rebar at the corner of a
-// bed, so a dragged hose rolls past instead of flattening the plants. A
-// lathed hourglass printed upright: the lower flange slopes in (no
-// overhang at any angle), the upper one flares out at 50 degrees. Capped,
-// it also covers the sharp end of a rebar stake.
+// bed, so a dragged hose rolls past instead of flattening the plants. One
+// lathed hourglass section, bore included, printed upright: the lower flange
+// slopes in (no overhang at any angle), the upper one flares out at 50
+// degrees. The rims the hose drags over are rounded and the waist sweeps
+// into the flanges. Capped, it also covers the sharp end of a rebar stake.
 
 export default {
   id: "hose-guide",
@@ -27,6 +28,7 @@ export default {
     flangeH: { default: 6, min: 3, max: 20, unit: "mm", label: "flange thickness", say: ["thick"] },
     top: { default: "capped", unit: "choice", choices: ["capped", "open"], label: "top",
       words: { open: ["open top", "through hole", "open"], capped: ["capped", "closed top", "cap"] } },
+    edgeR: { default: 2.5, min: 0, max: 5, unit: "mm", label: "rim rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["hose roller", "spinning hose guide", "hose guide roller"], title: "Hose roller", params: { waistD: 50, flangeD: 80, top: "open" } },
@@ -43,14 +45,31 @@ const fh = Math.min(flangeH, height / 4);
 const k = Math.tan(50 * Math.PI / 180);
 const dr = Math.min(rf - rw, (height - 2 * fh - 2) / (1 + k));   // how far the flanges stand out
 const z1 = fh + dr, z3 = height - fh, z2 = z3 - dr * k;
-const spool = revolve(360, polygon([
-  [0, 0], [rw + dr, 0], [rw + dr, fh], [rw, z1], [rw, z2], [rw + dr, z3], [rw + dr, height], [0, height],
-]));
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// one lathed section, bore included. The flange rims are rounded (the hose
+// drags over them), the waist sweeps into both flanges, the foot is chamfered
+// off the bed and the bore has a lead-in for the stake.
+const ro = rw + dr, sweep = Math.min(4 * edgeR, dr);
+const bedC = Math.min(0.6, fh / 4), lead = Math.min(1, (ro - rb) / 4);
+const outside = [[rb + lead, 0, 0], [ro - bedC, 0, 0], [ro, bedC, 0], [ro, fh], [rw, z1, sweep], [rw, z2, sweep], [ro, z3], [ro, height]];
 // a blind bore from below ends in a steep cone (no flat ceiling); open goes right through
 const coneH = rb * 1.2;
-const boreTop = top === "open" ? height + 1 : Math.max(10, height - 3 - coneH);
-const cuts = [translate([0, 0, -1], cylinder({ r: rb, h: boreTop + 1, $fn: 32 }))];
-if (top !== "open") cuts.push(translate([0, 0, boreTop - 0.01], cylinder({ r1: rb, r2: 0.2, h: coneH, $fn: 32 })));
-return difference(spool, ...cuts);
+const boreTop = Math.max(10, height - 3 - coneH);
+const inside = top === "open"
+  ? [[rb + lead, height, 0], [rb, height - lead, 0], [rb, lead, 0]]
+  : [[0, height, 0], [0, boreTop + coneH, 0], [rb, boreTop, 0], [rb, lead, 0]];
+return revolve(360, soft([...outside, ...inside], edgeR));
 `,
 };

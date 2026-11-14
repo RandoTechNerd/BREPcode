@@ -1,6 +1,7 @@
 // Plant markers: a blank label paddle on a pointed stake, printed flat, with
-// a shallow recess to write in or stick a label into. One outline, extruded;
-// a set of them prints in a row.
+// a shallow recess to write in or stick a label into. One outline of lines
+// and true arcs (round label corners, a swept shoulder, a blunted point),
+// extruded, with the rims of both faces chamfered; a set prints in a row.
 
 export default {
   id: "plant-marker",
@@ -24,6 +25,7 @@ export default {
     thick: { default: 2.4, min: 1.6, max: 5, unit: "mm", label: "thickness", say: ["thick", "thickness"], more: ["thicker", "stronger"], less: ["thinner"] },
     recess: { default: 0.6, min: 0, max: 1.2, unit: "mm", label: "writing panel depth (0 = flat)", say: ["recess", "panel"] },
     count: { default: 3, min: 1, max: 10, unit: "count", label: "how many", say: ["marker", "label", "tag", "stake", "sign"] },
+    edgeR: { default: 4, min: 0, max: 10, unit: "mm", label: "label corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft", "corner"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["herb marker", "herb label", "herb garden marker"], title: "Herb marker", params: { labelW: 50, labelH: 20, stakeL: 80 } },
@@ -36,29 +38,40 @@ export default {
     { names: ["tree label", "fruit tree label"], title: "Tree label", params: { labelW: 90, labelH: 40, stakeL: 200, stakeW: 16, thick: 3.5, count: 1 } },
   ],
   body: `
-const r = Math.min(4, labelH / 3, labelW / 4);           // label corner radius
+const r = Math.min(edgeR, labelH / 3, labelW / 4);       // label corner radius
 const sw = Math.min(stakeW, labelW - 2 * r - 1);          // the stake is never wider than the label
 const tip = Math.min(sw * 1.5, stakeL * 0.4);             // length of the point
 const y0 = stakeL;                                        // the label starts where the stake ends
-const arc = (cx, cy, rr, a0, a1, n = 8) => Array.from({ length: n + 1 }, (_, i) => {
-  const t = a0 + (a1 - a0) * i / n;
-  return [cx + rr * Math.cos(t), cy + rr * Math.sin(t)];
-});
-const hw = labelW / 2, P = Math.PI;
-const outline = [
-  [0, 0], [sw / 2, tip], [sw / 2, y0],
-  ...arc(hw - r, y0 + r, r, -P / 2, 0), ...arc(hw - r, y0 + labelH - r, r, 0, P / 2),
-  ...arc(-hw + r, y0 + labelH - r, r, P / 2, P), ...arc(-hw + r, y0 + r, r, P, 1.5 * P),
-  [-sw / 2, y0], [-sw / 2, tip],
-];
-let one = linearExtrude({ h: thick }, polygon(outline));
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+const hw = labelW / 2;
+// one outline: a blunted point, the stake, a swept shoulder into the label, round label corners
+const neck = Math.min(r, (labelW - sw) / 4);
+const nose = edgeR > 0 ? Math.min(1, sw / 5) : 0;         // the point is blunted by this radius...
+const reach = nose * (Math.hypot(sw / 2, tip) / (sw / 2) - 1);   // ...and drawn this much longer, so the stake keeps its length
+const outline = soft([
+  [0, -reach, nose], [sw / 2, tip, 0], [sw / 2, y0, neck], [hw, y0], [hw, y0 + labelH],
+  [-hw, y0 + labelH], [-hw, y0], [-sw / 2, y0, neck], [-sw / 2, tip, 0],
+], r);
+// both faces get their rims broken, so it is kind to fingers and leaves no flange on the bed
+const c = Math.min(0.4, thick / 5, edgeR);
+const flat = linearExtrude({ h: thick }, outline);
+let one = c >= 0.2 ? chamfer({ d: c, edges: "bottom" }, chamfer({ d: c, edges: "top" }, flat)) : flat;
 const m = 3, rp = Math.max(1, r - 1.5);                   // the writing panel, 3 mm in from the edge
 if (recess > 0 && thick - recess >= 0.8 && labelH - 2 * m > 4) {
-  const panel = [
-    ...arc(hw - m - rp, y0 + m + rp, rp, -P / 2, 0), ...arc(hw - m - rp, y0 + labelH - m - rp, rp, 0, P / 2),
-    ...arc(-hw + m + rp, y0 + labelH - m - rp, rp, P / 2, P), ...arc(-hw + m + rp, y0 + m + rp, rp, P, 1.5 * P),
-  ];
-  one = difference(one, translate([0, 0, thick - recess], linearExtrude({ h: recess + 1 }, polygon(panel))));
+  const panel = soft([[hw - m, y0 + m], [hw - m, y0 + labelH - m], [-hw + m, y0 + labelH - m], [-hw + m, y0 + m]], edgeR > 0 ? rp : 0);
+  one = difference(one, translate([0, 0, thick - recess], linearExtrude({ h: recess + 1 }, panel)));
 }
 const pitch = labelW + 6;
 return group(...Array.from({ length: count }, (_, i) => translate([(i - (count - 1) / 2) * pitch, -(stakeL + labelH) / 2, 0], one)));

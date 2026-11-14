@@ -1,6 +1,8 @@
 // A plant clip: two C-shaped rings back to back, one snapping onto a stake
 // or cane, the other closing round a stem. Printed flat, so the rings flex
-// in the plane they open in. With a big stem ring it is a support hoop.
+// in the plane they open in. Each C is one outline of true arcs with a full
+// round nose on every jaw tip, and the rims of the band are chamfered, so
+// nothing sharp touches the stem. With a big stem ring it is a support hoop.
 
 export default {
   id: "plant-clip",
@@ -25,6 +27,7 @@ export default {
     height: { default: 8, min: 4, max: 20, unit: "mm", label: "clip height", say: ["tall", "high", "height", "thick"] },
     stemGap: { default: 0.6, min: 0, max: 0.9, unit: "ratio", label: "stem loop opening (0 = closed)", say: ["opening"] },
     stakeGap: { default: 0.75, min: 0, max: 0.9, unit: "ratio", label: "stake opening (0 = closed)", say: ["snap"] },
+    edgeR: { default: 0.8, min: 0, max: 2, unit: "mm", label: "rim rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["tomato clip", "tomato plant clip", "tomato stake clip", "tomato support clip"], title: "Tomato clip", params: { stemD: 18, stakeD: 11 } },
@@ -37,21 +40,34 @@ export default {
     { names: ["houseplant support ring", "monstera support ring"], title: "Houseplant support ring", params: { stemD: 120, stakeD: 10, ringW: 4, stemGap: 0.15 } },
   ],
   body: `
-// a C: a ring band of inner radius ri, opening a chord g wide, facing angle face
-const C = (ri, w, g, face, n = 48) => {
-  const ro = ri + w;
-  if (g <= 0) return difference(cylinder({ r: ro, h: height, $fn: n }), translate([0, 0, -1], cylinder({ r: ri, h: height + 2, $fn: n })));
-  const ai = Math.asin(Math.min(0.95, g / 2 / ri)), ao = Math.asin(Math.min(0.95, g / 2 / ro));
-  const pts = [];
-  for (let i = 0; i <= n; i++) { const t = face + ao + (2 * Math.PI - 2 * ao) * i / n; pts.push([ro * Math.cos(t), ro * Math.sin(t)]); }
-  for (let i = n; i >= 0; i--) { const t = face + ai + (2 * Math.PI - 2 * ai) * i / n; pts.push([ri * Math.cos(t), ri * Math.sin(t)]); }
-  return linearExtrude({ h: height }, polygon(pts));
+const ease = Math.min(edgeR, ringW / 3, height / 4);     // how much the band's rims are broken
+const bedC = Math.min(0.5, height / 8);                  // the bed side gets a smaller chamfer
+// a C: a ring band of inner radius ri, its two jaw tips g apart, opening toward
+// +x. The outline is true arcs and each tip is a full round nose, so nothing
+// sharp meets a stem and the stake has a lead-in. A closed ring is lathed.
+const C = (ri, w, g) => {
+  const ro = ri + w, rm = ri + w / 2;
+  if (g <= 0) {
+    return ease >= 0.3
+      ? revolve(360, polygon([[ri + ease, 0], [ro - ease, 0], [ro, ease], [ro, height - ease], [ro - ease, height], [ri + ease, height], [ri, height - ease], [ri, ease]]))
+      : revolve(360, polygon([[ri, 0], [ro, 0], [ro, height], [ri, height]]));
+  }
+  const am = Math.asin(Math.min(0.95, (g + w) / 2 / rm));  // the noses sit here, g between them
+  const ca = Math.cos(am), sa = Math.sin(am), O = [0, 0];
+  const band = linearExtrude({ h: height }, path2d(
+    [ro * ca, ro * sa], arcTo([-ro, 0], { center: O }), arcTo([ro * ca, -ro * sa], { center: O }),
+    arcTo([ri * ca, -ri * sa], { center: [rm * ca, -rm * sa] }),
+    arcTo([-ri, 0], { center: O, cw: true }), arcTo([ri * ca, ri * sa], { center: O, cw: true }),
+    arcTo([ro * ca, ro * sa], { center: [rm * ca, rm * sa] })));
+  return ease >= 0.3 ? chamfer({ d: Math.min(ease, bedC), edges: "bottom" }, chamfer({ d: ease, edges: "top" }, band)) : band;
 };
 const rs = stakeD / 2, rt = stemD / 2;
 const d = rs + ringW + rt + ringW * 0.5 + 1.5;            // centre to centre, with a short neck
-const neck = translate([rs + ringW * 0.5, -Math.max(ringW, 3) / 2, 0], cube([d - rs - rt - ringW * 1, Math.max(ringW, 3), height]));
-const stake = C(rs, ringW, stakeGap * stakeD, Math.PI);
-const stem = translate([d, 0, 0], C(rt, ringW, stemGap * stemD, 0, stemD > 60 ? 96 : 48));
+const nw = Math.max(ringW, 3), nl = d - rs - rt - ringW;
+const bar = translate([rs + ringW * 0.5, -nw / 2, 0], cube([nl, nw, height]));
+const neck = ease >= 0.3 ? chamfer({ d: Math.min(ease, bedC), edges: "bottom" }, chamfer({ d: ease, edges: "top" }, bar)) : bar;
+const stake = rotate([0, 0, 180], C(rs, ringW, stakeGap * stakeD));
+const stem = translate([d, 0, 0], C(rt, ringW, stemGap * stemD));
 return translate([-d / 2, 0, 0], union(stake, neck, stem));
 `,
 };
