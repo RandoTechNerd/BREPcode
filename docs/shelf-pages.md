@@ -17,26 +17,36 @@ name) and /lab are a web of category balls round Breppy, drawn over the app by
   grows toward the pointer.
 - **Card**: hovering a model grows that little ball into its card (beside the
   bloom, on the side facing the middle), draws the model big in white on the
-  background, and pulls the other models back. Heading for another model
-  hands the card over; the card shrinks as the pointer leaves it.
+  background, and pulls the other models back. Everything behind the bloom
+  goes dark and a little soft (the `.sh-dim` veil; the layer order is in the
+  CSS comment above it). Heading for another model hands the card over; the
+  card shrinks as the pointer leaves it. A bloom in the middle of a narrower
+  window slides over to leave the card room; a bloom too big for the window
+  is not opened on hover at all (the click, the list, is the way in).
 - **Pick**: a card, a model or a list row "flushes" through Breppy's whirlpool:
   a catalog design goes on the plate with its sliders (Params) forward, not
   the editor; a generator opens its own window (cookie cutter, squeezer,
-  makeup tray, tube rack, funnel holder). `?shelf` comes off the address.
+  makeup tray, tube rack, funnel holder, Easy cap). `?shelf` comes off the
+  address. If the app never answers, the whirlpool gives up after 8 s.
 - **List**: clicking a ball turns it into a stacked list, the ball waiting at
   the side (it swells as the pointer comes back). Back: the ball, "back to
-  all" under it, the arrow at the top left, or Escape. Enter in the search
-  lists every match.
+  all" under it, the arrow at the top left, or Escape. The search looks
+  through every model whatever shelf is showing; Enter lists the matches,
+  Escape in the box clears it first.
 - **Breppy**: each ball owns the space nearest it; his pose follows the area
   the pointer is in (monster truck for Car & bike, periscope for Bathroom,
   headset for Gaming, safety goggles all over /lab...), through an in-between
   move when the kind of pose changes (he dives before the periscope, speeds
   off before he flies or drives). He grows as the pointer nears him, leans
-  toward it and faces the way it moves.
-- **Phone / no hover**: Breppy on top, the balls in a scrolling grid; a tap
-  goes straight to the full-width list.
+  toward it and faces the way it moves. With a bloom open he stays on screen
+  (`settle()`): in the middle if it is clear, otherwise the freest corner,
+  small, with a small bubble. A model picked: he hops, leans toward the card
+  and "notices" (shades slide down on Wall, goggles go up on /lab).
+- **Phone / no hover**: Breppy on top, small balls in a grid (all 19 fit a
+  phone screen); a tap goes straight to the full-width list.
 - **Keyboard**: balls and rows are buttons (Enter opens), Escape steps back,
-  focus goes to the first row of a list. Reduced motion skips the flush and
+  focus goes to the first row of a list. The little model balls of a bloom
+  are pointer-only (not tab stops): the list is the keyboard's way in. Reduced motion skips the flush and
   the transitions.
 
 ## Files
@@ -55,8 +65,17 @@ name) and /lab are a web of category balls round Breppy, drawn over the app by
   "lab generators" open the shelves; the Toolbox tip's More has a "Browse
   every model" link.
 
+## Easy cap
+
+Easy cap (`../EasyCap`, its own Vite app like the tube rack and funnel
+holder) is a Toolbox tool now: `TOOLAPPS.cap`, a row under Accessible
+models, and `g-cap` on the shelves. Its `src/embed.js` posts the cap to the
+plate as you change it. The host needs `EasyCap/dist` at `public/brep/cap/`
+(with a `/cap` page); without it the Toolbox window is empty.
+`scripts/shelf-check.cjs` checks the plate build when `dist-site/cap` exists.
+
 ## Known limits
 
-- Easy cap (brepcode.com/cap) is not on the shelves: it is a separate host
-  page, not a generator inside the app.
 - The generator drawings are hand-drawn, not traced.
+- Between about 760 and 1100 px wide the card can still overlap part of a
+  big bloom (there is no room beside it); the models pull back from it.

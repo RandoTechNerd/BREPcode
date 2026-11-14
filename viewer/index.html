@@ -3800,6 +3800,15 @@
               <span><b>Eye drop squeezer <small class="beta">new</small></b><small>sized to your bottle: paddles, finger grip or table press</small></span>
               <img class="mk-thumb" id="squeezer-thumb" alt="" hidden />
             </button>
+            <button id="cap-row" data-toolapp="cap">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+                   stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 8.5h8v5H4z" />
+                <path d="M4 10.5h8" />
+                <circle cx="8" cy="5" r="2.6" />
+              </svg>
+              <span><b>Easy cap <small class="beta">new</small></b><small>an easy-open cap with a handle: glue sticks, pill bottles, jars</small></span>
+            </button>
           </div>
           <!-- Cookie cutter. Last of the actions, and the only one with a
                submenu: what it can offer depends on whether there is already
@@ -6459,6 +6468,7 @@
     document.querySelectorAll(".theme-chip").forEach((chip) =>
       chip.addEventListener("click", () => {
         matUserBg = false;                 // a theme owns the background again
+        if (typeof mat !== "undefined") mat.stageBg = false;
         mat.bg = THEMES[chip.dataset.theme]?.bg != null
           ? "#" + THEMES[chip.dataset.theme].bg.toString(16).padStart(6, "0") : mat.bg;
         applyTheme(chip.dataset.theme);
@@ -8148,8 +8158,13 @@
         fillLight.intensity *= st.direct;
         stageSky.groundColor.set(st.ground);
         stageFloor.material.opacity = st.shadow;
-        scene.background.set(st.bg);
-        if (grid) grid.visible = false;
+        // The studio brings its own backdrop and hides the floor grid, but a
+        // background or grid the user picks while on it wins (mat.stageBg /
+        // mat.stageGrid, cleared when a stage is chosen). Without this the
+        // default stage silently swallowed every Background and Grid choice.
+        scene.background.set(mat.stageBg ? mat.bg : st.bg);
+        if (window.brepscriptApplyGrid) window.brepscriptApplyGrid();
+        else if (grid) grid.visible = false;
         fitStage();
       }
       // A studio shows the object, not its construction: the CAD edge lines
@@ -8157,7 +8172,10 @@
       // inked for the surface they are drawn on.
       try { outlineGroup.visible = !st; } catch { /* the outlines are set up further down the page (they ask stageOn() when they are) */ }
       try {
-        const ink = st?.ink ?? null;
+        // a backdrop the user picked on a studio inks the dimensions for ITS
+        // brightness: dark lines on a navy backdrop vanished
+        let ink = st?.ink ?? null;
+        if (st && mat.stageBg) { const c = new THREE.Color(mat.bg); ink = (0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b) > 0.45 ? "#20242c" : null; }
         if (stageInk !== ink) {
           stageInk = ink;
           dimMaterial.color.set(ink ?? DIM_INK);
@@ -8483,17 +8501,23 @@
       const stored = (() => {
         try { return JSON.parse(localStorage.getItem("brepcode-grid") || "{}"); } catch { return {}; }
       })();
-      showBox.checked = stored.show !== false;
+      // wantShow is the remembered preference; the box shows what you SEE, so
+      // on a studio (which hides the floor) it reads unchecked until you tick it
+      let wantShow = stored.show !== false;
+      showBox.checked = wantShow;
       axesBox.checked = stored.axes !== false;
       styleSel.value = ["walls", "lattice"].includes(stored.style) ? stored.style : "floor";
 
       const applyGrid = () => {
-        if (grid) grid.visible = showBox.checked && !gridExploded && !stageOn();
+        // on a studio the grid shows only once you ask for it there
+        const floorOn = wantShow && !gridExploded && (!stageOn() || !!mat.stageGrid);
+        showBox.checked = wantShow && (!stageOn() || !!mat.stageGrid);
+        if (grid) grid.visible = floorOn;
         if (grid && gridStyle !== styleSel.value) { gridStyle = styleSel.value; addGrid3D(gridTheme(THEMES[currentTheme] ?? THEMES.dark)); }
-        axisLabelsOn = axesBox.checked && showBox.checked && !gridExploded;   // markers belong to the floor
+        axisLabelsOn = axesBox.checked && floorOn;   // markers belong to the floor
         buildAxisLabels();
         localStorage.setItem("brepcode-grid",
-          JSON.stringify({ show: showBox.checked, axes: axesBox.checked, style: styleSel.value, ...(gridColor ? { color: gridColor } : {}) }));
+          JSON.stringify({ show: wantShow, axes: axesBox.checked, style: styleSel.value, ...(gridColor ? { color: gridColor } : {}) }));
       };
       // the grid's colour: a picker, and a way back to the theme's own
       const colIn = $("grid-color"), colReset = $("grid-color-reset");
@@ -8501,19 +8525,22 @@
         colIn.value = gridColor || "#" + (THEMES[currentTheme] ?? THEMES.dark).grid1.toString(16).padStart(6, "0");
         colReset.hidden = !gridColor;
       };
-      colIn.addEventListener("input", () => { gridColor = colIn.value; rebuildGrid(); applyGrid(); paintGridColor(); });
+      // touching any grid control on a studio stage means "show me the grid"
+      const askGrid = () => { if (stageOn() && !mat.stageGrid) { mat.stageGrid = true; saveMat(); } };
+      colIn.addEventListener("input", () => { askGrid(); gridColor = colIn.value; rebuildGrid(); applyGrid(); paintGridColor(); });
       colReset.addEventListener("click", () => { gridColor = null; rebuildGrid(); applyGrid(); paintGridColor(); });
       document.querySelectorAll(".theme-chip").forEach((c) => c.addEventListener("click", () => setTimeout(paintGridColor, 0)));
       paintGridColor();
-      showBox.addEventListener("change", applyGrid);
-      axesBox.addEventListener("change", applyGrid);
-      styleSel.addEventListener("change", applyGrid);
+      showBox.addEventListener("change", () => { wantShow = showBox.checked; if (wantShow) askGrid(); applyGrid(); });
+      axesBox.addEventListener("change", () => { askGrid(); applyGrid(); });
+      styleSel.addEventListener("change", () => { askGrid(); applyGrid(); });
       window.brepscriptApplyGrid = applyGrid;
       // Breppy changes the grid when asked ("make the grid white", "hide the grid")
       window.brepscript = window.brepscript || {};
       window.brepscript.setGrid = ({ color, show } = {}) => {
+        if (color || show === true) askGrid();
         if (color) { gridColor = color; rebuildGrid(); paintGridColor(); }
-        if (typeof show === "boolean") showBox.checked = show;
+        if (typeof show === "boolean") wantShow = show;
         applyGrid();
       };
       applyGrid();
@@ -8544,7 +8571,7 @@
 
     function pickSwatch(key, c) {
       mat[key] = c;
-      if (key === "bg") matUserBg = true;
+      if (key === "bg") { matUserBg = true; mat.stageBg = true; }   // shows on a studio stage too
       // choosing a glow colour with the strength at zero would look like nothing
       // happened — give it a visible default the slider can then fine-tune
       if (key === "emissive" && !(mat.emissiveInt > 0)) mat.emissiveInt = 0.9;
@@ -8830,6 +8857,8 @@
     // feel like a dial rather than a setting.
     $("mat-stage").addEventListener("change", (e) => {
       mat.stage = e.target.value;
+      mat.stageBg = false;      // a stage you just picked shows its own backdrop
+      mat.stageGrid = false;    // and its own floor (the studios: no grid)
       saveMat();
       applyMaterialNow();
     });
@@ -18715,7 +18744,8 @@ ${joined}${SITE_TAIL}`), joined);
         // grid is scaffolding for building and it is in the way of looking.
         // The checkbox is still there for anyone who wants it back.
         const showBox = $("grid-show");
-        if (showBox?.checked) { showBox.checked = false; showBox.dispatchEvent(new Event("change")); }
+        if (window.brepscript?.setGrid) window.brepscript.setGrid({ show: false });
+        else if (showBox?.checked) { showBox.checked = false; showBox.dispatchEvent(new Event("change")); }
         // A claim link is a share link with a name written on the front. The
         // model is loading either way; the claim runs alongside it, not after,
         // because the answer is what the user came here for.
@@ -22323,6 +22353,7 @@ let SIMPLIFY_TARGET = 10000;
       if (id === "g-makeup") return openMakeupTray();
       if (id === "g-tuberack") return openToolApp("tuberack");
       if (id === "g-funnel") return openToolApp("funnel");
+      if (id === "g-cap") return openToolApp("cap");
       const [cat, schema] = await Promise.all([import("../src/catalog/index.js"), import("../src/catalog/schema.js")]);
       const fam = cat.familyById(id);
       if (!fam) return;
@@ -22540,8 +22571,9 @@ let SIMPLIFY_TARGET = 10000;
     const TOOLAPPS = {
       funnel: { title: "Trash can funnel holder", sub: "hooks over the rim, holds your funnel", plateSub: "built on the plate as you change it" },
       tuberack: { title: "Lab tube rack", sub: "mix tube sizes row by row, four styles", plateSub: "built on the plate as you change it" },
+      cap: { title: "Easy cap", menu: "Accessible models", sub: "an easy-open cap with a handle, sized to your lid", plateSub: "built on the plate as you change it" },
     };
-    // ?funnel=1 / ?tuberack=1 (or #funnel / #tuberack): which tool to open at once
+    // ?funnel=1 / ?tuberack=1 / ?cap=1 (or #funnel / #tuberack / #cap): which tool to open at once
     function toolAppRequested() {
       for (const L of hostLocations()) {
         for (const key of Object.keys(TOOLAPPS)) {
@@ -22583,7 +22615,7 @@ let SIMPLIFY_TARGET = 10000;
       const rows = m.parts.map((p, i) => `  ${JSON.stringify(String(p.name || `Part ${i + 1}`).slice(0, 60))}: { shape: importedMesh(${JSON.stringify(p.file)}), color: "${String(p.color).replace(/[^#\w]/g, "")}" },`);
       const spool = m.parts.find((p) => typeof p.spool === "string" && /^[\w-]+$/.test(p.spool))?.spool;
       return `// ${String(m.title || t.title).replace(/\s+/g, " ").slice(0, 80)}\n${spool ? `// filament: ${spool}\n` : ""}`
-        + `// Made in Toolbox › Lab › ${t.title}, which rewrites this as you change it.\n`
+        + `// Made in Toolbox › ${t.menu || "Lab"} › ${t.title}, which rewrites this as you change it.\n`
         + `return assembly({\n${rows.join("\n")}\n});\n`;
     };
     async function showToolAppModel(m) {

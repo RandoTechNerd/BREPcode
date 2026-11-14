@@ -33,6 +33,10 @@ const cases = [
   ["show me all the models", "shelf"],
   ["the accessibility stuff", "shelf"],
   ["lab generators", "shelf"],
+  ["browse", "shelf"],
+  ["show me the catalog", "shelf"],
+  ["a box with all the parts separated", "make"],
+  ["a catalog stand for my desk", "make"],
   ["", "none"],
 ];
 
