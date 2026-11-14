@@ -248,8 +248,30 @@ function style() {
   .bp-mini .bp-boat.hop { animation: bp-hop2 .9s ease-in-out both; }
   @keyframes bp-hop2 { 0%,100% { transform: none; } 40% { transform: translateY(-30px) rotate(-6deg); } 70% { transform: translateY(-8px) rotate(3deg); } }
   .bp-cap { margin: 8px 0 6px; font: 600 12.5px system-ui, sans-serif; color: #dfe7f6; text-shadow: 0 1px 3px rgba(0,0,0,.6);
-    padding: 3px 9px; border-radius: 8px; background: rgba(12,16,26,.55); }
-  .bp-mini .bp-search { margin: 0; width: 100%; box-sizing: border-box; background: rgba(10,14,24,.9); }
+    padding: 3px 9px; border-radius: 8px; background: rgba(12,16,26,.9); }
+  .bp-mini .bp-search { margin: 0; width: 100%; box-sizing: border-box; background: #0d1322; border-color: rgba(150,180,255,.45); }
+  /* The ask box sets its own colours instead of inheriting the page's --text:
+     on the light theme that was dark text on a dark box, and the dim
+     placeholder was hard to read on the dark one. */
+  .bp-mini .bp-search input { color: #f4f7ff; caret-color: #7fe3d8; }
+  .bp-mini .bp-search input::placeholder { color: #b4c1dc; opacity: 1; }
+  .bp-mini .bp-search button[type=submit] { color: #fff; text-shadow: 0 1px 2px rgba(0,0,0,.35); }
+  html.theme-light .bp-say, html.theme-light .bp-say::after { background: #ffffff; border-color: #2aa89e; }
+  html.theme-light .bp-say { color: #142033; box-shadow: 0 10px 26px rgba(40,70,140,.22); }
+  html.theme-light .bp-say b { color: #0b7d74; }
+  html.theme-light .bp-say a, html.theme-light .bp-say .bp-link { color: #1559c7; }
+  html.theme-light .bp-cap { color: #142033; background: rgba(255,255,255,.92); text-shadow: none; box-shadow: 0 1px 4px rgba(40,70,140,.18); }
+  html.theme-light .bp-mini .bp-search { background: #ffffff; border-color: #9fb0cf; box-shadow: 0 6px 18px rgba(40,70,140,.18); }
+  html.theme-light .bp-mini .bp-search input { color: #0f1626; }
+  html.theme-light .bp-mini .bp-search input::placeholder { color: #55617a; }
+  html.theme-light .bp-mini .bp-clear { color: #55617a; }
+  html.theme-light .bp-mini .bp-clear:hover { color: #0f1626; }
+  html.theme-light .bp-close { background: #ffffff; color: #3a4660; border-color: #b9c5da; }
+  html.theme-light .bp-close:hover { background: #e7edf8; color: #0f1626; }
+  html.theme-light .bp-skip { color: #1559c7; background: rgba(255,255,255,.92); box-shadow: 0 1px 4px rgba(40,70,140,.18); }
+  html.theme-light .bp-mini .bp-qa { background: #ffffff; border-color: #c9d4e6; color: #142033; }
+  html.theme-light .bp-mini .bp-qa span { color: #3a4660; }
+  html.theme-light .bp-mini .bp-link { color: #1559c7; }
   .bp-mini .bp-answer { width: 100%; }
   .bp-mini .bp-qa { background: rgba(16,21,34,.94); }
   .bp-row2 { display: flex; align-items: center; justify-content: space-between; gap: 6px; width: 100%; margin: 8px 0 6px; }
@@ -271,7 +293,7 @@ function style() {
     filter: drop-shadow(0 2px 3px rgba(0,0,0,.6)); animation: bp-mark 2.4s ease-in-out infinite; }
   .bp-mark img { width: 100%; height: 100%; object-fit: contain; display: block; }
   @keyframes bp-mark { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
-  .bp-skip { border: 0; background: none; color: #7fd8ff; font: 600 12px system-ui; cursor: pointer; padding: 2px 4px; white-space: nowrap; }
+  .bp-skip { border: 0; background: rgba(12,16,26,.9); border-radius: 8px; color: #8fe0ff; font: 600 12px system-ui; cursor: pointer; padding: 4px 8px; white-space: nowrap; }
   .bp-skip:hover { text-decoration: underline; }
   .bp-say a, .bp-say .bp-link { color: #7fd8ff; }
   @media (prefers-reduced-motion: reduce) { .bp-mark { animation: none; } }
