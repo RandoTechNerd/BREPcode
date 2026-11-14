@@ -2,7 +2,9 @@
 // bevelled at 45 degrees down toward the wall, so anything with the matching
 // cleat (the cleat hooks and shelves, or a board you cut yourself) drops onto
 // it and is pulled tight against the wall by its own weight. Printed lying on
-// its back: the bevel then leans out at exactly 45 degrees.
+// its back: the bevel then leans out at exactly 45 degrees. The bevel's knife
+// edge is blunted, the lower front edge rounded (edgeR), the bed edge and
+// both ends chamfered; the bevel and the wall face stay flat.
 
 export default {
   id: "french-cleat",
@@ -23,6 +25,7 @@ export default {
     cleatT: { default: 12, min: 6, max: 20, unit: "mm", label: "rail thickness (the bevel is as deep)", say: ["thick", "thickness", "deep", "depth"], more: ["thicker", "stronger"], less: ["thinner"] },
     holes: { default: 3, min: 0, max: 8, unit: "count", label: "screw holes", say: ["hole", "screw"] },
     screwD: { default: 4.5, min: 3, max: 6.5, unit: "mm", label: "screw diameter", say: ["screw"] },
+    edgeR: { default: 2, min: 0, max: 4, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["picture hanging cleat", "picture cleat", "mirror cleat", "artwork cleat", "z bar hanger", "z clip hanger"],
@@ -37,9 +40,31 @@ export default {
   body: `
 // cross-section: y up the wall, z out from it, stretched along x
 const H = Math.max(cleatH, cleatT + 3 * screwD + 4);
-const section = [[0, 0], [H - cleatT, 0], [H, cleatT], [0, cleatT]];   // the bevel rises as far as it runs: 45 degrees
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp), and
+// a corner too tight for an arc of at least the given radius stays sharp
+const soft = (pts, r, least = 0.2) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > least) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// the bevel rises as far as it runs: 45 degrees. The bevel and the wall face
+// stay flat (they are the fit); the knife edge at the top of the bevel is
+// blunted, the lower front edge is rounded, and the lower bed edge chamfered.
+const endC = Math.min(edgeR / 2, cleatT / 6, 0.7);
+const bed = Math.max(endC, Math.min(0.5, cleatT / 8));
+const section = [[bed, 0, 0], [H - cleatT, 0, 0], [H, cleatT, Math.min(edgeR, 1)], [0, cleatT], [0, bed, 0]];
+const bar = linearExtrude({ h: length }, soft(section, edgeR, endC * 1.25 + 0.1));
+// both ends get their rims broken too, so butted rails meet in a neat groove
+const eased = endC >= 0.3 ? chamfer({ d: endC, edges: "bottom" }, chamfer({ d: endC, edges: "top" }, bar)) : bar;
 // rotate([90, 90, 0]) sends the outline's x to y, its y to z, and the length to +x
-const rail = rotate([90, 90, 0], linearExtrude({ h: length }, polygon(section)));
+const rail = rotate([90, 90, 0], eased);
 if (holes < 1) return translate([-length / 2, -H / 2, 0], rail);
 // countersunk screws in the full-thickness band under the bevel
 const yh = (H - cleatT) / 2;

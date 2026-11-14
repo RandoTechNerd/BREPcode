@@ -3,6 +3,8 @@
 // rail's bevel), with a hook, a shelf or a cradle on the front. Everything is
 // one side profile printed on its side, so the tongue, which points DOWN when
 // hung and would start in mid-air printed upright, lies flat on the bed.
+// The profile's corners are rounded with true arcs (edgeR) and both flat
+// faces have their rims chamfered; the faces that meet the rail stay flat.
 
 export default {
   id: "cleat-hook",
@@ -30,6 +32,7 @@ export default {
     itemD: { default: 60, min: 20, max: 200, unit: "mm", label: "diameter the cradle holds", say: ["diameter", "across", "round"] },
     fit: { default: 0.6, min: 0.3, max: 1.5, unit: "mm", label: "clearance on the cleat", say: ["fit", "clearance", "gap"] },
     screwD: { default: 4, min: 3, max: 6, unit: "mm", label: "plate screw holes", say: ["screw"] },
+    edgeR: { default: 2.5, min: 0, max: 5, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["french cleat shelf", "cleat shelf", "french cleat ledge"], title: "French cleat shelf",
@@ -52,43 +55,75 @@ const T = cleatT;
 const capH = Math.max(4, T * 0.6);
 const top = 2 * c + capH;                          // top of the hanging cleat
 const qBot = top - Math.max(plateH, T + capH + 2 * c + 20);
-const cleat = [[-T, top], [-T, -T + 2 * c], [0, 2 * c], [0, qBot], [plateT, qBot], [plateT, top]];
-const parts = [linearExtrude({ h: width }, polygon(cleat))];
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp), and
+// a corner too tight for an arc of at least the given radius stays sharp
+const soft = (pts, r, least = 0.2) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > least) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// the cleat end of every outline: over the top, down the back of the tongue,
+// along its bevel and into the notch that sits on the rail. The faces that
+// touch the rail stay flat and the notch stays sharp; only the tongue's knife
+// edge is blunted, which takes nothing from the fit.
+const cleat = [[-T, top], [-T, -T + 2 * c, Math.min(edgeR, 1)], [0, 2 * c, 0], [0, qBot]];
 const t = Math.tan(Math.PI / 18);                 // the hook arm tilts up 10 degrees
+let front;
 if (piece === "hook") {
+  // a round heel, a full round nose on the tip, and a swept fillet (as big as
+  // the old gusset) where the arm meets the plate
   const tipT = Math.max(3, armT * 0.8);
   const gus = Math.min(armT, reach * 0.3);
   const L = Math.max(plateT + reach, plateT + gus + tipT + 3);
-  const yb = (x) => qBot + (x - plateT) * t;
+  const yb = (x) => qBot + x * t;
   const yTop = yb(L) + armT + tipH;
-  parts.push(linearExtrude({ h: width }, polygon([
-    [plateT - 0.5, qBot], [L, yb(L)], [L, yTop], [L - tipT, yTop],
-    [L - tipT, yb(L - tipT) + armT], [plateT + gus, yb(plateT + gus) + armT],
-    [plateT, yb(plateT) + armT + gus], [plateT - 0.5, yb(plateT) + armT + gus],
-  ])));
+  const bendR = Math.min(edgeR * 1.5, armT * 0.4);
+  const nose = tipH > 0.5
+    ? [[L, yTop, tipT / 2], [L - tipT, yTop, tipT / 2], [L - tipT, yb(L - tipT) + armT, bendR]]
+    : [[L, yTop]];
+  front = [[L, yb(L), Math.min(edgeR * 3, bendR + tipT)], ...nose, [plateT, yb(plateT) + armT, gus], [plateT, top]];
 } else if (piece === "shelf") {
   const boardT = Math.max(4, armT * 0.6);
   const L = plateT + reach;
   const lipT = Math.max(2.4, boardT * 0.6);
-  const front = tipH > 0 ? [[L, top + tipH], [L - lipT, top + tipH], [L - lipT, top]] : [[L, top]];
-  parts.push(linearExtrude({ h: width }, polygon([
-    [plateT - 0.5, qBot + 2], [plateT + Math.min(reach * 0.85, reach - lipT - 1), top - boardT],
-    [L, top - boardT], ...front, [plateT - 0.5, top],
-  ])));
-} else if (piece === "cradle") {
-  // the cradle-hook outline, its inner circle touching the plate front
+  const lipPts = tipH > 0 ? [[L, top + tipH, lipT / 2], [L - lipT, top + tipH, lipT / 2], [L - lipT, top]] : [[L, top]];
+  front = [[plateT, qBot], [plateT + Math.min(reach * 0.85, reach - lipT - 1), top - boardT, boardT],
+    [L, top - boardT], ...lipPts];
+} else if (piece === "plate") {
+  front = [[plateT, qBot], [plateT, top]];
+}
+const sideC = Math.min(edgeR / 3, plateT / 4, armT / 4, 0.7);
+const eased = (flat) => {
+  const slab = linearExtrude({ h: width }, flat);
+  return sideC >= 0.3 ? chamfer({ d: Math.min(sideC, 0.5), edges: "bottom" }, chamfer({ d: sideC, edges: "top" }, slab)) : slab;
+};
+if (piece === "cradle") {
+  // the cradle-hook outline as true arcs, its inner circle touching the plate front
   const R = itemD / 2 + 2, Ro = R + armT;
   const cx = plateT + R, cy = qBot + Ro;
   const lip = Math.PI * 2 / 9;                    // the front lip curls up 40 degrees
-  const arc = (r, a0, a1, N = 40) => Array.from({ length: N + 1 }, (_, i) => {
-    const a = a0 + (a1 - a0) * i / N;
-    return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
-  });
-  parts.push(linearExtrude({ h: width }, polygon([
-    [plateT - 0.5, qBot], ...arc(Ro, -Math.PI / 2, lip), ...arc(R, lip, -Math.PI), [plateT - 0.5, cy],
-  ])));
+  const at = (r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+  const e = Math.min(edgeR, plateT * 0.45, T * 0.45) > sideC * 1.25 + 0.1 ? Math.min(edgeR, plateT * 0.45, T * 0.45) : 0;
+  const k = Math.min(e, 1) / Math.tan(Math.PI / 8);      // how far the blunted knife edge of the tongue reaches
+  return eased(path2d(
+    ...(e > 0.2 ? [[0, qBot + e], arcTo([e, qBot], { r: e })] : [[0, qBot]]),
+    [cx, qBot],
+    arcTo(at(Ro, lip), { center: [cx, cy] }),
+    arcTo(at(R, lip), { center: at(R + armT / 2, lip) }),
+    arcTo([plateT, cy], { center: [cx, cy], cw: true }),
+    ...(e > 0.2 ? [[plateT, top - e], arcTo([plateT - e, top], { r: e }), [-T + e, top], arcTo([-T, top - e], { r: e })] : [[plateT, top], [-T, top]]),
+    ...(e > 0.2 ? [[-T, -T + 2 * c + k], arcTo([-T + k / Math.SQRT2, -T + 2 * c + k / Math.SQRT2], { r: Math.min(e, 1) })] : [[-T, -T + 2 * c]]),
+    [0, 2 * c],
+  ));
 }
-const piece3d = parts.length > 1 ? union(...parts) : parts[0];
+const piece3d = eased(soft([...cleat, ...front], edgeR, sideC * 1.25 + 0.1));
 if (piece !== "plate") return piece3d;
 // a plain plate: countersunk holes to screw it to whatever should hang
 const k = Math.min(screwD / 2, plateT - 1.5);

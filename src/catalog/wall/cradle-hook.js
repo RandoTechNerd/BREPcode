@@ -2,7 +2,9 @@
 // a rolled yoga mat, a foam roller, a coiled hose. One flat profile, printed
 // on its side, so every layer runs the length of the hook and there is no
 // overhang anywhere. The inner circle touches the plate face, and the corner
-// under it is filled solid, which is the gusset that takes the load.
+// under it is filled solid, which is the gusset that takes the load. The
+// outline is drawn with true arcs, the lip ends in a round nose, the plate's
+// corners are rounded (edgeR) and both flat faces have their rims chamfered.
 
 export default {
   id: "cradle-hook",
@@ -27,6 +29,7 @@ export default {
     lipAngle: { default: 35, min: 0, max: 80, unit: "deg", label: "how far the front lip curls up", say: ["lip", "angle", "degree"], more: ["deeper"], less: ["shallower"] },
     above: { default: 25, min: 14, max: 80, unit: "mm", label: "plate height above the cradle", say: ["plate", "above"] },
     screwD: { default: 4.5, min: 3, max: 6.5, unit: "mm", label: "screw hole diameter", say: ["screw", "hole"] },
+    edgeR: { default: 2.5, min: 0, max: 5, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["yoga mat hook", "yoga mat holder", "yoga mat hanger", "yoga mat wall mount", "yoga mat rack", "yoga mat storage", "mat hook"],
@@ -52,17 +55,25 @@ const Ro = R + wall;
 const cx = wall + R, cy = Ro;                    // inner circle touches the plate face
 const top = cy + above;                          // top of the wall plate
 const lip = lipAngle * Math.PI / 180;
-const arc = (r, a0, a1, N = 48) => Array.from({ length: N + 1 }, (_, i) => {
-  const t = a0 + (a1 - a0) * i / N;
-  return [cx + r * Math.cos(t), cy + r * Math.sin(t)];
-});
-const outline = [
-  [0, 0],
-  ...arc(Ro, -Math.PI / 2, lip),                 // under and round the front, up to the lip
-  ...arc(R, lip, -Math.PI),                      // back along the inside to the plate
-  [wall, top], [0, top],
-];
-const piece = linearExtrude({ h: width }, polygon(outline));
+const at = (r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+// a square corner at p rounded by e (from a, round to b), or left sharp
+const sideC = Math.min(edgeR / 3, wall / 4, 1);
+const e = Math.min(edgeR, wall * 0.45) > sideC * 1.25 + 0.1 ? Math.min(edgeR, wall * 0.45) : 0;
+const corner = (p, a, b) => e > 0.2 ? [a, arcTo(b, { r: e })] : [p];
+// one outline of true arcs: along the bottom, round the outside up to the lip,
+// over its round nose, back down the inside to the plate, and up over the top
+const outline = path2d(
+  ...corner([0, 0], [0, e], [e, 0]),
+  [cx, 0],
+  arcTo(at(Ro, lip), { center: [cx, cy] }),
+  arcTo(at(R, lip), { center: at(R + wall / 2, lip) }),
+  arcTo([wall, cy], { center: [cx, cy], cw: true }),
+  ...corner([wall, top], [wall, top - e], [wall - e, top]),
+  ...corner([0, top], [e, top], [0, top - e]),
+);
+// both flat faces get their rims broken before the holes are cut
+const slab = linearExtrude({ h: width }, outline);
+const piece = sideC >= 0.3 ? chamfer({ d: Math.min(sideC, 0.5), edges: "bottom" }, chamfer({ d: sideC, edges: "top" }, slab)) : slab;
 
 // countersunk screw holes through the plate, above the cradle
 const yh = cy + above / 2;

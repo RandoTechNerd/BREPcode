@@ -4,7 +4,8 @@
 // top pegs turn up behind the board, and a straight peg one hole (1 inch)
 // lower stops the bin swinging. The upturn grows up out of the peg, which is
 // what lets this print upright: a Skadis bin's hooks would point down and
-// start in mid-air, so this one is for pegboard.
+// start in mid-air, so this one is for pegboard. The bin has rounded front
+// corners, a rolled rim and a chamfered bed edge.
 
 export default {
   id: "pegboard-bin",
@@ -29,7 +30,7 @@ export default {
     backH: { default: 0, min: 0, max: 80, unit: "mm", label: "back plate above the rim", say: ["back", "plate"] },
     wall: { default: 1.8, min: 1.2, max: 4, unit: "mm", label: "wall thickness", say: ["wall"] },
     floor: { default: 2, min: 1.2, max: 5, unit: "mm", label: "floor thickness", say: ["floor"] },
-    cornerR: { default: 5, min: 1, max: 20, unit: "mm", label: "front corner radius", say: ["corner", "round"] },
+    cornerR: { default: 5, min: 1, max: 20, unit: "mm", label: "front corner radius", say: ["corner", "round"], role: "round" },
     shape: { default: "box", unit: "choice", choices: ["box", "cup"], label: "shape",
       words: { cup: ["cup", "round", "cylinder", "tube"], box: ["box", "square", "bin"] } },
     board: { default: "pegboard", unit: "choice", choices: ["pegboard", "small"], label: "board (small = 1/8 in pegboard)",
@@ -70,26 +71,48 @@ const pegs = xs.flatMap((x) => [
   ...(zL >= hd / 2 + 0.5 ? [peg(x, zL, tB - 0.6)] : []),
 ]);
 
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp), and
+// a corner too tight for an arc of at least the given radius stays sharp
+const soft = (pts, r, least = 0.2) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > least) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+const bedC = Math.min(0.5, wall / 3);                // the chamfer on the bed edge
 let bin;
 if (shape === "cup") {
   const R = width / 2;
   const outer = union(
-    translate([0, R, 0], cylinder({ r: R, h: height, $fn: 64 })),
+    translate([0, R + 0.3, 0], chamfer({ d: bedC, edges: "top" }, chamfer({ d: bedC, edges: "bottom" }, cylinder({ r: R, h: height, $fn: 64 })))),
     translate([-R, 0, 0], cube([2 * R, backT, top])),
   );
-  bin = difference(outer, translate([0, R, floor], cylinder({ r: R - wall, h: top, $fn: 64 })));
+  bin = difference(outer, translate([0, R + 0.3, floor], cylinder({ r: R - wall, h: top, $fn: 64 })));
 } else {
   const rr = Math.max(0.6, Math.min(cornerR, width / 2 - 1, depth / 2 - 1));
-  // a flat back against the board, rounded front corners
-  const box = (w, d, y0, z0, h, r) => hull(
-    translate([-w / 2, y0, z0], cube([w, 0.1, h])),
-    translate([-w / 2 + r, y0 + d - r, z0], cylinder({ r, h, $fn: 32 })),
-    translate([w / 2 - r, y0 + d - r, z0], cylinder({ r, h, $fn: 32 })),
-  );
-  const outer = backH > 0
-    ? union(box(width, depth, 0, 0, height, rr), translate([-width / 2, 0, 0], cube([width, backT, top])))
-    : box(width, depth, 0, 0, height, rr);
-  bin = difference(outer, box(width - 2 * wall, depth - backT - wall, backT, floor, top, Math.max(0.5, rr - wall)));
+  // seen from above: a flat back against the board and rounded front corners,
+  // drawn with true arcs so the bin stays exact
+  const plan = (w, d, y0, r) => soft([[-w / 2, y0, 0], [w / 2, y0, 0], [w / 2, y0 + d], [-w / 2, y0 + d]], r);
+  const tub = chamfer({ d: bedC, edges: "bottom" }, linearExtrude({ h: height }, plan(width, depth, 0, rr)));
+  const room = translate([0, 0, floor], linearExtrude({ h: top }, plan(width - 2 * wall, depth - backT - wall, backT, Math.max(0.5, rr - wall))));
+  const rimR = Math.min(wall * 0.4, 1);
+  if (backH > 0) {
+    // the back plate carries on above the rim, its upper corners rounded;
+    // the rim's outer edge is chamfered
+    const rise = top - height + 1;
+    const plate = translate([0, backT, height - 1], rotate([90, 0, 0], linearExtrude({ h: backT },
+      soft([[-width / 2, 0, 0], [width / 2, 0, 0], [width / 2, rise], [-width / 2, rise]], Math.min(cornerR, rise * 0.45)))));
+    bin = difference(union(chamfer({ d: bedC, edges: "top" }, tub), plate), room);
+  } else {
+    // the rim is rolled over, inside and out
+    bin = rimR >= 0.3 ? fillet({ r: rimR, edges: "top" }, difference(tub, room)) : difference(tub, room);
+  }
 }
 return union(bin, ...pegs);
 `,

@@ -1,7 +1,9 @@
 // An S hook: two open loops joined by a straight middle, the upper loop for
 // the rod or rail it hangs on and the lower one for whatever hangs from it.
 // Printed flat, so the layers lie in the plane of the S and the load runs
-// along them; the ends are rounded off.
+// along them. The S is one outline of true arcs with round ends; its upper
+// rim is rolled over (edgeR) and its bed rim chamfered, so it is soft in the
+// hand.
 
 export default {
   id: "s-hook",
@@ -26,6 +28,7 @@ export default {
     thick: { default: 6, min: 3, max: 14, unit: "mm", label: "loop thickness", say: ["thick", "thickness"], more: ["stronger", "thicker", "heavier"], less: ["thinner", "lighter"] },
     width: { default: 8, min: 4, max: 25, unit: "mm", label: "hook width (print height)", say: ["wide", "width"] },
     curl: { default: 60, min: 20, max: 110, unit: "deg", label: "how far each end curls back", say: ["curl", "angle", "degree"] },
+    edgeR: { default: 1.5, min: 0, max: 4, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["closet rod hook", "closet rod s hook", "closet s hook", "wardrobe rail hook"], title: "Closet rod S hook",
@@ -38,29 +41,35 @@ export default {
   body: `
 // flat in x/y, printed lying down
 const r1 = topD / 2 + thick / 2, r2 = bottomD / 2 + thick / 2;   // centre-line radii
-const a = curl * Math.PI / 180;
-// a band of the given centre-line radius round (cx, cy) from angle a0 to a1,
-// with a rounded end at a1
-const band = (cx, cy, r, a0, a1, N = 40) => {
-  const at = (rr, t) => [cx + rr * Math.cos(t), cy + rr * Math.sin(t)];
-  const outer = Array.from({ length: N + 1 }, (_, i) => at(r + thick / 2, a0 + (a1 - a0) * i / N));
-  const end = at(r, a1);
-  const cap = Array.from({ length: 11 }, (_, i) => {
-    const t = a1 + Math.PI * i / 10;
-    return [end[0] + thick / 2 * Math.cos(t), end[1] + thick / 2 * Math.sin(t)];
-  });
-  const inner = Array.from({ length: N + 1 }, (_, i) => at(r - thick / 2, a1 - (a1 - a0) * i / N));
-  return polygon([...outer, ...cap.slice(1, -1), ...inner]);
-};
+// each end curls back as far as asked, but stops short of the middle on a tight loop
+const curlOf = (r) => Math.min(curl * Math.PI / 180, Math.acos(Math.max(-1, Math.min(1, (thick + 0.5) / r - 1))));
+const a = curlOf(r1), b = curlOf(r2);
+const h = thick / 2;
 const yTop = mid / 2, yBot = -mid / 2;
-const pieces = [
-  // the upper loop opens downward on the right: from the top of the middle, over, and back down
-  band(-r1, yTop, r1, 0, Math.PI + a),
-  // the lower loop opens upward: from the bottom of the middle, under, and back up
-  band(r2, yBot, r2, Math.PI, 2 * Math.PI + a),
-];
-// the straight middle, overlapping a little into both loops
-pieces.push(polygon([[-thick / 2, yBot - 0.3], [thick / 2, yBot - 0.3], [thick / 2, yTop + 0.3], [-thick / 2, yTop + 0.3]]));
-return union(...pieces.map((p) => linearExtrude({ h: width }, p)));
+const on = (c, r, t) => [c[0] + r * Math.cos(t), c[1] + r * Math.sin(t)];
+const U = [-r1, yTop], V = [r2, yBot];             // the loop centres
+// the whole S as one outline of true arcs: up the right of the middle, over
+// the upper loop (which opens downward on the left) to its round end, back
+// along its inside, down the left of the middle, under the lower loop (which
+// opens upward on the right) to its round end and back along its inside
+const outline = path2d(
+  [h, yBot], [h, yTop],
+  arcTo(on(U, r1 + h, Math.PI / 2), { center: U }),
+  arcTo(on(U, r1 + h, Math.PI + a), { center: U }),
+  arcTo(on(U, r1 - h, Math.PI + a), { center: on(U, r1, Math.PI + a) }),
+  arcTo(on(U, r1 - h, Math.PI / 2), { center: U, cw: true }),
+  arcTo([-h, yTop], { center: U, cw: true }),
+  [-h, yBot],
+  arcTo(on(V, r2 + h, Math.PI * 1.5), { center: V }),
+  arcTo(on(V, r2 + h, b), { center: V }),
+  arcTo(on(V, r2 - h, b), { center: on(V, r2, b) }),
+  arcTo(on(V, r2 - h, Math.PI * 1.5), { center: V, cw: true }),
+  arcTo([h, yBot], { center: V, cw: true }),
+);
+const flat = linearExtrude({ h: width }, outline);
+// a hand-held part: the upper rim is rolled over and the bed rim chamfered,
+// so the faces no longer meet at a sharp edge anywhere
+const r = Math.min(edgeR, thick * 0.3, width * 0.3);
+return r >= 0.3 ? fillet({ r, edges: "top" }, chamfer({ d: Math.min(r, 0.4), edges: "bottom" }, flat)) : flat;
 `,
 };

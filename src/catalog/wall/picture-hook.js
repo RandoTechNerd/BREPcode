@@ -1,8 +1,10 @@
 // The classic nail-in picture hook: a small plate with a cup at the bottom
 // for the picture wire, and a thickened boss at the top that a thin nail is
 // driven through at 45 degrees down into the wall, so the load pushes the
-// nail sideways into the wall instead of pulling it out. One side profile,
-// printed on its side, so the 45-degree nail channel lies flat on the bed.
+// nail sideways into the wall instead of pulling it out. One side profile
+// of true arcs, printed on its side, so the 45-degree nail channel lies flat
+// on the bed. The lip ends in a round nose, the boss corners are rounded
+// (edgeR) and both flat faces have their rims chamfered.
 
 export default {
   id: "picture-hook",
@@ -26,6 +28,7 @@ export default {
     bossT: { default: 3, min: 2, max: 8, unit: "mm", label: "nail boss thickness", say: ["boss"] },
     nailD: { default: 1.6, min: 1, max: 3, unit: "mm", label: "nail diameter", say: ["nail", "pin"] },
     nails: { default: 1, min: 1, max: 3, unit: "count", label: "nails", say: ["nail", "pin"] },
+    edgeR: { default: 1, min: 0, max: 2, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["mirror hook", "mirror hanger", "mirror hanging hook"], title: "Mirror hook",
@@ -45,17 +48,29 @@ const cx = T + rc, cy = Ro;                        // the cup's inner circle tou
 const bossH = Math.max(10, bossT * 3);
 const H = Math.max(plateH, cy + bossH + 4);
 const qb = H - bossH;                              // the boss starts here, with a 45 degree shoulder
-const arc = (r, a0, a1, N = 24) => Array.from({ length: N + 1 }, (_, i) => {
-  const a = a0 + (a1 - a0) * i / N;
-  return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
-});
-const outline = [
-  ...arc(Ro, Math.PI, 2 * Math.PI),                // under the cup, from the wall to the front
-  [cx + Ro, cy + lipH], [cx + rc, cy + lipH],      // the lip
-  ...arc(rc, 0, -Math.PI),                         // back round the inside of the cup
-  [T, qb], [T + bossT, qb + bossT], [T + bossT, H], [0, H],
-];
-const piece = linearExtrude({ h: width }, polygon(outline));
+const sideC = Math.min(edgeR / 2, T / 4, 0.8);
+// corners are rounded by e where an arc that size fits, or left sharp
+const e = Math.min(edgeR, T * 0.45, bossT * 0.45) > sideC * 1.25 + 0.1 ? Math.min(edgeR, T * 0.45, bossT * 0.45) : 0;
+const noseR = T / 2;
+const lipY = cy + Math.max(lipH - noseR, 0.3);     // where the lip's round nose starts
+const s = e * Math.tan(Math.PI / 8);               // how far a 45 degree corner's arc reaches
+// one outline of true arcs: under the cup from the wall to the front, up the
+// lip and over its round nose, back round the inside of the cup to the plate,
+// then the shoulder and the boss
+const outline = path2d(
+  [0, cy],
+  arcTo([cx + Ro, cy], { center: [cx, cy] }),
+  [cx + Ro, lipY],
+  arcTo([cx + rc, lipY], { center: [cx + rc + noseR, lipY] }),
+  [cx + rc, cy],
+  arcTo([T, cy], { center: [cx, cy], cw: true }),
+  ...(e > 0 ? [[T, qb - s], arcTo([T + s * Math.SQRT1_2, qb + s * Math.SQRT1_2], { r: e, cw: true }),
+    [T + bossT - s * Math.SQRT1_2, qb + bossT - s * Math.SQRT1_2], arcTo([T + bossT, qb + bossT + s], { r: e }),
+    [T + bossT, H - e], arcTo([T + bossT - e, H], { r: e }), [e, H], arcTo([0, H - e], { r: e })]
+    : [[T, qb], [T + bossT, qb + bossT], [T + bossT, H], [0, H]]),
+);
+const slab = linearExtrude({ h: width }, outline);
+const piece = sideC >= 0.3 ? chamfer({ d: Math.min(sideC, 0.5), edges: "bottom" }, chamfer({ d: sideC, edges: "top" }, slab)) : slab;
 // the nail channel: from the boss face down at 45 degrees to the back
 const yExit = H - T - bossT - 2;
 const len = (T + bossT + 4) * Math.SQRT2;

@@ -1,8 +1,9 @@
 // A rail with a row of pegs: keys, coats, caps, necklaces, belts. Printed
 // lying on its back with the pegs standing up. Each peg flares into the rail
-// at its root and ends in a round tip no wider than the shaft, and leans
+// at its root and ends in a rounded tip no wider than the shaft, and leans
 // toward the top of the wall by a few degrees, so what hangs on it stays on
-// without a knob that would overhang. The mounting holes sit outside the row
+// without a knob that would overhang. The rail has rounded corners, a rolled
+// front rim and a chamfered bed edge. The mounting holes sit outside the row
 // of pegs, where a screwdriver can reach them.
 
 export default {
@@ -30,7 +31,7 @@ export default {
     pegD: { default: 10, min: 5, max: 20, unit: "mm", label: "peg diameter", say: ["diameter", "peg"], more: ["stronger", "thicker"], less: ["thinner"] },
     pegL: { default: 35, min: 15, max: 80, unit: "mm", label: "how far each peg sticks out", say: ["reach", "out", "deep", "depth"], more: ["deeper"], less: ["shallower"] },
     tilt: { default: 15, min: 0, max: 35, unit: "deg", label: "upward lean of the pegs", say: ["tilt", "lean", "angle", "degree"] },
-    cornerR: { default: 6, min: 0.5, max: 20, unit: "mm", label: "corner radius", say: ["corner", "round"] },
+    cornerR: { default: 6, min: 0.5, max: 20, unit: "mm", label: "corner radius", say: ["corner", "round"], role: "round" },
     mount: { default: "screw", unit: "choice", choices: ["screw", "keyhole", "adhesive"], label: "mounting",
       words: { keyhole: ["keyhole", "keyholes", "key hole slot"], adhesive: ["adhesive", "command strip", "command", "stick on", "no drill", "no screws", "tape"], screw: ["screw", "screwed"] } },
     screwD: { default: 4.5, min: 3, max: 6, unit: "mm", label: "screw diameter", say: ["screw"] },
@@ -67,23 +68,26 @@ const pegY = Math.max(r + flare + 2, boardH * 0.38);
 // sink each peg deep enough that its leaning root never lifts off the rail
 const embed = 0.5 + (r + flare) * Math.sin(lean);
 const len = pegL + embed;
+// one peg: a shaft with its tip rounded over, and a 45 degree flare at the
+// root that runs on a little way inside the shaft so the two meet cleanly
 const peg = union(
-  cylinder({ r1: r + flare, r2: r, h: flare, $fn: 32 }),
-  cylinder({ r, h: len - r, $fn: 32 }),
-  translate([0, 0, len - r], sphere({ r, $fn: 32 })),
+  cylinder({ r1: r + flare, r2: r * 0.8, h: flare + r * 0.2, $fn: 32 }),
+  fillet({ r: r * 0.8, edges: "top" }, cylinder({ r, h: len, $fn: 32 })),
 );
+const leaning = translate([0, 0, boardT - embed], rotate([-tilt, 0, 0], peg));
+// a leaning root can poke through the back of a thin rail: trim it off inside the rail
+const low = boardT - embed - (r + flare) * Math.sin(lean);
+const rooted = low < boardT * 0.3
+  ? difference(leaning, translate([-2 * pegD, -2 * pegD - pegL, boardT * 0.3 - 4 * pegD], cube([4 * pegD, 4 * pegD + 2 * pegL, 4 * pegD])))
+  : leaning;
+// the rail: rounded corners, a chamfer on the bed edge and the front rim rolled over
 const cr = Math.max(0.5, Math.min(cornerR, boardH / 2 - 0.5, length / 2 - 0.5));
-const board = hull(...[[cr, cr], [length - cr, cr], [cr, boardH - cr], [length - cr, boardH - cr]].map(([x, y]) =>
-  translate([x, y, 0], cylinder({ r: cr, h: boardT, $fn: 32 }))));
-// a leaning root can poke through the back of a thin rail: trim it flush
-const railed = difference(
-  union(board, ...xs.map((x) => translate([x, pegY, boardT - embed], rotate([-tilt, 0, 0], peg)))),
-  translate([-1, -50, -40], cube([length + 2, boardH + 150, 40])),
-);
-if (!holed) return translate([-length / 2, -boardH / 2, 0], railed);
-
+const rimR = Math.min(1.5, boardT * 0.25, cr * 0.8);
+const blank = fillet({ r: cr, edges: "z" }, cube([length, boardH, boardT]));
+const board = rimR >= 0.3 ? fillet({ r: rimR, edges: "top" }, chamfer({ d: Math.min(0.5, rimR), edges: "bottom" }, blank)) : blank;
+// the mounting holes are cut while the rail is still a plain plate (much quicker)
 const hx = [m / 2, length - m / 2];
-let cuts;
+let cuts = [];
 if (mount === "keyhole") {
   // the head goes in the round end, then the rail drops onto the shank
   const head = screwD * 2;
@@ -93,13 +97,14 @@ if (mount === "keyhole") {
     translate([x - screwD / 2, ky, -1], cube([screwD, head, boardT + 2])),
     translate([x - head / 2, ky, -1], cube([head, head, boardT - 1.6 + 1])),
   ]);
-} else {
+} else if (holed) {
   const k = Math.min(screwD / 2, boardT - 1.5);
   cuts = hx.flatMap((x) => [
     translate([x, boardH / 2, -1], cylinder({ r: screwD / 2, h: boardT + 2, $fn: 24 })),
     translate([x, boardH / 2, boardT - k + 0.02], cylinder({ r1: screwD / 2, r2: screwD / 2 + k, h: k, $fn: 24 })),
   ]);
 }
-return translate([-length / 2, -boardH / 2, 0], difference(railed, ...cuts));
+const rail = cuts.length ? difference(board, ...cuts) : board;
+return translate([-length / 2, -boardH / 2, 0], union(rail, union(...xs.map((x) => translate([x, pegY, 0], rooted)))));
 `,
 };

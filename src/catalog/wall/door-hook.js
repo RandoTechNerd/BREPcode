@@ -1,6 +1,9 @@
-// An over-the-door hook: a thin strap that sits on top of the door (doors
-// close over about 3 mm of it), a short leg down the back, and a longer strap
-// down the front ending in a hook. One side profile printed on its side, so
+// An over-the-door hook, shaped like a bent metal strap: a thin strap over the
+// top of the door (doors close over about 3 mm of it), a short leg down the
+// back that ends in a round nose, and a longer strap down the front that
+// sweeps out into a hook with a round heel and a full round tip. Every bend
+// has a tight radius inside and a wide one outside (edgeR), and both flat
+// faces have their rims chamfered. One side profile printed on its side, so
 // the strap's layers run along its length and it bends rather than snaps.
 
 export default {
@@ -33,6 +36,7 @@ export default {
     tipH: { default: 15, min: 0, max: 50, unit: "mm", label: "how far the tip turns up", say: ["tip", "lip"] },
     angle: { default: 10, min: 0, max: 40, unit: "deg", label: "upward tilt of the arm", say: ["angle", "tilt", "degree"] },
     hooks: { default: 1, min: 1, max: 2, unit: "count", label: "hooks (2 = one halfway down too)", say: ["hook"] },
+    edgeR: { default: 3, min: 0, max: 6, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["wreath hanger", "wreath hook", "door wreath hanger", "christmas wreath hanger", "over door wreath hanger", "wreath holder"],
@@ -57,23 +61,46 @@ const t = Math.tan(angle * Math.PI / 180);
 const tipT = Math.max(3, armT * 0.8);
 const gus = Math.min(armT, reach * 0.3);
 const L = Math.max(S + reach, S + gus + tipT + 3);
-const arm = (u0, y0) => {
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp), and
+// a corner too tight for an arc of at least the given radius stays sharp
+const soft = (pts, r, least = 0.2) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > least) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+const bendR = Math.min(edgeR * 1.5, armT * 0.4);       // the inside of the bend up to the tip
+// one hook: the underside leaves the strap at (u0, y0), rises to a round heel,
+// the tip stands up from it and ends in a full round nose, and the top comes
+// back along the arm into a swept fillet that braces it to the strap
+const arm = (u0, y0, heelR) => {
   const yb = (u) => y0 + (u - u0) * t;
   const top = yb(L) + armT + tipH;
-  return [[u0, y0], [L, yb(L)], [L, top], [L - tipT, top], [L - tipT, yb(L - tipT) + armT],
-    [S + gus, yb(S + gus) + armT], [S, yb(S) + armT + gus]];
+  const nose = tipH > 0.5
+    ? [[L, top, tipT / 2], [L - tipT, top, tipT / 2], [L - tipT, yb(L - tipT) + armT, bendR]]
+    : [[L, top]];
+  return [[u0, y0, heelR], [L, yb(L), Math.min(edgeR * 3, bendR + tipT)], ...nose, [S, yb(S) + armT, gus]];
 };
+// the strap bends over the door like bent metal: a tight radius inside each
+// bend (the slot keeps its millimetre of room) and a wide one outside it
+const inR = Math.min(edgeR, 0.8), outR = Math.min(edgeR * 1.5, inR + Math.min(S, bridgeT));
+const two = hooks > 1 && drop >= 2 * (armT + gus + tipH) + 20;
 const outline = [
-  ...arm(0, -drop),
-  [S, bridgeT], [-(D + S), bridgeT], [-(D + S), -backDrop], [-D, -backDrop], [-D, 0], [0, 0],
-].map(([u, y]) => [-u, y]);
-const parts = [linearExtrude({ h: width }, polygon(outline))];
-const yMid = -drop / 2;
-if (hooks > 1 && drop >= 2 * (armT + gus + tipH) + 20) {
-  const second = arm(S - 0.5, yMid);
-  second.push([S - 0.5, second[second.length - 1][1]]);
-  parts.push(linearExtrude({ h: width }, polygon(second.map(([u, y]) => [-u, y]))));
-}
-return parts.length > 1 ? union(...parts) : parts[0];
+  ...arm(0, -drop, Math.min(edgeR * 2, S)),
+  ...(two ? arm(S, -drop / 2, edgeR) : []),
+  [S, bridgeT, outR], [-(D + S), bridgeT, outR],
+  [-(D + S), -backDrop, S / 2], [-D, -backDrop, S / 2],       // the back leg ends in a round nose
+  [-D, 0, inR], [0, 0, inR],
+].map(([u, y, r]) => [-u, y, r]);
+// both flat faces get their rims broken: nothing sharp against the door or a coat
+const sideC = Math.min(edgeR / 3, bridgeT / 4, tipT / 4, 1);
+const slab = linearExtrude({ h: width }, soft(outline, edgeR, sideC * 1.25 + 0.1));
+return sideC >= 0.3 ? chamfer({ d: Math.min(sideC, 0.5), edges: "bottom" }, chamfer({ d: sideC, edges: "top" }, slab)) : slab;
 `,
 };

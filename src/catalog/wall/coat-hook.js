@@ -1,9 +1,10 @@
 // A single wall hook: a back plate with an arm that leaves it at the bottom,
-// tilts up a little and ends in an upturned, rounded tip. One side profile,
-// printed on its side, so every layer runs along the arm and nothing hangs
-// in the air; the wedge where the arm meets the plate is solid, and that is
-// what takes the load. Screws through the plate, or a flat back for an
-// adhesive strip.
+// tilts up a little, turns up round a soft heel and ends in a full round
+// nose. One side profile, printed on its side, so every layer runs along the
+// arm and nothing hangs in the air; the swept fillet where the arm meets the
+// plate is solid, and that is what takes the load. Every corner of the
+// profile is a true arc (edgeR) and both flat faces have their rims
+// chamfered. Screws through the plate, or a flat back for an adhesive strip.
 
 export default {
   id: "coat-hook",
@@ -33,6 +34,7 @@ export default {
     mount: { default: "screw", unit: "choice", choices: ["screw", "adhesive"], label: "mounting",
       words: { adhesive: ["adhesive", "command strip", "command", "stick on", "sticky", "no drill", "no screws", "without screws", "tape", "self adhesive"], screw: ["screw", "screwed"] } },
     screwD: { default: 4.5, min: 3, max: 6.5, unit: "mm", label: "screw hole diameter", say: ["screw", "hole"] },
+    edgeR: { default: 3, min: 0, max: 6, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["double coat hook", "double hook", "two prong hook", "double wall hook"], title: "Double coat hook",
@@ -53,42 +55,54 @@ const t = Math.tan(angle * Math.PI / 180);
 const tipT = Math.max(3, armT * 0.8);
 const gus = Math.min(armT, reach * 0.3);
 const L = Math.max(reach, plateT + gus + tipT + 3);
-// one arm: its underside starts at (x0, y0) on the plate and rises to the
-// tip; the top comes back along the arm to a chamfer that braces it to the
-// plate face. Returns the outline from the plate face round to the plate face.
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp), and
+// a corner too tight for an arc of at least the given radius stays sharp
+const soft = (pts, r, least = 0.2) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > least) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+const bendR = Math.min(edgeR * 1.5, armT * 0.4);     // the inside of the bend up to the tip
+// one arm: its underside starts at (x0, y0) on the plate and rises to a round
+// heel, the tip stands up from it and ends in a full round nose, and the top
+// comes back along the arm into a swept fillet (as big as the old gusset)
+// that braces it to the plate face
 const armPts = (x0, y0, len, up) => {
   const yb = (x) => y0 + (x - x0) * t;
   const top = yb(len) + armT + up;
-  const rt = tipT / 2;
-  const tip = up >= rt
-    ? Array.from({ length: 13 }, (_, i) => [len - rt + rt * Math.cos(Math.PI * i / 12), top - rt + rt * Math.sin(Math.PI * i / 12)])
-    : [[len, top], [len - tipT, top]];
-  return [
-    [x0, y0], [len, yb(len)], ...tip,
-    [len - tipT, yb(len - tipT) + armT],
-    [plateT + gus, yb(plateT + gus) + armT],
-    [plateT, yb(plateT) + armT + gus],
-  ];
+  const nose = up > 0.5
+    ? [[len, top, tipT / 2], [len - tipT, top, tipT / 2], [len - tipT, yb(len - tipT) + armT, bendR]]
+    : [[len, top]];
+  return [[x0, y0], [len, yb(len), Math.min(edgeR * 3, bendR + tipT)], ...nose, [plateT, yb(plateT) + armT, gus]];
 };
 const rootTop = plateT * t + armT + gus;
 const H = Math.max(plateH, rootTop + 14);
-const lower = [...armPts(0, 0, L, tipH), [plateT, H], [0, H]];
-const parts = [linearExtrude({ h: width }, polygon(lower))];
-// the second, shorter prong sits a little under halfway up the plate
-const y2 = rootTop + (H - rootTop) * 0.4;
-const top2 = y2 + 0.5 * t + armT + gus;
-if (prongs > 1) {
-  const upper = armPts(plateT - 0.5, y2, Math.max(plateT + gus + tipT + 3, L * 0.6), tipH * 0.7);
-  parts.push(linearExtrude({ h: width }, polygon([...upper, [plateT - 0.5, upper[upper.length - 1][1]]])));
-}
-const piece = parts.length > 1 ? union(...parts) : parts[0];
+// the second, shorter prong sits a little under halfway up the plate, and
+// clear of the lower tip when the two are nearly the same length
+const len2 = Math.max(plateT + gus + tipT + 3, L * 0.6);
+const lowTop = L * t + armT + tipH;
+const y2 = Math.max(rootTop + (H - rootTop) * 0.4, len2 > L - tipT - 3 ? lowTop + 4 : 0);
+const top2 = y2 + armT + gus;
+const Hp = prongs > 1 ? Math.max(H, top2 + 5) : H;
+const outline = [...armPts(0, 0, L, tipH), ...(prongs > 1 ? armPts(plateT, y2, len2, tipH * 0.7) : []), [plateT, Hp], [0, Hp]];
+// both flat faces get their rims broken, so no edge a coat drags over is sharp
+const sideC = Math.min(edgeR / 3, tipT / 4, plateT / 4, 1);
+const slab = linearExtrude({ h: width }, soft(outline, edgeR, sideC * 1.25 + 0.1));
+const piece = sideC >= 0.3 ? chamfer({ d: Math.min(sideC, 0.5), edges: "bottom" }, chamfer({ d: sideC, edges: "top" }, slab)) : slab;
 if (mount !== "screw") return piece;
 
 // countersunk screws through the plate, in whatever clear plate there is
-const spans = prongs > 1 ? [[rootTop, y2], [top2 + 1, H]] : [[rootTop, H]];
+const spans = prongs > 1 ? [[rootTop, y2], [top2 + 1, Hp]] : [[rootTop, H]];
 const ys = spans.filter(([a, b]) => b - a >= 2.6 * screwD)
   .flatMap(([a, b]) => b - a >= 7 * screwD ? [a + (b - a) * 0.3, a + (b - a) * 0.75] : [(a + b) / 2]);
-if (!ys.length) ys.push((rootTop + H) / 2);
+if (!ys.length) ys.push((rootTop + Hp) / 2);
 const zs = width < 45 ? [width / 2] : [width * 0.25, width * 0.75];
 const k = Math.min(screwD / 2, plateT - 1);
 const holes = ys.flatMap((y) => zs.flatMap((z) => [

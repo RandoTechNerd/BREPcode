@@ -5,7 +5,9 @@
 // The clip is a thinner extrusion of its own outline (it has to pass the
 // hole), the hook a wider one, and both are one side profile printed on its
 // side, so the clip's downward prong lies flat on the bed instead of
-// starting in mid-air.
+// starting in mid-air. The hook has a round heel, a full round tip and a
+// swept fillet at its root (edgeR), and its flat faces have chamfered rims;
+// the clip keeps its size and only its leading ends are eased.
 
 export default {
   id: "pegboard-hook",
@@ -31,6 +33,7 @@ export default {
     angle: { default: 10, min: 0, max: 45, unit: "deg", label: "upward tilt of the arm", say: ["angle", "tilt", "degree"] },
     plateH: { default: 30, min: 15, max: 100, unit: "mm", label: "back plate height below the clip", say: ["plate", "tall", "height"] },
     plateT: { default: 5, min: 3, max: 10, unit: "mm", label: "back plate thickness", say: ["back"] },
+    edgeR: { default: 2, min: 0, max: 5, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["skadis hook", "ikea skadis hook", "skadis peg", "skadis hanger"], title: "Skadis hook", spec: "skadis" },
@@ -56,30 +59,54 @@ const hole = sk ? 5 : board === "small" ? 4.76 : 6.35;          // slot width or
 // a square clip section whose diagonal passes a round hole (Skadis: the slot width)
 const pegS = sk ? 4.2 : (hole - 0.35) / Math.SQRT2;
 const back = -(tB + 0.4);                                     // behind the board
-const clips = sk
-  // a tab through the slot that drops 7 mm down behind the board (tab plus drop clear the 15 mm slot)
-  ? [[[0.5, 0], [0.5, 5], [back - 3.5, 5], [back - 3.5, -7], [back, -7], [back, 0]]]
-  // an L through one hole that turns up behind the board, and a stub one hole lower
-  : [[[0.5, 0], [0.5, pegS], [back, pegS], [back, pegS + (board === "small" ? 5 : 7)], [back - pegS, pegS + (board === "small" ? 5 : 7)], [back - pegS, 0]],
-     [[0.5, -25.4], [0.5, -25.4 + pegS], [-(tB - 0.6), -25.4 + pegS], [-(tB - 0.6), -25.4]]];
-const yTop = (sk ? 5 : pegS) + 3;
-const yBot = sk ? -Math.max(plateH, 15) : Math.min(-25.4 - 3, -plateH);
-// the hook: the arm leaves the plate at its foot, tilts up and turns up at the tip
+const up = board === "small" ? 5 : 7;                         // how far a pegboard clip turns up
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp), and
+// a corner too tight for an arc of at least the given radius stays sharp
+const soft = (pts, r, least = 0.2) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > least) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// the hook: the arm leaves the plate at its foot, tilts up to a round heel and
+// turns up into a tip with a full round nose; a swept fillet braces it to the plate
 const t = Math.tan(angle * Math.PI / 180);
 const tipT = Math.max(3, armT * 0.8);
 const gus = Math.min(armT, reach * 0.3);
 const L = Math.max(reach, plateT + gus + tipT + 3);
+const yTop = (sk ? 5 : pegS) + 3;
+const yBot = sk ? -Math.max(plateH, 15) : Math.min(-25.4 - 3, -plateH);
 const yb = (x) => yBot + x * t;
 const tipTop = yb(L) + armT + tipH;
+const bendR = Math.min(edgeR * 1.5, armT * 0.4);
+const nose = tipH > 0.5
+  ? [[L, tipTop, tipT / 2], [L - tipT, tipTop, tipT / 2], [L - tipT, yb(L - tipT) + armT, bendR]]
+  : [[L, tipTop]];
+const plateTop = Math.max(yTop, yb(plateT) + armT + gus + 2);
 const outline = [
-  [0, yBot], [L, yb(L)], [L, tipTop], [L - tipT, tipTop],
-  [L - tipT, yb(L - tipT) + armT], [plateT + gus, yb(plateT + gus) + armT],
-  [plateT, yb(plateT) + armT + gus], [plateT, Math.max(yTop, yb(plateT) + armT + gus + 2)], [0, Math.max(yTop, yb(plateT) + armT + gus + 2)],
+  [0, yBot], [L, yb(L), Math.min(edgeR * 3, bendR + tipT)], ...nose,
+  [plateT, yb(plateT) + armT, gus], [plateT, plateTop], [0, plateTop],
 ];
 const W = Math.max(width, pegS);
-return union(
-  linearExtrude({ h: W }, polygon(outline)),
-  ...clips.map((pts) => linearExtrude({ h: pegS }, polygon(pts))),
-);
+const sideC = Math.min(edgeR / 3, plateT / 4, tipT / 4, 1);
+const slab = linearExtrude({ h: W }, soft(outline, edgeR, sideC * 1.25 + 0.1));
+const body = sideC >= 0.3 ? chamfer({ d: Math.min(sideC, 0.5), edges: "bottom" }, chamfer({ d: sideC, edges: "top" }, slab)) : slab;
+// the clips keep every face that touches the board; only the ends that lead
+// into the hole are eased. Each starts inside the plate, past its chamfer.
+const x0 = sideC + 0.5;
+const lead = Math.min(edgeR, 0.8);
+const clips = sk
+  // a tab through the slot that drops 7 mm down behind the board (tab plus drop clear the 15 mm slot)
+  ? [[[x0, 0, 0], [x0, 5, 0], [back - 3.5, 5, Math.min(edgeR, 1.5)], [back - 3.5, -7, lead], [back, -7, lead], [back, 0, 0]]]
+  // an L through one hole that turns up behind the board, and a stub one hole lower
+  : [[[x0, 0, 0], [x0, pegS, 0], [back, pegS, 0], [back, pegS + up, lead], [back - pegS, pegS + up, lead], [back - pegS, 0, Math.min(edgeR, 1.5)]],
+     [[x0, -25.4, 0], [x0, -25.4 + pegS, 0], [-(tB - 0.6), -25.4 + pegS, lead], [-(tB - 0.6), -25.4, lead]]];
+return union(body, ...clips.map((pts) => linearExtrude({ h: pegS }, soft(pts, 0))));
 `,
 };
