@@ -1,8 +1,10 @@
-// A clip that slides over a car sun visor and holds one small thing on its
+﻿// A clip that slides over a car sun visor and holds one small thing on its
 // face: sunglasses by an arm, a pen, a parking card or a garage remote. The
 // side view (a U over the visor, the holder on its outer arm) is one profile
 // extruded along the visor's edge and printed lying on it, so it needs no
-// support. The U's arms close in a little, so it springs onto the visor.
+// support. The U's arms close in a little, so it springs onto the visor, and
+// flare out at their round-nosed tips so it slides on. Every corner is swept
+// round and both flat faces have their rims chamfered.
 
 export default {
   id: "visor-clip",
@@ -31,6 +33,7 @@ export default {
     width: { default: 25, min: 10, max: 80, unit: "mm", label: "clip width along the visor edge", say: ["wide", "width"], more: ["wider"], less: ["narrower"] },
     wall: { default: 2.5, min: 1.8, max: 4, unit: "mm", label: "wall thickness", say: ["wall"], more: ["stiffer"] },
     itemT: { default: 3, min: 1, max: 30, unit: "mm", label: "what it holds: glasses-arm gap, pen diameter, card gap or remote thickness", say: ["pen", "remote", "gap", "card"] },
+    edgeR: { default: 2, min: 0, max: 4, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["visor pen holder", "car pen holder", "visor pen clip"], title: "Visor pen holder", params: { holds: "pen", itemT: 11 } },
@@ -42,42 +45,71 @@ export default {
   ],
   body: `
 // side profile: x runs across the visor's thickness, y runs in from its edge; printed lying on it
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// both flat faces get their rims broken (the bed one too)
+const faceC = Math.min(edgeR / 3, wall / 6, 0.8);
+const ease = (solid) => faceC >= 0.25 ? chamfer({ d: faceC, edges: "bottom" }, chamfer({ d: faceC, edges: "top" }, solid)) : solid;
 const g = visorT;
 const xi = -g / 2, xo = g / 2;                   // the visor's two faces
-const box = (x0, y0, x1, y1) => linearExtrude({ h: width }, polygon([[x0, y0], [x1, y0], [x1, y1], [x0, y1]]));
-// an arm that leans in by grip at its tip, so the clip springs onto the visor
-const arm = (x, dir) => linearExtrude({ h: width }, polygon([
-  [x + dir * grip, 0], [x + dir * grip + (dir > 0 ? -wall : wall), 0],
-  [x + (dir > 0 ? -wall : wall), armL], [x, armL],
-]));
-const parts = [
-  arm(xi, 1),                                     // inner arm, its face at xi, leaning +x
-  arm(xo, -1),                                    // outer arm
-  box(xi - wall, armL - 0.01, xo + wall, armL + wall),   // the spine over the visor's edge
-];
 const x0 = xo + wall;                             // the outer face, where the holder goes
+const H = armL + wall;
+const sw = Math.min(1, edgeR / 2);
+const nose = sw * wall / 2;                       // the arm tips are full rounds
+const rI = sw * Math.min(3, g * 0.3);             // fillets inside the U
+const R = Math.min(edgeR + wall * 0.5, wall + rI); // the spine's outer corners
+// the arms lean in by grip at their tips, so the clip springs onto the visor,
+// and flare out over the last few mm so it finds its way on
+const f = Math.min(wall * 0.6, 1.5), fl = Math.min(armL * 0.25, 6);
+const gi = grip * (1 - fl / armL);
+const inner = [[xi + grip - wall - f, 0, nose], [xi + grip - f, 0, nose], [xi + gi, fl, fl], [xi, armL, rI], [xo, armL, rI], [xo - gi, fl, fl], [xo - grip + f, 0, nose]];
+let outer;
 if (holds === "glasses" || holds === "card") {
-  // a tongue beside the outer arm, joined at the spine: the glasses arm or the card slides in from the open end
+  // a tongue beside the outer arm, joined at the spine: the glasses arm or
+  // the card slides in from the open end past the tongue's flared tip
   const gap = holds === "card" ? itemT : Math.max(2, itemT);
-  parts.push(box(x0 - 0.01, armL - 0.01, x0 + gap + 0.01, armL + wall));
-  parts.push(box(x0 + gap, armL * 0.25, x0 + gap + 2, armL + wall));
-} else if (holds === "pen") {
-  // a snap ring on the outer face, its mouth facing out
-  const r = itemT / 2, rr = r + 1.8, cy = armL / 2;
-  parts.push(translate([x0 + r + 0.6, cy, 0], difference(
-    cylinder({ r: rr, h: width, $fn: 48 }),
-    translate([0, 0, -1], cylinder({ r, h: width + 2, $fn: 48 })),
-    translate([r * 0.55, -r * 0.8, -1], cube([rr, r * 1.6, width + 2])),
-  )));
+  const tT = Math.max(2, wall * 0.8), yt = armL * 0.25, flT = Math.min(armL * 0.15, 4);
+  const sR = Math.min(rI, gap / 2);
+  outer = [[xo - grip + f + wall, 0, nose], [xo - gi + wall, fl, fl], [x0, armL, sR], [x0 + gap, armL, sR],
+    [x0 + gap, yt + flT, flT], [x0 + gap + f, yt, sw * tT / 2], [x0 + gap + f + tT, yt, sw * tT / 2], [x0 + gap + tT, yt + flT, flT],
+    [x0 + gap + tT, H, R]];
+} else if (holds === "remote") {
+  // a channel the remote slides into from the side, round-nosed lips over its face
+  const d = itemT, lt = 2, ln = sw * lt / 2;
+  outer = [[x0 + d + lt, 0, R], [x0 + d + lt, 5, ln], [x0 + d, 5, ln], [x0 + d, 2, sw], [x0, 2, sw],
+    [x0, H - 2, sw], [x0 + d, H - 2, sw], [x0 + d, H - 5, ln], [x0 + d + lt, H - 5, ln], [x0 + d + lt, H, R]];
 } else {
-  // a channel the remote slides into from the side, lips over its face
-  const d = itemT, H = armL + wall;
-  // (the outer arm leans in by grip at its tip, so the walls reach back into it)
-  parts.push(box(x0 - grip - 0.6, 0, x0 + d + 2, 2));
-  parts.push(box(x0 - 0.6, H - 2, x0 + d + 2, H));
-  parts.push(box(x0 + d, 0, x0 + d + 2, 5));
-  parts.push(box(x0 + d, H - 5, x0 + d + 2, H));
+  outer = [[xo - grip + f + wall, 0, nose], [xo - gi + wall, fl, fl], [x0, H, R]];
 }
-return translate([0, -armL / 2, 0], union(...parts));
+const pts = [...inner, ...outer, [xi - wall, H, R], [xi + gi - wall, fl, fl]];
+let clip = ease(linearExtrude({ h: width }, soft(pts, edgeR)));
+if (holds === "pen") {
+  // a snap ring on the outer face, its mouth facing out, with round lips
+  // that lead the pen in
+  const r = itemT / 2, rt = 1.8, rr = r + rt, cx = x0 + r + 0.6, cy = armL / 2;
+  const lipR = rt / 2, rm = r + lipR;
+  const phi = Math.asin(Math.min(0.98, (r * 0.8 + lipR) / rm));
+  const at = (rad, a) => [cx + rad * Math.cos(a), cy + rad * Math.sin(a)];
+  const ringC = path2d(at(rr, phi),
+    arcTo(at(r, phi), { center: at(rm, phi), cw: true }),
+    arcTo(at(r, -phi), { center: [cx, cy] }),
+    arcTo(at(rr, -phi), { center: at(rm, -phi), cw: true }),
+    arcTo(at(rr, phi), { center: [cx, cy], cw: true }));
+  const ringD = Math.min(faceC, lipR * 0.6);
+  const ringP = linearExtrude({ h: width }, ringC);
+  clip = union(clip, ringD >= 0.25 ? chamfer({ d: ringD, edges: "bottom" }, chamfer({ d: ringD, edges: "top" }, ringP)) : ringP);
+}
+return translate([0, -armL / 2, 0], clip);
 `,
 };

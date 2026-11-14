@@ -1,9 +1,11 @@
-// A bike bottle cage: a C-shaped sleeve that springs round the bottle, open
+﻿// A bike bottle cage: a C-shaped sleeve that springs round the bottle, open
 // at the front, with a half floor it stands on and a spine on the back that
 // bolts to the frame's two cage bosses (64 mm apart on nearly every frame) or
-// takes two hook-and-loop straps where there are none. Printed standing, so
-// the sleeve is a straight wall; the side windows are diamonds, whose top
-// edges are steep enough to bridge themselves.
+// takes two hook-and-loop straps where there are none. The sleeve is one plan
+// outline of true arcs (its two ends round lips the bottle pushes past, the
+// spine's rounded back drawn in) extruded up with both rims chamfered.
+// Printed standing, so the sleeve is a straight wall; the side windows are
+// diamonds, whose top edges are steep enough to bridge themselves.
 
 export default {
   id: "bottle-cage",
@@ -34,6 +36,7 @@ export default {
       words: { strap: ["strap", "straps", "strap on", "velcro", "no bosses", "zip tie"], bolts: ["bolt", "bolts", "bosses"] } },
     windows: { default: "yes", unit: "choice", choices: ["yes", "no"], label: "side windows",
       words: { no: ["no windows", "solid", "closed"], yes: ["windows", "cutouts"] } },
+    edgeR: { default: 2, min: 0, max: 4, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["bike soda holder", "bike beer holder", "bike drink holder", "soda bike cage", "beer bike cage"], title: "Bike can holder",
@@ -53,31 +56,67 @@ const m = bottleD * mouth;
 const strap = mount === "strap";
 const pt = strap ? Math.max(plateT, 6) : plateT;
 const sw = Math.max(24, bottleD / 3);            // spine width
-const sleeve = difference(
-  cylinder({ r: ro, h: height, $fn: 96 }),
-  translate([0, 0, floor], cylinder({ r: R, h: height, $fn: 96 })),
-  translate([-m / 2, 0, -1], cube([m, ro + 1, height + 2])),     // the mouth, floor and all
-);
-const spine = translate([-sw / 2, -ro - pt, 0], cube([sw, pt + wall - 0.3, height]));
-const cuts = [];
+// the sleeve in plan, one outline of true arcs: a C whose two ends are round
+// lips the bottle pushes past, with the spine's flat back drawn into it
+const lipR = wall / 2, rm = R + lipR;
+const phi = Math.acos(Math.min(0.98, (m / 2 + lipR) / rm));      // lips either side of the mouth (+y)
+const at = (rad, a) => [rad * Math.cos(a), rad * Math.sin(a)];
+const sy = -Math.sqrt(ro * ro - sw * sw / 4);    // where the spine's sides meet the sleeve
+const sc = Math.min(edgeR, pt * 0.45, sw / 4);   // the spine's back corners
+const back = sc >= 0.3
+  ? [[-sw / 2, -ro - pt + sc], arcTo([-sw / 2 + sc, -ro - pt], { center: [-sw / 2 + sc, -ro - pt + sc] }),
+    [sw / 2 - sc, -ro - pt], arcTo([sw / 2, -ro - pt + sc], { center: [sw / 2 - sc, -ro - pt + sc] })]
+  : [[-sw / 2, -ro - pt], [sw / 2, -ro - pt]];
+const plan = path2d(at(ro, phi),
+  arcTo(at(R, phi), { center: at(rm, phi) }),
+  arcTo(at(R, Math.PI - phi), { center: [0, 0], cw: true }),
+  arcTo(at(ro, Math.PI - phi), { center: at(rm, Math.PI - phi) }),
+  arcTo([-sw / 2, sy], { center: [0, 0] }),
+  ...back,
+  [sw / 2, sy],
+  arcTo(at(ro, phi), { center: [0, 0] }));
+const faceC = Math.min(edgeR / 3, wall / 6, 0.8);
+const ease = (solid, d) => d >= 0.25 ? chamfer({ d, edges: "bottom" }, chamfer({ d, edges: "top" }, solid)) : solid;
 const zc = height / 2;
+// the windows are cut into the plain extrusion before its rims are chamfered
+// (through the finished sleeve they cost seconds); the bolt slots after
+const wins = [], cuts = [], csk = [];
+// a tall diamond through each side wall, kept clear of the lips, one short
+// cutter per wall
+const ww = Math.min(R * 0.9, 2 * (rm * Math.sin(phi) - lipR - 2)), hw = Math.min(height - 2 * floor - 30, 1.6 * ww);
+if (windows === "yes" && height > 70 && hw > 20 && ww > 8) {
+  const dia = [[0, zc - hw / 2], [ww / 2, zc], [0, zc + hw / 2], [-ww / 2, zc]];
+  // (drawn in y-z, then turned so it runs along +x through one wall)
+  const wl = ro + 1 - R * 0.8;
+  const win = (x) => translate([x, 0, 0], rotate([0, 0, 90], rotate([90, 0, 0], linearExtrude({ h: wl }, polygon(dia)))));
+  wins.push(win(R * 0.8), win(-ro - 1));
+}
 if (strap) {
   // two tunnels across the spine for hook-and-loop straps
   for (const z of [height * 0.22, height * 0.78]) cuts.push(translate([-sw / 2 - 1, -ro - pt + 1.2, z - 10.5], cube([sw + 2, 3.2, 21])));
 } else {
   for (const z of [zc - spacing / 2, zc + spacing / 2]) {
-    // a short upright slot for each bolt, countersunk inside so the bottle rides over the head
-    cuts.push(hull(...[-2, 2].map((dz) => translate([0, -R + 1, z + dz], rotate([90, 0, 0], cylinder({ r: 2.75, h: pt + wall + 2, $fn: 24 }))))));
-    cuts.push(translate([0, -R + 0.01, z], rotate([90, 0, 0], cylinder({ r1: 5.2, r2: 2.75, h: 2.45, $fn: 24 }))));
+    // a short upright slot for each bolt, with a counterbore inside so the bottle rides over the head
+    // (a stadium drawn in x-z, stood so it runs back along -y)
+    // (a cone there costs two seconds on this curved wall; a stadium recess does not)
+    const stad = (sr, h) => translate([0, -R + 1, 0], rotate([90, 0, 0], linearExtrude({ h },
+      path2d([sr, z - 2], [sr, z + 2], arcTo([-sr, z + 2], { center: [0, z + 2] }), [-sr, z - 2], arcTo([sr, z - 2], { center: [0, z - 2] })))));
+    cuts.push(stad(2.75, pt + wall + 2));
+    csk.push(stad(5.2, 3.45));   // starts a millimetre inside the sleeve
   }
 }
-if (windows === "yes" && height > 70) {
-  // a tall diamond through each side wall
-  const ww = R * 0.9, hw = Math.min(height - 2 * floor - 30, 1.6 * ww);
-  // (drawn in y-z, then turned so it runs along x through both side walls)
-  if (hw > 20) cuts.push(translate([-ro - 1, 0, 0], rotate([0, 0, 90], rotate([90, 0, 0], linearExtrude({ h: 2 * ro + 2 },
-    polygon([[0, zc - hw / 2], [ww / 2, zc], [0, zc + hw / 2], [-ww / 2, zc]]))))));
-}
-return difference(union(sleeve, spine), ...cuts);
+let prism = linearExtrude({ h: height }, plan);
+if (wins.length) prism = difference(prism, ...wins);
+const sleeve = ease(prism, faceC);
+// the floor the bottle stands on: the back of the disc, a little past half,
+// its edge buried in the sleeve wall and its top rim broken
+const Rf = R + wall / 2, yf = R * 0.3, xf = Math.sqrt(Rf * Rf - yf * yf);
+const floorP = linearExtrude({ h: floor }, path2d([-xf, yf], arcTo([xf, yf], { center: [0, 0] })));
+const floorC = Math.min(edgeR / 3, floor / 4, 0.8);
+const base = floorC >= 0.25 ? chamfer({ d: floorC, edges: "top" }, floorP) : floorP;
+let cage = union(sleeve, base);
+if (cuts.length) cage = difference(cage, ...cuts);
+// the counterbores overlap their slots, so they go in a second pass
+return csk.length ? difference(cage, ...csk) : cage;
 `,
 };

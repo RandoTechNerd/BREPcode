@@ -1,7 +1,9 @@
-// A coin holder for the car: one tube per coin, each a little wider than its
+﻿// A coin holder for the car: one tube per coin, each a little wider than its
 // coin, with a slot up the front to see how many are left and a hole in the
 // floor to push the stack up from below. In a row, or round to drop into a
-// cup holder. The coin sizes are each mint's published diameters.
+// cup holder. The outside hugs the tubes (the hull of their circles, drawn as
+// true arcs and tangents), with a chamfer at the bed and a rounded top rim.
+// The coin sizes are each mint's published diameters.
 
 export default {
   id: "coin-holder",
@@ -29,6 +31,7 @@ export default {
     fit: { default: 0.8, min: 0.2, max: 2, unit: "mm", label: "room around each coin (total)", say: ["fit", "clearance", "loose"] },
     holderD: { default: 76, min: 55, max: 100, unit: "mm", label: "cup holder size (round arrangement)", say: ["across", "diameter"] },
     slotW: { default: 8, min: 0, max: 14, unit: "mm", label: "front slot width (0 = none)", say: ["slot", "window"] },
+    edgeR: { default: 1, min: 0, max: 2, unit: "mm", label: "rim rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["cup holder coin holder", "cupholder coin holder", "round coin holder"], title: "Cup holder coin holder", params: { arrange: "round" } },
@@ -62,9 +65,46 @@ if (arrange === "round" && ds.length > 1) {
   at = ds.map((d, i) => { if (i) x += (ds[i - 1] + d) / 2 + wall; return [x, 0]; });
   at = at.map(([x0, y]) => [x0 - x / 2, y]);
 }
-const outer = arrange === "round" && ds.length > 1
-  ? cylinder({ r: Math.hypot(...at[0]) + dmax / 2 + wall, h: height, $fn: 96 })
-  : hull(...ds.map((d, i) => translate([at[i][0], at[i][1], 0], cylinder({ r: d / 2 + wall, h: height, $fn: 64 }))));
+// the outside: round for the cup holder, or in a row the outline hugging
+// every tube (the hull of their circles, drawn as true arcs and tangents)
+let shell0;
+if (arrange === "round" && ds.length > 1) shell0 = cylinder({ r: Math.hypot(...at[0]) + dmax / 2 + wall, h: height });
+else if (ds.length === 1) shell0 = translate([at[0][0], at[0][1], 0], cylinder({ r: ds[0] / 2 + wall, h: height }));
+else {
+  const c = ds.map((d, i) => [at[i][0], d / 2 + wall]);    // centre x, radius
+  // walk the top of the hull: from each circle, the next one its tangent reaches first
+  const tan = (i, j) => (c[i][1] - c[j][1]) / (c[j][0] - c[i][0]);
+  const seq = [0];
+  while (seq[seq.length - 1] !== c.length - 1) {
+    const i = seq[seq.length - 1];
+    let best = i + 1;
+    for (let j = i + 2; j < c.length; j++) if (tan(i, j) < tan(i, best)) best = j;
+    seq.push(best);
+  }
+  const lo = [], hi = [];
+  for (let k = 0; k + 1 < seq.length; k++) {
+    const i = seq[k], j = seq[k + 1], s = tan(i, j), q = Math.sqrt(1 - s * s);
+    lo.push([[c[i][0] + c[i][1] * s, -c[i][1] * q], [c[j][0] + c[j][1] * s, -c[j][1] * q], j]);
+    hi.push([[c[i][0] + c[i][1] * s, c[i][1] * q], [c[j][0] + c[j][1] * s, c[j][1] * q], i]);
+  }
+  const items = [lo[0][0]];
+  lo.forEach(([, b, j], k) => {
+    items.push(b);
+    // round the circle at j to the next tangent, or round the end to the top
+    items.push(arcTo(k + 1 < lo.length ? lo[k + 1][0] : hi[hi.length - 1][1], { center: [c[j][0], 0] }));
+  });
+  hi.slice().reverse().forEach(([a, , i], k) => {
+    items.push(a);
+    items.push(arcTo(k + 1 < hi.length ? hi[hi.length - 2 - k][1] : lo[0][0], { center: [c[i][0], 0] }));
+  });
+  shell0 = linearExtrude({ h: height }, path2d(...items.slice(0, -1), arcTo(lo[0][0], { center: [c[0][0], 0] })));
+}
+// a chamfer where it meets the bed and a rounded outer rim
+const bedC = Math.min(edgeR / 2, wall / 2, 0.8);
+const rimR = Math.min(edgeR, wall * 0.45);
+let outer = bedC >= 0.25 ? chamfer({ d: bedC, edges: "bottom" }, shell0) : shell0;
+if (rimR >= 0.3) outer = fillet({ r: rimR, edges: "top" }, outer);
+
 const cuts = ds.flatMap((d, i) => {
   const [x, y] = at[i];
   const out = Math.atan2(y, x) * 180 / Math.PI;           // the slot faces outward (front, in a row)

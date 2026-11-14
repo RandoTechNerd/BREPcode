@@ -1,8 +1,11 @@
 // A wall hanger for a bike: a plate, a long arm braced by a solid gusset, and
 // at the arm's end either a saddle the top tube rests in (the bike hangs
 // level, side-on to the wall) or an upturned hook the front wheel's rim hangs
-// on (the bike hangs nose-up). One side profile, printed lying on its side,
-// so every layer runs the length of the arm and nothing needs support.
+// on (the bike hangs nose-up). One side profile with every corner swept
+// round (the saddle is a round-bottomed U, the wheel tip a full round nose,
+// the inside corners fillets), printed lying on its side, so every layer runs
+// the length of the arm and nothing needs support. Both flat faces have their
+// rims chamfered.
 
 export default {
   id: "bike-hanger",
@@ -29,6 +32,7 @@ export default {
     above: { default: 35, min: 20, max: 80, unit: "mm", label: "plate above the arm (screws)", say: ["above", "plate"] },
     wall: { default: 8, min: 5, max: 16, unit: "mm", label: "wall plate thickness", say: ["wall"] },
     screwD: { default: 5, min: 3, max: 7, unit: "mm", label: "screw hole diameter", say: ["screw"] },
+    edgeR: { default: 3, min: 0, max: 6, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["vertical bike hook", "bike wheel hook", "vertical bike hanger", "bike rim hook", "vertical bike mount"], title: "Vertical bike hook",
@@ -42,30 +46,48 @@ export default {
   ],
   body: `
 // side profile: x runs out from the wall, y runs up; printed lying on it
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
 const armTop = drop + armT;
 const g = Math.min(drop, reach * 0.7);            // the gusset under the arm
 const x1 = wall + reach;
-const pts = [[0, 0], [wall, 0], [wall, drop - g], [wall + g, drop], [x1, drop]];
+const sw = Math.min(1, edgeR / 2);                // the big sweeps shrink with the rounding dial
+const eR = Math.min(edgeR, wall * 0.45);
+const gx = Math.max(g, Math.min(reach * 0.8, reach - 12));   // how far out along the arm the gusset runs
+const pts = [[0, 0, eR], [wall, 0, eR], ...(drop - g > 1 ? [[wall, drop - g, sw * g * 0.5]] : []), [wall + gx, drop, sw * armT], [x1, drop, sw * armT * 0.5]];
 const lift = style === "wheel" ? 0 : (tubeD / 2 + 1) * 0.9;   // saddle sides rise this far above the arm
 if (style === "wheel") {
-  // an upturned tip the rim hangs behind
+  // an upturned tip with a round nose, the rim hangs behind it
   const tipT = Math.max(8, armT * 0.7);
-  pts.push([x1, armTop + tipH], [x1 - tipT, armTop + tipH], [x1 - tipT, armTop]);
+  pts.push([x1, armTop + tipH, sw * tipT / 2], [x1 - tipT, armTop + tipH, sw * tipT / 2], [x1 - tipT, armTop, sw * Math.min(armT, tipH) * 0.6]);
 } else {
-  // a saddle block at the end; the trough is cut below
+  // a saddle block at the end with a round-bottomed U the top tube drops into
   const R = tubeD / 2 + 1;
   const s0 = Math.max(wall + 10, x1 - 2 * R - 12);
-  pts.push([x1, armTop + lift], [s0, armTop + lift], [s0, armTop]);
+  const Rt = Math.min(R, (x1 - s0) / 2 - 3);
+  const cx = (s0 + x1) / 2, yb = drop + armT * 0.5, top = armTop + lift;
+  const horn = sw * Math.min(edgeR, (x1 - s0 - 2 * Rt) / 4);
+  pts.push([x1, top, horn], [cx + Rt, top, horn], [cx + Rt, yb, Rt], [cx - Rt, yb, Rt], [cx - Rt, top, horn], [s0, top, horn], [s0, armTop, sw * Math.min(armT, lift) * 0.6]);
 }
 const above0 = Math.max(armTop, armTop + lift - 0.01);
-pts.push([wall, armTop], [wall, above0 + above], [0, above0 + above]);
-const piece = linearExtrude({ h: width }, polygon(pts));
+// the fillet above the arm stops short of the screw's countersink
+pts.push([wall, armTop, sw * Math.max(0, Math.min(armT * 0.5, above / 2 - screwD - 1))], [wall, above0 + above, eR], [0, above0 + above, eR]);
+// both flat faces get their rims broken (the bed side too) before any hole is cut
+const sideC = Math.min(edgeR / 3, width / 8, wall / 4);
+const slab = linearExtrude({ h: width }, soft(pts, eR));
+const piece = sideC >= 0.3 ? chamfer({ d: sideC, edges: "bottom" }, chamfer({ d: sideC, edges: "top" }, slab)) : slab;
 const cuts = [];
-if (style !== "wheel") {
-  const R = tubeD / 2 + 1;
-  const s0 = Math.max(wall + 10, x1 - 2 * R - 12);
-  cuts.push(translate([(s0 + x1) / 2, drop + armT * 0.5 + R, -1], cylinder({ r: R, h: width + 2, $fn: 72 })));
-}
 // countersunk screw holes: two above the arm, one below the gusset if there is room
 const k = screwD / 2;
 const zs = width < 30 ? [width / 2] : [width * 0.28, width * 0.72];
