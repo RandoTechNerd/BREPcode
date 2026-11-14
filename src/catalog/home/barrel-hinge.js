@@ -3,7 +3,7 @@
 // other leaf turns on it, so it never drifts out. Countersunk screw holes in
 // each leaf. Everything prints flat with no supports: the pin holes are
 // teardrops pointing up and the pin is an octagon lying on a flat, so nothing
-// rounds over into thin air.
+// rounds over into thin air. Barrels, pin holes and leaf corners are true arcs.
 
 export default {
   id: "barrel-hinge",
@@ -34,6 +34,7 @@ export default {
     screws: { default: 2, min: 0, max: 6, unit: "count", label: "screw holes per leaf", say: ["screw", "screws", "hole", "holes"], role: "holes" },
     screwD: { default: 3.4, min: 2, max: 6, unit: "mm", label: "screw hole diameter", say: ["screw"] },
     headD: { default: 6.5, min: 4, max: 12, unit: "mm", label: "countersink diameter", say: ["head", "countersink"], fixed: true },
+    cornerR: { default: 3, min: 0, max: 8, unit: "mm", label: "leaf corner rounding (0 = square)", say: ["round", "rounding", "radius", "corner"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["small hinge", "mini hinge", "jewelry box hinge", "small box hinge", "tiny hinge"], title: "Small hinge",
@@ -55,11 +56,12 @@ const pts = (r, a0, a1, n) => [...Array(n + 1).keys()].map((k) => {
 // a barrel is round on top and an octagon's 45 degree chamfers underneath, so it
 // rests on a flat and never sticks out past its radius
 const zc = kr * Math.cos(Math.PI / 8);                    // pin axis height: the barrel's flat is on the bed
-const barrelShape = (r) => polygon([...pts(r, -Math.PI / 8, Math.PI * 9 / 8, 10), ...pts(r, Math.PI * 11 / 8, Math.PI * 13 / 8, 1)]);
+const at = (r, a) => [r * Math.cos(a), r * Math.sin(a)];
+const barrelShape = (r) => path2d(at(r, -Math.PI / 8), arcTo(at(r, Math.PI * 9 / 8), { center: [0, 0] }), at(r, Math.PI * 11 / 8), at(r, Math.PI * 13 / 8));
 const barrel = (i) => translate([x0(i), 0, zc], flatX(linearExtrude({ h: seg }, barrelShape(kr))));
 const sweepCut = (i) => translate([x0(i) - gap, 0, zc], rotate([0, 90, 0], cylinder({ r: kr + sweep, h: seg + 2 * gap })));
 // the pin hole is a teardrop pointing up, so its roof prints at 45 degrees
-const tear = (r) => polygon([...pts(r, Math.PI * 0.75, Math.PI * 2.25, 12), [0, r * Math.SQRT2]]);
+const tear = (r) => path2d([0, r * Math.SQRT2], at(r, Math.PI * 0.75), arcTo(at(r, Math.PI * 0.25), { center: [0, 0] }));
 const pinHole = (r) => translate([-1, 0, zc], flatX(linearExtrude({ h: length + 2 }, tear(r))));
 
 // a countersunk screw hole through a leaf: two cutters, the shaft and the cone
@@ -70,11 +72,12 @@ const csk = (x, y) => [
 const holeXs = [...Array(screws).keys()].map((k) => length * (screws > 1 ? 0.15 + 0.7 * k / (screws - 1) : 0.5));
 
 // a leaf plate with round corners
-const rc = Math.min(3, width / 4);
-const rounded = (w, d) => linearExtrude({ h: thick }, polygon([[w - rc, rc], [w - rc, d - rc], [rc, d - rc], [rc, rc]]
-  .flatMap(([x, y], k) => pts(rc, Math.PI * (k / 2 - 0.5), Math.PI * k / 2, 4).map(([u, v]) => [x + u, y + v]))));
+const rc = Math.min(cornerR, width / 4, length / 4);
+const rounded = (w, d) => linearExtrude({ h: thick }, rc >= 0.2
+  ? path2d([rc, 0], [w - rc, 0], arcTo([w, rc], { r: rc }), [w, d - rc], arcTo([w - rc, d], { r: rc }), [rc, d], arcTo([0, d - rc], { r: rc }), [0, rc], arcTo([rc, 0], { r: rc }))
+  : polygon([[0, 0], [w, 0], [w, d], [0, d]]));
 
-// a leaf on one side of the pin (side -1 or +1), owning knuckles \`mine\`. The
+// a leaf on one side of the pin (side -1 or +1), owning the knuckles in mine. The
 // cuts go into the plain plate and each knuckle on its own, which is far
 // cheaper than cutting the finished leaf.
 function leaf(side, mine) {

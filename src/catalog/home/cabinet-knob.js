@@ -2,7 +2,8 @@
 // screwed on from inside the door with the usual 8-32 or M4 knob screw (into
 // a pilot hole, a captive nut, or a heat-set insert). Printed standing on the
 // face that meets the door; wherever the profile flares out it does so at 45
-// degrees or less.
+// degrees or less. The outline is lines and true arcs (the dome is a shoulder
+// arc running into a crown arc), with its corners rounded.
 
 export default {
   id: "cabinet-knob",
@@ -31,6 +32,7 @@ export default {
       words: { nut: ["nut", "hex nut", "captive nut"], insert: ["insert", "heat set", "threaded insert"], screw: ["self tapping", "pilot"] } },
     holeD: { default: 3.4, min: 2.5, max: 6, unit: "mm", label: "pilot hole", say: ["hole", "pilot"] },
     nutAF: { default: 7, min: 5.5, max: 10, unit: "mm", label: "nut across flats (M4 = 7, 8-32 = 8.7)", say: ["nut"] },
+    edgeR: { default: 1.5, min: 0, max: 4, unit: "mm", label: "edge rounding (0 = sharp)", say: ["rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["drawer knob", "drawer pull knob", "drawer knob replacement"], title: "Drawer knob" },
@@ -48,38 +50,59 @@ export default {
 // a half profile spun round the z axis; z = 0 is the face against the door
 const R = headD / 2;
 const rb = Math.min(baseD / 2, R);
-const arcPts = (cx, cy, rx, ry, a0, a1, n = 12) => Array.from({ length: n + 1 }, (_, i) => {
-  const a = a0 + (a1 - a0) * i / n;
-  return [cx + rx * Math.cos(a), cy + ry * Math.sin(a)];
-});
-let side;
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp), and
+// a fourth ({ r }) reaches that point along an arc instead of a line
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  if (p[3]) return [arcTo([p[0], p[1]], p[3])];
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+const bedC = Math.min(0.5, edgeR);                 // 45 degrees where it meets the bed
+let side, rFoot;
 if (shape === "barrel" || shape === "cone") {
   // straight sides (a cone widens no faster than 45 degrees), a rounded top edge
-  const e = Math.min(3, R * 0.25, height * 0.2);
-  const r0 = shape === "barrel" ? R : Math.max(rb, R - (height - e) * 0.95);
-  side = [[r0, 0], [R, height - e], ...arcPts(R - e, height - e, e, e, 0, Math.PI / 2).slice(1)];
+  const e = Math.min(2 * edgeR, R * 0.3, height * 0.25);
+  rFoot = shape === "barrel" ? R : Math.max(rb, R - (height - e) * 0.95);
+  const foot = bedC >= 0.2 && rFoot >= R ? [[rFoot - bedC, 0, 0], [rFoot, bedC, 0]] : [[rFoot, 0, 0]];
+  side = [...foot, [R, height, e], [0, height, 0]];
 } else {
-  // a collar, a neck, a 45-degree flare out to the head, and a dome
+  // a collar, a neck, a 45-degree flare out to the head, and a dome: a tight
+  // shoulder arc running into a flat crown arc, the way a turned knob is
   const dh = shape === "disc" ? Math.min(2, height * 0.12) : Math.min(R * 0.5, height * 0.3);
   const zc = height * 0.12;
-  const A = height - dh - 1 - zc;                  // the height the neck and flare share
+  const band = Math.max(1, Math.min(edgeR, height * 0.08));
+  const zTop = height - dh - band;
+  const A = zTop - zc;                             // the height the neck and flare share
   let rn = Math.max(R * 0.45, holeD / 2 + 2.5);
   let rbE = Math.max(rb, rn);
   if (rbE - rn + R - rn > A) {
     rn = Math.min(R, Math.max((rbE + R - A) / 2, R - A));
     rbE = Math.max(rb, rn);
   }
-  const zTop = height - dh - 1;
-  side = [[rbE, 0], [rbE, zc], [rn, zc + rbE - rn], [rn, zTop - (R - rn)], [R, zTop], [R, height - dh],
-    ...arcPts(0, height - dh, R, dh, 0, Math.PI / 2).slice(1)];
+  rFoot = rbE;
+  const rs = dh * 0.6;
+  const Rc = ((R - rs) * (R - rs) + dh * dh - rs * rs) / (2 * (dh - rs));
+  const zd = height - dh, k = Rc / (Rc - rs);
+  const T = [(R - rs) * k, height - Rc + (zd - height + Rc) * k];   // where shoulder meets crown
+  const foot = bedC >= 0.2 ? [[rbE - bedC, 0, 0], [rbE, bedC, 0]] : [[rbE, 0, 0]];
+  side = [...foot, [rbE, zc, edgeR * 0.6], [rn, zc + rbE - rn, edgeR], [rn, zTop - (R - rn), 2 * edgeR], [R, zTop, edgeR * 0.7],
+    [R, zd, 0], [T[0], T[1], 0, { r: rs }], [0, height, 0, { r: Rc }]];
 }
 // the screw comes in from the door side: its hole is part of the turned
 // outline (a bore cut down a revolve's axis is very slow); a nut pocket is cut
 const deep = Math.min(height - 3, fixing === "insert" ? 8 : 15);
-const hr = (fixing === "insert" ? holeD + 2.2 : fixing === "nut" ? holeD + 0.9 : holeD) / 2;
-const pts = [[hr, 0], ...side.filter(([r]) => r > 0.01), [0, height], [0, deep], [hr, deep]];
+const hr = Math.min((fixing === "insert" ? holeD + 2.2 : fixing === "nut" ? holeD + 0.9 : holeD) / 2, rFoot - 1.5);
+const pts = [[hr, 0, 0], ...side, [0, deep, 0], [hr, deep, 0]];
 // drop points the outline reached twice (a neck as wide as the base, say)
-const knobby = revolve(360, polygon(pts.filter((p, i) => i === 0 || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 1e-4)));
+const knobby = revolve(360, soft(pts.filter((p, i) => i === 0 || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 1e-4), 0));
 if (fixing !== "nut") return knobby;
 const rcn = (nutAF + 0.3) / Math.sqrt(3);
 return difference(knobby, translate([0, 0, -1], linearExtrude({ h: nutAF * 0.46 + 1.3 },

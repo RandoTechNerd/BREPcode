@@ -2,7 +2,8 @@
 // ledge the shelf rests on. Printed lying on its side, so the peg lies along
 // the bed with its layers running its length (a standing peg snaps off at the
 // first layer line). The peg's underside is flattened where it would lean
-// past 45 degrees, which still leaves it round enough for the hole.
+// past 45 degrees, which still leaves it round enough for the hole. The ledge
+// has a round nose and a swept inside corner, and both faces are chamfered.
 
 export default {
   id: "shelf-pin",
@@ -29,6 +30,7 @@ export default {
     plateH: { default: 14, min: 8, max: 40, unit: "mm", label: "back plate height", say: ["tall", "high", "height", "plate"] },
     plateT: { default: 2.4, min: 1.6, max: 5, unit: "mm", label: "back plate thickness", say: ["plate"] },
     ledgeT: { default: 3, min: 2, max: 6, unit: "mm", label: "ledge thickness", say: ["thick", "thickness"], more: ["stronger", "thicker"] },
+    edgeR: { default: 1, min: 0, max: 3, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["ikea shelf pin", "billy shelf pin", "ikea shelf support", "ikea shelf peg", "billy shelf support"], title: "IKEA shelf pin",
@@ -46,14 +48,37 @@ export default {
 const r = pinD / 2;
 const pinY = -(r + 1);                           // the peg's axis, just under the shelf
 const H = Math.max(plateH, r * 2 + 3);
-const outline = [[-ledgeL, 0], [0, 0], [0.4, 0], [0.4, -H], [-plateT, -H], [-plateT, -ledgeT], [-ledgeL, -ledgeT]];
-const body = linearExtrude({ h: width }, polygon(outline));
-// the peg along +x, its flat cut where the round underside would lean past 45
-// degrees; it sits on the bed at one face of the support
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, rd) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? rd) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// the L: a round nose on the ledge, the plate's foot rounded, and the inside
+// corner swept (that corner carries the shelf); the shelf face and the wall
+// face stay flat and square to each other
+const nose = Math.min(edgeR, ledgeT * 0.45);
+const sweep = Math.min(2.5 * edgeR, (ledgeL - plateT) * 0.5, (H - ledgeT) * 0.5);
+const outline = [[-ledgeL, 0, nose], [0, 0, 0], [0.4, 0, 0], [0.4, -H, 0], [-plateT, -H, Math.min(edgeR, plateT * 0.6)], [-plateT, -ledgeT, sweep], [-ledgeL, -ledgeT, nose]];
+// both faces of the L get their rims broken (it prints lying on one)
+const sideC = Math.min(edgeR / 2, plateT / 5, ledgeT / 5, nose > 0.2 ? nose * 0.6 : plateT);
+const slab = linearExtrude({ h: width }, soft(outline, 0));
+const body = sideC >= 0.25 ? chamfer({ d: sideC, edges: "bottom" }, chamfer({ d: sideC, edges: "top" }, slab)) : slab;
+// the peg along +x with a lead-in on its tip; the flat cut below takes off the
+// round underside where it would lean past 45 degrees, and it sits on the bed
+// at one face of the support
 const zc = r * Math.SQRT1_2;
+const lead = Math.min(0.6, r * 0.3);
 const peg = translate([0, pinY, zc], rotate([0, 90, 0], union(
-  cylinder({ r, h: pinL - 0.6, $fn: 32 }),
-  translate([0, 0, pinL - 0.61], cylinder({ r1: r, r2: r - 0.6, h: 0.6, $fn: 32 })),
+  cylinder({ r, h: pinL - lead }),
+  translate([0, 0, pinL - lead - 0.01], cylinder({ r1: r, r2: r - lead, h: lead })),
 )));
 return difference(union(body, peg), translate([-ledgeL - 1, -H - 1, -10], cube([ledgeL + pinL + 3, H + 2, 10])));
 `,

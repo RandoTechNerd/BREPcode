@@ -3,7 +3,7 @@
 // four gangs on the standard 1.812 inch gang spacing, standard, midway or
 // jumbo outline. Printed face down: the front comes off the bed smooth, the
 // bevelled edge widens upward at 45 degrees, and the skirt round the back is
-// the last thing printed.
+// the last thing printed. Outline, openings and screw holes are true arcs.
 
 export default {
   id: "wall-plate",
@@ -28,7 +28,7 @@ export default {
     faceT: { default: 2.4, min: 1.6, max: 4, unit: "mm", label: "face thickness", say: ["face", "thick", "thickness"] },
     depth: { default: 6, min: 4, max: 10, unit: "mm", label: "overall depth off the wall", say: ["deep", "depth"] },
     bevel: { default: 2.5, min: 0, max: 4, unit: "mm", label: "edge bevel", say: ["bevel", "edge"] },
-    cornerR: { default: 2, min: 0.5, max: 6, unit: "mm", label: "corner radius", say: ["corner", "round"] },
+    cornerR: { default: 2, min: 0.5, max: 6, unit: "mm", label: "corner radius", say: ["corner", "round"], more: ["rounder", "softer"], less: ["sharper"], role: "round" },
     screwD: { default: 3.8, min: 3, max: 4.5, unit: "mm", label: "screw holes (#6-32)", say: ["screw"] },
   },
   things: [
@@ -62,60 +62,54 @@ const H = (size === "jumbo" ? 5.25 : size === "midway" ? 4.875 : 4.5) * 25.4;
 const W = W1 + (gangs - 1) * pitch;
 const skirt = faceT * 0.75;                              // the rim round the back
 const b = Math.min(bevel, faceT + skirt - 0.8, depth - 1);
-// a rounded rectangle w x h centred on the origin, from z0 to z0 + t
-const slab = (w, h, r, z0, t) => {
+// a rounded rectangle w x h centred on [x, 0], as true arcs
+const rrect = (w, h, r, x = 0) => {
   const rr = Math.max(0.4, Math.min(r, w / 2 - 0.1, h / 2 - 0.1));
-  return hull(...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy]) =>
-    translate([sx * (w / 2 - rr), sy * (h / 2 - rr), z0], cylinder({ r: rr, h: t, $fn: 24 }))));
+  return path2d([x - w / 2 + rr, -h / 2], [x + w / 2 - rr, -h / 2], arcTo([x + w / 2, -h / 2 + rr], { r: rr }), [x + w / 2, h / 2 - rr], arcTo([x + w / 2 - rr, h / 2], { r: rr }),
+    [x - w / 2 + rr, h / 2], arcTo([x - w / 2, h / 2 - rr], { r: rr }), [x - w / 2, -h / 2 + rr], arcTo([x - w / 2 + rr, -h / 2], { r: rr }));
 };
-const outer = b > 0
-  ? hull(slab(W - 2 * b, H - 2 * b, cornerR - b * 0.4, 0, 0.01), slab(W, H, cornerR, b, depth - b))
-  : slab(W, H, cornerR, 0, depth);
-const cavity = slab(W - 2 * skirt, H - 2 * skirt, cornerR - skirt, faceT, depth);
-// openings, as outlines, extruded through the face
-const roundRect = (w, h, r, n = 6) => {
-  const corner = (cx, cy, a0) => Array.from({ length: n + 1 }, (_, i) => {
-    const a = a0 + (Math.PI / 2) * i / n;
-    return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
-  });
-  return [...corner(w / 2 - r, h / 2 - r, 0), ...corner(-w / 2 + r, h / 2 - r, Math.PI / 2),
-    ...corner(-w / 2 + r, -h / 2 + r, Math.PI), ...corner(w / 2 - r, -h / 2 + r, 3 * Math.PI / 2)];
-};
+// the plate, its front edge bevelled all round (the bevel is on the bed and
+// widens upward at 45 degrees). A corner radius comfortably bigger than the
+// bevel takes a true chamfer; a tighter one gets the bevel as two crossed
+// wedge sections, mitred at the corners.
+const blank = linearExtrude({ h: depth }, rrect(W, H, cornerR));
+const wedge = (w, len) => translate([0, len / 2 + 1, 0], rotate([90, 0, 0], linearExtrude({ h: len + 2 },
+  polygon([[-w / 2 + b, 0], [w / 2 - b, 0], [w / 2, b], [w / 2, depth + 1], [-w / 2, depth + 1], [-w / 2, b]]))));
+const outer = b < 0.2 ? blank
+  : cornerR >= b + 0.8 ? chamfer({ d: b, edges: "bottom" }, blank)
+  : intersection(intersection(wedge(W, H), rotate([0, 0, 90], wedge(H, W))), blank);
+// then hollowed from the back
+const plate = difference(outer, translate([0, 0, faceT], linearExtrude({ h: depth }, rrect(W - 2 * skirt, H - 2 * skirt, cornerR - skirt))));
 // a duplex receptacle face: a 1.343 inch circle with flats 1.125 inch apart
-const receptacle = (cy) => {
+const receptacle = (x, cy) => {
   const r = 1.343 * 25.4 / 2, hh = 1.125 * 25.4 / 2;
-  const a = Math.asin(hh / r);
-  const side = (a0, a1) => Array.from({ length: 13 }, (_, i) => {
-    const t = a0 + (a1 - a0) * i / 12;
-    return [r * Math.cos(t), cy + r * Math.sin(t)];
-  });
-  return [...side(-a, a), ...side(Math.PI - a, Math.PI + a)];
+  const dx = Math.sqrt(r * r - hh * hh);
+  return path2d([x + dx, cy - hh], arcTo([x + dx, cy + hh], { center: [x, cy] }), [x - dx, cy + hh], arcTo([x - dx, cy - hh], { center: [x, cy] }));
 };
-const through = (pts, x) => translate([x, 0, -1], linearExtrude({ h: faceT + 2 }, polygon(pts)));
-const cuts = [cavity];
+const through = (outline) => translate([0, 0, -1], linearExtrude({ h: faceT + 2 }, outline));
+const cuts = [];
 const k = Math.min(1.5, faceT - 0.8);                        // countersink for the oval heads
-const screwAt = (x, y) => {
-  cuts.push(translate([x, y, -1], cylinder({ r: screwD / 2, h: faceT + 2, $fn: 20 })));
-  cuts.push(translate([x, y, -0.01], cylinder({ r1: screwD / 2 + k, r2: screwD / 2, h: k + 0.01, $fn: 20 })));
-};
+// a screw hole and its countersink as one turned cutter
+const screwAt = (x, y) => cuts.push(translate([x, y, 0], revolve(360,
+  path2d([0, -1], [screwD / 2 + k + 1, -1], [screwD / 2, k], [screwD / 2, faceT + 1], [0, faceT + 1]))));
 for (let i = 0; i < gangs; i++) {
   const x = (i - (gangs - 1) / 2) * pitch;
   const kind = i === gangs - 1 && last !== "same" ? last : opening;
   if (kind === "toggle") {
-    cuts.push(through(roundRect(0.406 * 25.4, 0.94 * 25.4, 1.5), x));
+    cuts.push(through(rrect(0.406 * 25.4, 0.94 * 25.4, 1.5, x)));
     screwAt(x, 2.375 * 25.4 / 2); screwAt(x, -2.375 * 25.4 / 2);
   } else if (kind === "decora") {
-    cuts.push(through(roundRect(1.31 * 25.4, 2.63 * 25.4, 1), x));
+    cuts.push(through(rrect(1.31 * 25.4, 2.63 * 25.4, 1, x)));
     screwAt(x, 3.812 * 25.4 / 2); screwAt(x, -3.812 * 25.4 / 2);
   } else if (kind === "duplex") {
     const dy = 1.531 * 25.4 / 2;
-    cuts.push(through(receptacle(dy), x), through(receptacle(-dy), x));
+    cuts.push(through(receptacle(x, dy)), through(receptacle(x, -dy)));
     screwAt(x, 0);
   } else {
     // a blank plate screws to the box ears
     screwAt(x, 3.281 * 25.4 / 2); screwAt(x, -3.281 * 25.4 / 2);
   }
 }
-return difference(outer, ...cuts);
+return difference(plate, ...cuts);
 `,
 };

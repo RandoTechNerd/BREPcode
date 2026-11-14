@@ -2,7 +2,8 @@
 // window open, or a flat shim that stops a table rocking. The side view is a
 // ramp with grip ridges along its top, stretched across the width and printed
 // lying on its flat bottom, so the ridges are just bumps on the top surface.
-// A hole at the tall end hangs it on a hook when it is not in use.
+// The tall end's top corner is swept round, the bed edge and both side rims
+// are chamfered. A hole at the tall end hangs it on a hook when it is not in use.
 
 export default {
   id: "door-wedge",
@@ -26,6 +27,7 @@ export default {
     ridges: { default: 6, min: 0, max: 20, unit: "count", label: "grip ridges", say: ["ridge", "grip", "groove"] },
     ridgeH: { default: 1.5, min: 0.5, max: 4, unit: "mm", label: "ridge height", say: ["ridge"] },
     holeD: { default: 8, min: 0, max: 20, unit: "mm", label: "hanging hole (0 = none)", say: ["hole"] },
+    edgeR: { default: 2, min: 0, max: 5, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["window wedge", "window stop", "sash wedge", "window lock wedge", "window prop"], title: "Window wedge",
@@ -42,17 +44,44 @@ export default {
   body: `
 // side view: x along the wedge, y up; stood up across the width
 const h0 = Math.min(tipH, height - 0.5);
-const slope = (x) => h0 + (height - h0) * x / length;
+// the tall end's top corner is swept round (it is the corner a foot kicks),
+// with a short flat land before it so the wedge keeps its full height
+const heelR = Math.min(2 * edgeR, height * 0.3);
+const land = heelR >= 0.3 ? Math.min(heelR * 2.3, length * 0.15) : 0;
+const slope = (x) => Math.min(height, h0 + (height - h0) * x / (length - land));
 // ridges along the middle of the ramp, clear of the hole at the tall end
-const w = Math.min(6, length * 0.5 / Math.max(1, ridges));     // never wider than their spacing
+const pitch = length * 0.5 / Math.max(1, ridges);
+const w = Math.min(6, pitch * 0.6);                            // never as wide as their spacing
 const xs = Array.from({ length: ridges }, (_, i) => length * 0.22 + (length * 0.5) * (i + 0.5) / ridges);
-const bumps = xs.reverse().flatMap((x) => [[x + w / 2, slope(x + w / 2)], [x, slope(x) + ridgeH], [x - w / 2, slope(x - w / 2)]]);
-const outline = [[0, 0], [length, 0], [length, height], ...bumps, [0, h0]];
+const bumps = xs.reverse().flatMap((x) => [[x + w / 2, slope(x + w / 2), 0], [x, slope(x) + ridgeH, 0], [x - w / 2, slope(x - w / 2), 0]]);
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// the ridges stay crisp so they grip; a small chamfer where it meets the bed
+const bed = Math.min(0.6, edgeR, h0 / 3);
+const outline = [
+  ...(bed >= 0.2 ? [[bed, 0, 0], [length - bed, 0, 0], [length, bed, 0]] : [[0, 0, 0], [length, 0, 0]]),
+  [length, height, heelR], ...(land > 0 ? [[length - land, height, 0]] : []), ...bumps, [0, h0, 0], ...(bed >= 0.2 ? [[0, bed, 0]] : []),
+];
+// the two side faces get their rims broken too, before the outline is stood up
+const sideC = Math.min(edgeR / 2, h0 * 0.3, heelR * 0.4, width / 8, ridges > 0 ? Math.min(Math.hypot(w / 2, ridgeH), pitch - w) / 3 : width);
+const slab = linearExtrude({ h: width }, soft(outline, 0));
+const eased = sideC >= 0.3 ? chamfer({ d: sideC, edges: "bottom" }, chamfer({ d: sideC, edges: "top" }, slab)) : slab;
 // rotate([90, 0, 0]) stands the outline up: its y becomes z, and it extrudes toward -y
-const wedge = translate([0, width, 0], rotate([90, 0, 0], linearExtrude({ h: width }, polygon(outline))));
+const wedge = translate([0, width, 0], rotate([90, 0, 0], eased));
 const hx = length - Math.max(holeD, 6) / 2 - 6;
 const shaped = holeD > 0 && hx > length * 0.75
-  ? difference(wedge, translate([hx, width / 2, -1], cylinder({ r: holeD / 2, h: height + 2, $fn: 32 })))
+  ? difference(wedge, translate([hx, width / 2, -1], cylinder({ r: holeD / 2, h: height + 2 })))
   : wedge;
 return translate([-length / 2, -width / 2, 0], shaped);
 `,

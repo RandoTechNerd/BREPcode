@@ -1,6 +1,7 @@
 // A spacer, washer or bushing: a ring of any outside diameter, bore and
 // thickness, round, hex or square, and as many as you need laid out on the
-// bed. Size the bore from the bolt it goes on ("for an M5 bolt").
+// bed. Size the bore from the bolt it goes on ("for an M5 bolt"). Every rim
+// is broken, outside and round the bore, so it starts onto a screw easily.
 
 export default {
   id: "spacer",
@@ -26,6 +27,7 @@ export default {
     shape: { default: "round", unit: "choice", choices: ["round", "hex", "square"], label: "outside shape",
       words: { hex: ["hex", "hexagon", "hexagonal"], square: ["square"], round: ["round", "circular"] } },
     count: { default: 1, min: 1, max: 24, unit: "count", label: "how many", say: ["piece", "pieces", "pc", "pcs", "copies"] },
+    edgeR: { default: 0.5, min: 0, max: 2, unit: "mm", label: "edge rounding (0 = sharp)", say: ["rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["plastic washers", "flat washers", "plastic flat washer"], title: "Washer", params: { height: 1.6 } },
@@ -41,19 +43,38 @@ export default {
   ],
   body: `
 const od = Math.max(outerD, innerD + 2.4);              // at least 1.2 mm of ring each side
-const outline = shape === "hex"
-  ? polygon(Array.from({ length: 6 }, (_, i) => [od / Math.sqrt(3) * Math.cos(Math.PI * i / 3), od / Math.sqrt(3) * Math.sin(Math.PI * i / 3)]))
-  : null;
+const ro = od / 2, ri = innerD / 2;
+// the edge break: a chamfer on the bed, a true round on top, on the outside
+// and round the bore, so it starts onto a screw and leaves no first-layer flange
+const e0 = Math.min(edgeR, height / 4, (ro - ri) / 4);
+const e = e0 >= 0.15 ? e0 : 0;
+// a thin ring keeps its whole footprint on the bed
+const bedC = Math.PI * ((ro - e) * (ro - e) - (ri + e) * (ri + e)) > 30 ? e : 0;
 const one = () => {
-  const solid = shape === "hex" ? linearExtrude({ h: height }, outline)
-    : shape === "square" ? translate([-od / 2, -od / 2, 0], cube([od, od, height]))
-    : cylinder({ r: od / 2, h: height, $fn: 64 });
-  return innerD > 0 ? difference(solid, translate([0, 0, -1], cylinder({ r: innerD / 2, h: height + 2, $fn: 48 }))) : solid;
+  if (shape === "round") {
+    // one turned section, bore and all
+    const outer = [[ro - bedC, 0], ...(bedC ? [[ro, bedC]] : []), ...(e ? [[ro, height - e], arcTo([ro - e, height], { r: e })] : [[ro, height]])];
+    const bore = innerD > 0
+      ? [...(e ? [[ri + e, height], arcTo([ri, height - e], { r: e })] : [[ri, height]]), ...(bedC ? [[ri, bedC]] : []), [ri + bedC, 0]]
+      : [[0, height], [0, 0]];
+    return revolve(360, path2d(...outer, ...bore));
+  }
+  // hex and square: both faces chamfered the way a nut is, then the bore,
+  // flared at each end
+  const raw = shape === "hex" ? cylinder({ r: od / Math.sqrt(3), h: height, $fn: 6 }) : translate([-ro, -ro, 0], cube([od, od, height]));
+  const topped = e ? chamfer({ d: e, edges: "top" }, raw) : raw;
+  const solid = bedC ? chamfer({ d: bedC, edges: "bottom" }, topped) : topped;
+  if (!(innerD > 0)) return solid;
+  const borer = revolve(360, e
+    ? path2d([0, -1], [ri + bedC + (bedC ? 1 : 0), -1], ...(bedC ? [[ri, bedC]] : []), [ri, height - e], [ri + e + 1, height + 1], [0, height + 1])
+    : path2d([0, -1], [ri, -1], [ri, height + 1], [0, height + 1]));
+  return difference(solid, borer);
 };
 // lay them out in a grid, a few millimetres apart
 const cols = Math.ceil(Math.sqrt(count));
 const step = (shape === "hex" ? od * 1.16 : od) + 4;
-const pieces = Array.from({ length: count }, (_, i) => translate([(i % cols) * step, Math.floor(i / cols) * step, 0], one()));
+const piece = one();
+const pieces = Array.from({ length: count }, (_, i) => translate([(i % cols) * step, Math.floor(i / cols) * step, 0], piece));
 return pieces.length > 1 ? group(...pieces) : pieces[0];
 `,
 };

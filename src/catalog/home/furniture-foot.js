@@ -3,7 +3,9 @@
 // floor end (counterbored so the head sits inside) or on a hanger bolt with
 // a captive nut. Printed upside down, the face that meets the furniture on
 // the bed, so a foot that narrows toward the floor narrows as it rises. The
-// bun is a hull of discs, the others plain cones and cylinders.
+// round ones are one turned section with the bore, counterbore and pad recess
+// in it and a rounded floor edge (the bun is an arc and a curve); the square
+// one is a flat-sided frustum with cut corners and chamfered edges.
 
 export default {
   id: "furniture-foot",
@@ -34,6 +36,7 @@ export default {
     headD: { default: 10, min: 0, max: 22, unit: "mm", label: "screw head counterbore (0 = none)", say: ["head", "counterbore"] },
     nutAF: { default: 13, min: 5, max: 19, unit: "mm", label: "captive nut across flats (M8 = 13)", say: ["nut"] },
     padD: { default: 0, min: 0, max: 80, unit: "mm", label: "felt pad recess at the floor (0 = none)", say: ["pad", "felt"] },
+    edgeR: { default: 2.5, min: 0, max: 6, unit: "mm", label: "edge rounding (0 = sharp)", say: ["rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   bridgeArea: (v) => v.fixing === "bolt" ? 0.9 * v.nutAF * v.nutAF : 0,
   things: [
@@ -58,46 +61,81 @@ export default {
 // z = 0 is the face against the furniture; the floor end is at the top
 const rt = topD / 2;
 const rb = Math.min(bottomD / 2, rt + height * 0.95);   // never widen faster than 45 degrees
-// built from primitives and hulls, not a revolve: a revolve with a bore cut
-// down its axis is very slow to boolean
-const disc = (r, z) => translate([0, 0, z], cylinder({ r, h: 0.01, $fn: 64 }));
+const rFloor = shape === "round" ? rt : rb;
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp), and
+// a fourth (an arcTo or bezierTo) reaches that point along a curve
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  if (p[3]) return [p[3]];
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// what is taken out along the axis, as a half section from the floor end down
+// to the bed: the felt pad recess, the counterbore the screw head sits down,
+// and the screw or bolt hole
+const hr = fixing === "none" ? 0 : Math.min(holeD / 2, Math.min(rt, rFloor) - 2);
+const grip = Math.max(4, Math.min(12, height * 0.4));
+const headR = fixing === "screw" && headD > holeD && grip < height - 2.5 ? Math.min(headD / 2, rFloor - 1.5) : 0;
+const padR = padD > 0 ? Math.min(padD / 2, rFloor - 1.5) : 0;
+const padded = padR > Math.max(headR, hr) + 0.5;
+const zf = padded ? height - 1.5 : height;
+const inner = [
+  ...(padded ? [[padR, height, 0], [padR, zf, 0]] : []),
+  ...(headR > hr + 0.2 ? [[headR, zf, 0], [headR, grip, 0], [hr, grip, 0], [hr, 0, 0]] : hr > 0 ? [[hr, zf, 0], [hr, 0, 0]] : [[0, zf, 0], [0, 0, 0]]),
+];
+const bedC = rFloor <= rt ? Math.min(0.6, edgeR, height / 6) : 0;   // only where the side does not lean out
 let foot;
 if (shape === "square") {
-  const slab = (w, z, h) => {
-    const r = Math.max(0.5, Math.min(4, w / 4));
-    return hull(...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy]) =>
-      translate([sx * (w / 2 - r), sy * (w / 2 - r), z], cylinder({ r, h, $fn: 24 }))));
+  // a square frustum with its four long corners cut at 45 degrees and its bed
+  // and floor edges chamfered: thin eight-sided slabs wrapped as one exact
+  // flat-sided solid; then the axis is drilled
+  const cornerC = Math.min(edgeR * 1.4, Math.min(rt, rb) * 0.5);
+  const slab = (w, z) => {
+    // a foot that widens grows its corner cuts too, so they lean no more than the sides
+    const c = Math.min(cornerC + Math.max(0, w - rt) * 0.59, w * 0.6);
+    return translate([0, 0, z], linearExtrude({ h: 0.01 }, polygon(c >= 0.2
+      ? [[w - c, -w], [w, -w + c], [w, w - c], [w - c, w], [-w + c, w], [-w, w - c], [-w, -w + c], [-w + c, -w]]
+      : [[w, -w], [w, w], [-w, w], [-w, -w]])));
   };
-  foot = hull(slab(2 * rt, 0, 0.01), slab(2 * rb, height - 0.01, 0.01));
-} else if (shape === "bun") {
-  // bulges out a little above the furniture face, then rounds in to the floor
-  const zm = height * 0.4;
-  const rm = Math.min(Math.max(rt, rb) * 1.15, rt + 0.6 * zm);
-  const rAt = (z) => z <= zm ? rt + (rm - rt) * Math.sin(z / zm * Math.PI / 2) : rb + (rm - rb) * Math.cos((z - zm) / (height - zm) * Math.PI / 2);
-  foot = hull(...Array.from({ length: 11 }, (_, i) => disc(rAt(height * i / 10), Math.min(height * i / 10, height - 0.01))));
-} else if (shape === "round") {
-  foot = cylinder({ r: rt, h: height, $fn: 64 });
+  const wAt = (z) => rt + (rb - rt) * z / height;
+  const floorC = Math.min(edgeR * 0.6, height / 5, rb / 3);
+  const block = hull({ exact: true },
+    ...(bedC >= 0.2 ? [slab(rt - bedC, 0), slab(rt, bedC)] : [slab(rt, 0)]),
+    ...(floorC >= 0.2 ? [slab(wAt(height - floorC), height - floorC), slab(rb - floorC, height - 0.01)] : [slab(rb, height - 0.01)]));
+  const borer = inner[0][0] > 0 || inner.length > 2
+    ? revolve(360, path2d([0, height + 1], [inner[0][0], height + 1], ...(hr > 0 ? inner.slice(1) : inner.slice(1, -1)).map((p) => [p[0], p[1] > 0 ? p[1] : -1]), ...(hr > 0 ? [[0, -1]] : [])))
+    : null;
+  foot = borer ? difference(block, borer) : block;
 } else {
-  foot = cylinder({ r1: rt, r2: rb, h: height, $fn: 64 });
-}
-const cuts = [];
-const rFloor = shape === "round" ? rt : rb;
-if (padD > 0) cuts.push(translate([0, 0, height - 1.5], cylinder({ r: Math.min(padD / 2, rFloor - 1.5), h: 2, $fn: 48 })));
-if (fixing !== "none") {
-  cuts.push(translate([0, 0, -1], cylinder({ r: holeD / 2, h: height + 2, $fn: 24 })));
-  if (fixing === "screw" && headD > holeD) {
-    // the screw goes in from the floor end: its head sits down a counterbore
-    const grip = Math.max(4, Math.min(12, height * 0.4));
-    cuts.push(translate([0, 0, grip], cylinder({ r: Math.min(headD / 2, rFloor - 1.5), h: height, $fn: 32 })));
+  // one turned section, the bore and recesses in it
+  const zm = height * 0.4;
+  const rm = Math.min(Math.max(rt, rb) * 1.15, rt + 0.4 * zm);
+  let outer;
+  if (shape === "bun" && rm - rt > 0.3 && rb < rm - 0.5) {
+    // bulges out a little above the furniture face (an arc that starts no
+    // flatter than 45 degrees), then rolls over to a flat on the floor
+    const a = rm - rt, b = rm - rb, h2 = height - zm;
+    outer = [[rt, 0, 0], [rm, zm, 0, arcTo([rm, zm], { r: (a * a + zm * zm) / (2 * a) })],
+      [rb, height, 0, bezierTo([rm, zm + 0.55 * h2], [rb + 0.55 * b, height], [rb, height])]];
+  } else {
+    const foot0 = bedC >= 0.2 ? [[rt - bedC, 0, 0], [rt, bedC, 0]] : [[rt, 0, 0]];
+    outer = [...foot0, [rFloor, height, edgeR]];
   }
-  if (fixing === "bolt") {
-    // a hex nut pressed into the furniture face takes the hanger bolt
-    const af = Math.min(nutAF, 2 * Math.min(rt, rb) - 4) + 0.3;
-    const rc = af / Math.sqrt(3);
-    const hex = polygon(Array.from({ length: 6 }, (_, i) => [rc * Math.cos(Math.PI * i / 3), rc * Math.sin(Math.PI * i / 3)]));
-    cuts.push(translate([0, 0, -1], linearExtrude({ h: Math.min(height * 0.5, af * 0.5) + 1 }, hex)));
-  }
+  const pts = [...outer, ...inner];
+  foot = revolve(360, soft(pts.filter((p, i) => i === 0 || Math.hypot(p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]) > 1e-4), 0));
 }
-return cuts.length ? difference(foot, ...cuts) : foot;
+if (fixing !== "bolt") return foot;
+// a hex nut pressed into the furniture face takes the hanger bolt
+const af = Math.min(nutAF, 2 * Math.min(rt, rb) - 4) + 0.3;
+const rc = af / Math.sqrt(3);
+const hex = polygon(Array.from({ length: 6 }, (_, i) => [rc * Math.cos(Math.PI * i / 3), rc * Math.sin(Math.PI * i / 3)]));
+return difference(foot, translate([0, 0, -1], linearExtrude({ h: Math.min(height * 0.5, af * 0.5) + 1 }, hex)));
 `,
 };

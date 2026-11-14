@@ -3,7 +3,9 @@
 // can); two cradles for a double
 // rod (sheers behind, curtains in front). One side profile, printed on its
 // side, so the arm's layers run out from the wall and the cradle's round
-// the rod.
+// the rod. Plate, brace, arm and cradles are one outline of lines and true
+// arcs with rounded corners and round-tipped cradle walls; both faces are
+// chamfered.
 
 export default {
   id: "rod-bracket",
@@ -34,6 +36,7 @@ export default {
     wallT: { default: 4, min: 2.5, max: 8, unit: "mm", label: "cradle wall", say: ["wall"] },
     sideH: { default: 10, min: 0, max: 40, unit: "mm", label: "how far the cradle sides rise above the rod centre", say: ["side", "lip", "sides"] },
     screwD: { default: 4.5, min: 3, max: 6, unit: "mm", label: "screw diameter", say: ["screw"] },
+    edgeR: { default: 2, min: 0, max: 5, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["closet rod bracket", "closet pole bracket", "closet rod support", "wardrobe rail bracket", "closet pole holder"],
@@ -58,32 +61,59 @@ const gusL = Math.min(P * 0.6, 40);
 const gusH = Math.min(gusL, 25);
 const below = 7 * screwD;                          // two screws stacked under the brace
 const qa = below + gusH;                           // underside of the arm
-const H = Math.max(plateH, qa + armT + 2);
-const pEnd = P + Ro * 0.6;
-const outline = [
-  [0, 0], [plateT, 0], [plateT, qa - gusH], [plateT + gusL, qa], [pEnd, qa],
-  [pEnd, qa + armT], [plateT, qa + armT], [plateT, H], [0, H],
+const armTop = qa + armT;
+const H = Math.max(plateH, armTop + 2);
+// each cradle is a U sunk half a wall into the arm; this is how far either
+// side of its centre its outside meets the arm's top
+const cy = armTop - wallT / 2 + Ro;
+const reach = Math.sqrt(Ro * Ro - (Ro - wallT / 2) * (Ro - wallT / 2));
+const pEnd = P + Math.max(Ro * 0.6, reach + 1.5);
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp), and
+// a fourth (an arcTo) reaches that point along a curve
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  if (p[3]) return [p[3]];
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// a U on the arm, walked from its far side to its near side: straight-sided
+// above the rod's centre so the rod drops in, with round tips on its walls
+const tips = edgeR > 0;
+const wallTop = cy + (tips ? Math.max(0.2, sideH - wallT / 2) : Math.max(0.4, sideH));
+const mid = (R + Ro) / 2;
+const cradle = (cx) => [
+  [cx + reach, armTop, 0], [cx + Ro, cy, 0, arcTo([cx + Ro, cy], { center: [cx, cy] })],
+  [cx + Ro, wallTop, 0], [cx + R, wallTop, 0, tips ? arcTo([cx + R, wallTop], { center: [cx + mid, wallTop] }) : null],
+  [cx + R, cy, 0], [cx - R, cy, 0, arcTo([cx - R, cy], { center: [cx, cy], cw: true })],
+  [cx - R, wallTop, 0], [cx - Ro, wallTop, 0, tips ? arcTo([cx - Ro, wallTop], { center: [cx - mid, wallTop] }) : null],
+  [cx - Ro, cy, 0], [cx - reach, armTop, 0, arcTo([cx - reach, armTop], { center: [cx, cy] })],
 ];
-const parts = [linearExtrude({ h: width }, polygon(outline))];
-// a U on the arm, straight-sided above the rod's centre so the rod drops in
-const cradle = (cx) => {
-  const cy = qa + armT - wallT / 2 + Ro;
-  const at = (r, a) => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
-  const n = 32;
-  const top = cy + Math.max(0.4, sideH);
-  return polygon([
-    [cx - Ro, top], ...Array.from({ length: n + 1 }, (_, i) => at(Ro, Math.PI + Math.PI * i / n)), [cx + Ro, top],
-    [cx + R, top], ...Array.from({ length: n + 1 }, (_, i) => at(R, 2 * Math.PI - Math.PI * i / n)), [cx - R, top],
-  ]);
-};
-parts.push(linearExtrude({ h: width }, cradle(P)));
-if (rods > 1) parts.push(linearExtrude({ h: width }, cradle(P - 2 * Ro - 6)));
-// countersunk screws through the plate, under the brace
+// plate, brace, arm and cradles are one outline, so nothing is joined later
+const plateR = Math.min(edgeR, plateT * 0.45);
+const armR = Math.min(2 * edgeR, armT * 0.45);
+const outline = [
+  [0, 0, plateR], [plateT, 0, plateR], [plateT, qa - gusH, 2 * edgeR], [plateT + gusL, qa, 2 * edgeR], [pEnd, qa, armR], [pEnd, armTop, armR],
+  ...cradle(P), ...(rods > 1 ? cradle(P - 2 * Ro - 6) : []),
+  [plateT, armTop, 2 * edgeR], [plateT, H, plateR], [0, H, plateR],
+];
+// both faces get their rims broken before the holes are cut (it prints lying on one)
+const sideC = Math.min(edgeR / 3, wallT / 5, plateT / 6);
+const slab = linearExtrude({ h: width }, soft(outline, 0));
+const eased = sideC >= 0.3 ? chamfer({ d: sideC, edges: "bottom" }, chamfer({ d: sideC, edges: "top" }, slab)) : slab;
+// countersunk screws through the plate, under the brace: cones first, then shafts
 const k = Math.min(screwD / 2, plateT - 1.5);
-const holes = [below * 0.25, below * 0.72].flatMap((y) => [
-  translate([-1, y, width / 2], rotate([0, 90, 0], cylinder({ r: screwD / 2, h: plateT + 2, $fn: 24 }))),
-  translate([plateT - k + 0.02, y, width / 2], rotate([0, 90, 0], cylinder({ r1: screwD / 2, r2: screwD / 2 + k, h: k, $fn: 24 }))),
-]);
-return difference(union(...parts), ...holes);
+const ys = [below * 0.25, below * 0.72];
+const holes = [
+  ...ys.map((y) => translate([plateT - k + 0.02, y, width / 2], rotate([0, 90, 0], cylinder({ r1: screwD / 2, r2: screwD / 2 + k, h: k })))),
+  ...ys.map((y) => translate([-1, y, width / 2], rotate([0, 90, 0], cylinder({ r: screwD / 2, h: plateT + 2 })))),
+];
+return holes.reduce((part, cut) => difference(part, cut), eased);
 `,
 };

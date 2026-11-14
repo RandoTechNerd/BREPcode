@@ -2,8 +2,10 @@
 // inch, 96, 128, 160 mm...): a straight bar on two posts, an arch, or a
 // square D. The view from above is one outline extruded to the pull's height,
 // printed on its side, so the bar's layers run along it and it cannot snap
-// across. The screw holes go into the post ends as teardrops (pointed on
-// top) so they print round.
+// across. The outline's corners are true arcs and both of its faces are eased
+// (a chamfer on the bed, a round on top), so the bar is kind to fingers. The
+// screw holes go into the post ends as teardrops (pointed on top) so they
+// print round.
 
 export default {
   id: "drawer-pull",
@@ -32,6 +34,7 @@ export default {
     style: { default: "bar", unit: "choice", choices: ["bar", "arch", "square"], label: "style",
       words: { arch: ["arch", "arched", "bow", "curved"], square: ["square", "square pull", "u shaped", "box pull"], bar: ["bar", "t bar", "straight"] } },
     holeD: { default: 3.4, min: 2.5, max: 5, unit: "mm", label: "pilot holes", say: ["hole", "pilot"] },
+    edgeR: { default: 1.5, min: 0, max: 3, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["cabinet pull", "cabinet handle", "kitchen cabinet handle", "kitchen cabinet pull", "cupboard handle"], title: "Cabinet pull" },
@@ -51,49 +54,61 @@ const c = spacing / 2;
 const pw = postW;
 const H = Math.max(barH, holeD * 1.42 + 4);
 const top = gap + barT;
-const arcAt = (cx, cy, r, a0, a1, n = 16) => Array.from({ length: n + 1 }, (_, i) => {
-  const a = a0 + (a1 - a0) * i / n;
-  return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
-});
-const parts = [];
+const a = c + pw / 2, b = c - pw / 2;
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp), and
+// a fourth (an arcTo) reaches that point along a curve
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  if (p[3]) return [p[3]];
+  const u = pts[(i + pts.length - 1) % pts.length], v = pts[(i + 1) % pts.length];
+  const la = Math.hypot(u[0] - p[0], u[1] - p[1]), lb = Math.hypot(v[0] - p[0], v[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(u[0] - p[0]) / la, (u[1] - p[1]) / la], ub = [(v[0] - p[0]) / lb, (v[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
 let deep = Math.min(top - 2.5, 15);
+let pts;
 if (style === "arch") {
   const yS = gap * 0.35;
-  // a circle through (-w, yS), (0, apex) and (w, yS): its centre height and radius
-  const circle = (w, apex) => { const k = (apex * apex - yS * yS - w * w) / (2 * (apex - yS)); return [k, apex - k]; };
-  const over = (w, apex) => {
-    const [k, r] = circle(w, apex);
-    return arcAt(0, k, r, Math.atan2(yS - k, -w), Math.atan2(yS - k, w), 32);
+  // an arc over (-w, y) and (w, y) with its crown at apex. A narrow arch is a
+  // half circle standing on taller posts; a wide one leaves posts yS tall, or
+  // a little taller so it never leaves them at a glancing angle.
+  const arch = (w, apex) => {
+    if (w <= apex - yS) return { y: apex - w, k: apex - w, r: w };
+    const y = Math.max(yS, apex - w * 0.6);
+    const k = (apex * apex - y * y - w * w) / (2 * (apex - y));
+    return { y, k, r: apex - k };
   };
-  const a = c + pw / 2, b = c - pw / 2;
-  parts.push(polygon([[-a, 0], ...over(a, top), [a, 0], [b, 0], ...over(b, gap).reverse(), [-b, 0]]));
+  const o = arch(a, top), n = arch(b, gap);
+  pts = [[-a, 0, 0], [-a, o.y, 0], [a, o.y, 0, arcTo([a, o.y], { center: [0, o.k], cw: true })], [a, 0, 0],
+    [b, 0, 0], [b, n.y, 0], [-b, n.y, 0, arcTo([-b, n.y], { center: [0, n.k] })], [-b, 0, 0]];
   // the post is only as tall as the arch above it
-  const [k, r] = circle(a, top);
-  deep = Math.min(deep, k + Math.sqrt(r * r - c * c) - 2.5);
+  deep = Math.min(deep, o.k + Math.sqrt(o.r * o.r - c * c) - 2.5);
 } else if (style === "square") {
-  const a = c + pw / 2, b = c - pw / 2;
   const rr = Math.min(barT, gap / 2, pw);
-  parts.push(polygon([[-a, 0], ...arcAt(-a + rr, top - rr, rr, Math.PI, Math.PI / 2), ...arcAt(a - rr, top - rr, rr, Math.PI / 2, 0),
-    [a, 0], [b, 0], [b, gap], [-b, gap], [-b, 0]]));
+  const ri = Math.min(2 * edgeR, gap * 0.3, b * 0.45);
+  pts = [[-a, 0, 0], [-a, top, rr], [a, top, rr], [a, 0, 0], [b, 0, 0], [b, gap, ri], [-b, gap, ri], [-b, 0, 0]];
 } else {
-  // a straight bar with round ends on two posts, braced where they meet
-  const f = Math.min(4, gap * 0.3);
+  // a straight bar with round ends on two posts, swept into the bar where they meet
+  const f = Math.min(4, gap * 0.3, 2.5 * edgeR);
   const rt = barT / 2;
-  const half = Math.max(c + pw / 2 + f + rt, c + overhang);
-  parts.push(polygon([...arcAt(half - rt, gap + rt, rt, -Math.PI / 2, Math.PI / 2), ...arcAt(-half + rt, gap + rt, rt, Math.PI / 2, 3 * Math.PI / 2)]));
-  for (const sx of [-1, 1]) {
-    const x0 = sx * c;
-    parts.push(polygon([[x0 - pw / 2, 0], [x0 + pw / 2, 0], [x0 + pw / 2, gap - f], [x0 + pw / 2 + f, gap + 0.2], [x0 - pw / 2 - f, gap + 0.2], [x0 - pw / 2, gap - f]]));
-  }
+  const half = Math.max(a + Math.min(4, gap * 0.3) + rt, c + overhang);
+  pts = [[-a, 0, 0], [-b, 0, 0], [-b, gap, f], [b, gap, f], [b, 0, 0], [a, 0, 0], [a, gap, f],
+    [half, gap, rt], [half, top, rt], [-half, top, rt], [-half, gap, rt], [-a, gap, f]];
 }
-const pull = parts.length > 1 ? union(...parts.map((p) => linearExtrude({ h: H }, p))) : linearExtrude({ h: H }, parts[0]);
+// both faces of the outline are eased so the bar is kind to fingers: a
+// chamfer on the bed, a round on top
+const ease = Math.min(edgeR, pw / 5, barT / 5, H / 4);
+const slab = linearExtrude({ h: H }, soft(pts, 0));
+const pull = ease >= 0.3 ? fillet({ r: ease, edges: "top" }, chamfer({ d: ease, edges: "bottom" }, slab)) : slab;
 // teardrop pilot holes up each post from the door face
 const r = holeD / 2;
-const tear = polygon([[0, r * Math.SQRT2], ...Array.from({ length: 19 }, (_, i) => {
-  const a = Math.PI / 4 - i * (3 * Math.PI / 2) / 18;
-  return [r * Math.cos(a), r * Math.sin(a)];
-})]);
+const tear = path2d([0, r * Math.SQRT2], [-r * Math.SQRT1_2, r * Math.SQRT1_2], arcTo([r * Math.SQRT1_2, r * Math.SQRT1_2], { center: [0, 0] }));
 const holes = [-c, c].map((x) => translate([x, deep, H / 2], rotate([90, 0, 0], linearExtrude({ h: deep + 1 }, tear))));
-return difference(pull, ...holes);
+return difference(difference(pull, holes[0]), holes[1]);
 `,
 };

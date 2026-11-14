@@ -2,7 +2,8 @@
 // screwed on through a counterbore in the dome (or stuck on, on a wider
 // flange). Short and wide it is the dome that saves the wall from a door
 // knob; tiny it is a cabinet-door bumper. Printed standing on its mounting
-// face.
+// face. One turned section of lines and true arcs, screw hole and counterbore
+// included.
 
 export default {
   id: "door-bumper",
@@ -26,6 +27,7 @@ export default {
       words: { adhesive: ["adhesive", "stick on", "sticky", "no drill", "no screws", "tape", "self adhesive"], screw: ["screw", "screwed"] } },
     screwD: { default: 4.5, min: 3, max: 6, unit: "mm", label: "screw diameter", say: ["screw"] },
     headD: { default: 9, min: 6, max: 14, unit: "mm", label: "screw head counterbore", say: ["head"] },
+    edgeR: { default: 1.5, min: 0, max: 4, unit: "mm", label: "edge rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["baseboard door stop", "baseboard door stopper", "baseboard bumper", "skirting board door stop"], title: "Baseboard door stop",
@@ -43,27 +45,54 @@ export default {
 // z = 0 is the face against the wall; the dome the door hits is on top
 const r = diameter / 2;
 const dh = Math.min(r, length * 0.6);               // dome height
+const zd = length - dh;                             // where the dome starts
 const fT0 = Math.min(2.5, length * 0.4);
 // a flange that tapers in to the post at 45 degrees, if the post is long enough for one
-const fl = Math.max(0, Math.min(flange, length - dh - fT0 - 0.3));
+const fl = Math.max(0, Math.min(flange, zd - fT0 - 0.3));
 const fT = fl > 0 ? fT0 : 0;
-const base = fl > 0 ? [[r + fl, 0], [r + fl, fT], [r, fT + fl]] : [[r, 0]];
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp), and
+// a fourth ({ r }) reaches that point along an arc instead of a line
+const soft = (pts, rd) => path2d(...pts.flatMap((p, i) => {
+  if (p[3]) return [arcTo([p[0], p[1]], p[3])];
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? rd) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// 45 degrees where it meets the bed, a broken flange edge and a swept root
+const bedC = Math.min(0.5, edgeR, (fl > 0 ? fT : zd) * 0.4);
+const rBase = r + fl;
+const base = [
+  ...(bedC >= 0.2 ? [[rBase - bedC, 0, 0], [rBase, bedC, 0]] : [[rBase, 0, 0]]),
+  ...(fl > 0 ? [[rBase, fT, edgeR * 0.6], [r, fT + fl, 2 * edgeR]] : []),
+];
+// the dome: a tight shoulder arc running into a flatter crown arc (one arc,
+// a true hemisphere, when the dome is as tall as the post is wide)
+const rs = dh * 0.6;
+const Rc = ((r - rs) * (r - rs) + dh * dh - rs * rs) / (2 * (dh - rs));
+const k = Rc / (Rc - rs);
+const T = [(r - rs) * k, length - Rc + (zd - length + Rc) * k];
+const domeY = (x) => x <= T[0] ? length - Rc + Math.sqrt(Rc * Rc - x * x) : zd + Math.sqrt(Math.max(0, rs * rs - (x - r + rs) * (x - r + rs)));
+const domeTo = (x) => x >= T[0] - 0.01 ? [[r, zd, 0], [x, domeY(x), 0, { r: rs }]]
+  : r - T[0] < 0.01 ? [[r, zd, 0], [x, domeY(x), 0, { r: Rc }]]
+  : [[r, zd, 0], [T[0], T[1], 0, { r: rs }], [x, domeY(x), 0, { r: Rc }]];
 // the screw goes in through the dome: its head sits at the bottom of a
-// counterbore, which is part of the turned outline (a bore cut down a
-// revolve's axis is very slow); only the screw hole itself is cut
+// counterbore, and both it and the screw hole are part of the turned outline
+// (a bore cut down a revolve's axis is very slow)
 const screwed = mount === "screw";
+const sr = Math.min(screwD / 2, r - 1.2);
 const floor = Math.max(3, Math.min(6, length * 0.4));
-const rc = screwed && floor < length - 0.5 ? Math.min(headD / 2, r - 1.2) : 0;
-const aMax = rc > 0 ? Math.acos(Math.min(1, rc / r)) : Math.PI / 2;
-const dome = Array.from({ length: 13 }, (_, i) => {
-  const a = aMax * i / 12;
-  return [r * Math.cos(a), length - dh + dh * Math.sin(a)];
-}).filter(([x]) => x > 0.01);
-const inner = rc > 0 ? [[rc, floor], [0, floor]] : [[0, length]];
-const prof = [[0, 0], ...base, ...dome, ...inner];
-const post = revolve(360, polygon(prof.filter((p, i) => i === 0 || Math.hypot(p[0] - prof[i - 1][0], p[1] - prof[i - 1][1]) > 1e-4)));
-if (!screwed) return post;
-const hole = polygon(Array.from({ length: 24 }, (_, i) => [screwD / 2 * Math.cos(Math.PI * i / 12), screwD / 2 * Math.sin(Math.PI * i / 12)]));
-return difference(post, translate([0, 0, -1], linearExtrude({ h: floor + 2 }, hole)));
+const rc = Math.min(headD / 2, r - 1.2);
+const sunk = screwed && rc > sr + 0.2 && floor < domeY(rc) - 0.6;
+const prof = !screwed ? [[0, 0, 0], ...base, ...domeTo(0)]
+  : sunk ? [[sr, 0, 0], ...base, ...domeTo(rc), [rc, floor, 0], [sr, floor, 0]]
+  : [[sr, 0, 0], ...base, ...domeTo(sr)];
+return revolve(360, soft(prof, 0));
 `,
 };
