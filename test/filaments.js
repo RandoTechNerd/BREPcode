@@ -532,7 +532,9 @@ console.log("\na printed part looks printed, and a studio is somewhere to look a
   check("...with a soft shadow under the part, fitted to it", /new THREE\.ShadowMaterial\(/.test(HTML) && /function fitStage\(\)/.test(HTML) && /keyLight\.castShadow = !!st;/.test(HTML));
   check("...that scale the light sliders rather than replace them", /keyLight\.intensity \*= st\.direct;/.test(HTML));
   check("...hide the grid and the CAD edge lines, and ink the dimensions",
-    /!gridExploded && !stageOn\(\)/.test(HTML) && /outlineGroup\.visible = !st;/.test(HTML) && /dimMaterial\.color\.set\(ink \?\? DIM_INK\);/.test(HTML));
+    /!gridExploded && \(!stageOn\(\) \|\| !!mat\.stageGrid\)/.test(HTML) && /outlineGroup\.visible = !st;/.test(HTML) && /dimMaterial\.color\.set\(ink \?\? DIM_INK\);/.test(HTML));
+  check("...but a background or grid you pick on a studio wins until you pick a stage",
+    /scene\.background\.set\(mat\.stageBg \? mat\.bg : st\.bg\);/.test(HTML) && /mat\.stageBg = false;/.test(HTML) && /mat\.stageGrid = false;/.test(HTML) && /if \(key === "bg"\) \{ matUserBg = true; mat\.stageBg = true; \}/.test(HTML));
   check("...and the bright studio is the default, the workshop grid a choice", /stage: "studio",/.test(HTML) && /<option value="grid">Workshop grid<\/option>/.test(HTML));
   check("...which a saved blob from before moves to once, not every visit", /if \(!mat\.stage2\) \{/.test(HTML) && /mat\.stage2 = true;/.test(HTML));
 }
