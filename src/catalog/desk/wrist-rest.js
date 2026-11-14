@@ -1,8 +1,11 @@
-// A keyboard (or mouse) wrist rest: one rounded cross-section run the length
-// of the keyboard. A full-size keyboard is longer than most beds, so a long
-// rest comes in pieces that lock end to end with a dovetail: each piece is
-// the cross-section extruded, trimmed to its outline seen from above (tab on
-// one end, socket on the other). Every face is vertical or looks up.
+// A keyboard (or mouse) wrist rest: one domed cross-section run the length
+// of the keyboard, with both ends turned round like a pill so no square end
+// meets a wrist. The dome is a single smooth curve that leaves the bed
+// upright and crowns in the middle; the ends are the same curve turned half
+// way round, so the surface carries on without a seam. A full-size keyboard
+// is longer than most beds, so a long rest comes in pieces that lock end to
+// end with a dovetail (tab on one end, socket on the other). The bed edge is
+// chamfered, and every face is vertical or looks up.
 
 export default {
   id: "wrist-rest",
@@ -42,20 +45,33 @@ export default {
   ],
   body: `
 // cross-section: x runs front to back, y runs up
-const crown = (t) => edgeH + (height - edgeH) * Math.pow(Math.sin(Math.PI * t), 0.6);
-const section = (n = 28) => [[0, 0], [depth, 0], ...Array.from({ length: n + 1 }, (_, i) => [depth * (1 - i / n), crown(1 - i / n)])];
+const R = depth / 2;
+const side = Math.min(edgeH * 0.6, height * 0.7);     // the front and back stand upright this far
+const pull = (8 * height - 2 * side) / 6;             // puts the top of the curve at \`height\`
+const bedC = Math.min(0.6, side / 3);                 // a chamfer where it meets the bed
+const section = path2d([bedC, 0], [depth - bedC, 0], [depth, bedC], [depth, side], bezierTo([depth, pull], [0, pull], [0, side]), [0, bedC]);
+// the outer half of that section, for turning into a round end
+const halfSection = path2d([0, 0], [R - bedC, 0], [R, bedC], [R, side], bezierTo([R, (side + pull) / 2], [R / 2, (side + 3 * pull) / 4], [0, height]));
 // the section pushed along x from x0 to x1
-const run = (x0, x1) => translate([x0, 0, 0], rotate([0, 0, 90], rotate([90, 0, 0], linearExtrude({ h: x1 - x0 }, polygon(section())))));
+const run = (x0, x1) => translate([x0, 0, 0], rotate([0, 0, 90], rotate([90, 0, 0], linearExtrude({ h: x1 - x0 }, section))));
 const Lp = length / pieces;
-const yc = depth / 2, nw = depth * 0.22, hw = depth * 0.32, tl = Math.min(12, Lp * 0.15), cl = 0.25;
+const mid = depth / 2, nw = depth * 0.22, hw = depth * 0.32, tl = Math.min(12, Lp * 0.15), cl = 0.25;
+// round ends need room: a very short rest keeps square ones
+const capped = Lp >= (pieces === 1 ? 2 : 1) * R + tl + 6;
 const piece = (i) => {
   const x0 = i * Lp, x1 = x0 + Lp, first = i === 0, last = i === pieces - 1;
-  if (first && last) return run(x0, x1);
-  const plan = [[x0, -1], [x1, -1]];
-  if (!last) plan.push([x1, yc - nw / 2], [x1 + tl, yc - hw / 2], [x1 + tl, yc + hw / 2], [x1, yc + nw / 2]);
-  plan.push([x1, depth + 1], [x0, depth + 1]);
-  if (!first) plan.push([x0, yc + nw / 2 + cl], [x0 + tl + cl, yc + hw / 2 + cl], [x0 + tl + cl, yc - hw / 2 - cl], [x0, yc - nw / 2 - cl]);
-  return intersection(run(x0 - 1, x1 + tl + 1), translate([0, 0, -1], linearExtrude({ h: height + 2 }, polygon(plan))));
+  const xa = first ? (capped ? x0 + R : x0) : x0 - 1, xb = last ? (capped ? x1 - R : x1) : x1 + tl + 1;
+  const caps = [];
+  if (first && capped) caps.push(translate([xa, R, 0], rotate([0, 0, -90], revolve(180, halfSection))));
+  if (last && capped) caps.push(translate([xb, R, 0], rotate([0, 0, 90], revolve(180, halfSection))));
+  const body = caps.length ? union(run(xa, xb), ...caps) : run(xa, xb);
+  if (first && last) return body;
+  // trimmed to its outline seen from above: a tab on one end, a socket on the other
+  const plan = [[x0 - (first ? 1 : 0), -1], [x1 + (last ? 1 : 0), -1]];
+  if (!last) plan.push([x1, mid - nw / 2], [x1 + tl, mid - hw / 2], [x1 + tl, mid + hw / 2], [x1, mid + nw / 2]);
+  plan.push([x1 + (last ? 1 : 0), depth + 1], [x0 - (first ? 1 : 0), depth + 1]);
+  if (!first) plan.push([x0, mid + nw / 2 + cl], [x0 + tl + cl, mid + hw / 2 + cl], [x0 + tl + cl, mid - hw / 2 - cl], [x0, mid - nw / 2 - cl]);
+  return intersection(body, translate([0, 0, -1], linearExtrude({ h: height + 2 }, polygon(plan))));
 };
 const parts = Array.from({ length: pieces }, (_, i) => translate([-i * Lp, i * (depth + 8), 0], piece(i)));
 return translate([-Lp / 2, -(pieces * (depth + 8) - 8) / 2, 0], group(...parts));

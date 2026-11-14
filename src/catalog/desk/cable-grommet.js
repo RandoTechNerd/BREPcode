@@ -1,7 +1,10 @@
 // A desk cable grommet: a flanged sleeve that lines the hole through the
-// desktop, and a cap with a notch the cables come up through. Both are
-// stacked cylinders printed flange-down, so the only faces that look down
-// are on the bed.
+// desktop, and a cap with a notch the cables come up through. Both print
+// flange-down, so the only faces that look down are on the bed, and the face
+// on the bed is the one that shows once it is in the desk: its rim gets a
+// wide bevel and the bore a smaller one where the cables rub. The sleeve is
+// one turned section with a lead-in at its far end; the cap is a disc drawn
+// with its round-ended notch, bevelled the same way, plus a short collar.
 
 export default {
   id: "cable-grommet",
@@ -44,18 +47,33 @@ export default {
 const ro = holeD / 2 - 0.3;                      // slips into the hole
 const ri = ro - wall;
 const rf = holeD / 2 + flangeW;
-const e = Math.min(1, flangeT / 3);              // the flange's top edge is bevelled
-const ring = difference(
-  union(cylinder({ r1: rf, r2: rf - e, h: flangeT }), translate([0, 0, flangeT / 2], cylinder({ r: ro, h: flangeT / 2 + deskT }))),
-  translate([0, 0, -1], cylinder({ r: ri, h: flangeT + deskT + 2 })));
+const rimC = Math.min(flangeT * 0.45, flangeW * 0.5);   // the bevel round the rim that shows
+const boreC = Math.min(1, wall * 0.4, flangeT * 0.4);   // and round the bore, where cables rub
+const e = Math.min(1, flangeT / 3);              // the flange's desk-side edge is rounded
+const lead = Math.min(0.8, wall * 0.3);          // lead-in on the sleeve's far end
+const topY = flangeT + deskT;
+// the sleeve's section, turned: x is the radius, y is up
+const ring = revolve(360, path2d([ri + boreC, 0], [rf - rimC, 0], [rf, rimC],
+  [rf, flangeT - e], arcTo([rf - e, flangeT], { r: e }), [ro, flangeT],
+  [ro, topY - lead], [ro - lead, topY], [ri + lead, topY], [ri, topY - lead], [ri, boreC]));
 if (cap !== "yes") return ring;
 // the cap: a disc over the flange, and a short collar that drops into the sleeve
 const capT = Math.max(2, flangeT * 0.8);
 const co = ri - 0.4, cw = Math.min(1.6, co / 3), ch = Math.min(8, deskT);
-let lid = difference(union(cylinder({ r1: rf, r2: rf - e, h: capT }), translate([0, 0, capT / 2], cylinder({ r: co, h: capT / 2 + ch }))),
-  translate([0, 0, capT + 0.01], cylinder({ r: co - cw, h: ch + 1 })));
+const capC = Math.min(capT * 0.45, flangeW * 0.5);
 const nw = Math.min(notchW, 1.6 * co);
-if (nw > 0) lid = difference(lid, translate([co * 0.2, -nw / 2, -1], cube([rf, nw, capT + ch + 2])));
+const edgeX = Math.sqrt(rf * rf - nw * nw / 4);  // where the notch's sides meet the rim
+const nx = Math.min(co * 0.2 + nw / 2, edgeX - 2 - 2 * capC);   // centre of the notch's round end
+const disc = nw > 0
+  ? linearExtrude({ h: capT }, path2d([edgeX, nw / 2], arcTo([edgeX, -nw / 2], { center: [0, 0] }),
+      [nx, -nw / 2], arcTo([nx, nw / 2], { center: [nx, 0], cw: true })))
+  : cylinder({ r: rf, h: capT });
+const plate = chamfer({ d: capC, edges: "bottom" }, disc);
+const sleeve = revolve(360, path2d([co - cw, capT - 0.5], [co, capT - 0.5], [co, capT + ch - lead], [co - lead, capT + ch], [co - cw, capT + ch]));
+const collar = nw > 0
+  ? difference(sleeve, translate([0, 0, -1], linearExtrude({ h: capT + ch + 2 }, path2d([nx, nw / 2], arcTo([nx, -nw / 2], { center: [nx, 0] }), [rf + 1, -nw / 2], [rf + 1, nw / 2]))))
+  : sleeve;
+const lid = union(plate, collar);
 return group(ring, translate([2 * rf + 8, 0, 0], lid));
 `,
 };

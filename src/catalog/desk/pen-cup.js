@@ -1,7 +1,10 @@
 // A desk cup for pens, brushes or utensils: round, hex or octagonal, with
-// optional radial dividers. A low $fn on a cylinder IS the polygon, so the
-// hex cup is just a six-sided cylinder, and the walls stay a true `wall`
-// thick because the inner radius is pushed out by 1/cos(180/n).
+// optional radial dividers. The round cup is one turned wall section: a
+// chamfer at the bed, an eased corner where the wall meets the floor, two fine
+// grooves, and a rolled rim thickened inward so it feels like a bought cup. The hex and
+// octagon cups are a low $fn cylinder (which IS the polygon) with rounded
+// upright corners and a rounded rim, their walls a true `wall` thick
+// because the inner radius is pushed out by 1/cos(180/n).
 
 export default {
   id: "pen-cup",
@@ -24,6 +27,7 @@ export default {
     compartments: { default: 1, min: 1, max: 6, unit: "count", label: "compartments", say: ["compartment", "section", "divider", "slot"] },
     form: { default: "round", unit: "choice", choices: ["round", "hex", "octagon"], label: "outline",
       words: { hex: ["hex", "hexagon", "hexagonal"], octagon: ["octagon", "octagonal"], round: ["round", "circular", "cylinder"] } },
+    edgeR: { default: 3, min: 0, max: 8, unit: "mm", label: "corner rounding (0 = sharp)", say: ["rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["makeup brush holder", "cosmetic brush holder"], title: "Makeup brush holder", params: { diameter: 90, height: 120, compartments: 3 } },
@@ -32,23 +36,51 @@ export default {
     { names: ["hex pen holder", "hexagonal pen holder", "honeycomb pen holder"], title: "Hex pen holder", params: { form: "hex" } },
   ],
   body: `
-const sides = form === "hex" ? 6 : form === "octagon" ? 8 : 96;
+const sides = form === "hex" ? 6 : form === "octagon" ? 8 : 0;
 const r = diameter / 2;
-const apothem = r * Math.cos(Math.PI / sides);
-const ri = r - wall / Math.cos(Math.PI / sides);    // keeps the wall \`wall\` thick on the flats
-const cup = difference(
-  cylinder({ r, h: height, $fn: sides }),
-  translate([0, 0, floor], cylinder({ r: ri, h: height, $fn: sides })),
-);
+const cosS = sides ? Math.cos(Math.PI / sides) : 1;
+const apothem = r * cosS;
+const bedC = Math.min(0.8, wall / 2.5);             // a chamfer where it meets the bed
+let cup;
+if (!sides) {
+  // the wall section, turned: x is the radius, y is up
+  const bead = Math.min(wall * 0.6, 1.5);            // the rim is this much thicker, inward
+  const rimW = wall + bead, yr = height - rimW / 2;
+  const fr = Math.max(0, Math.min(edgeR, r - wall - 2, height - floor - rimW - 2 * bead - 1));
+  const inside = fr > 0.3
+    ? [[r - wall, floor + fr], arcTo([r - wall - fr, floor], { r: fr, cw: true })]
+    : [[r - wall, floor]];
+  // two fine turned grooves, one above the base and one under the rim
+  const gv = Math.min(0.7, wall * 0.3);
+  const groove = (y) => [[r, y - gv], [r - gv, y], [r, y + gv]];
+  const yLow = Math.min(8, height * 0.1) + bedC + gv, yHigh = yr - 2.4 * bead - 2 * gv - 3;
+  const grooves = yHigh > yLow + 6 * gv ? [...groove(yLow), ...groove(yHigh)] : [];
+  cup = revolve(360, path2d([0, 0], [r - bedC, 0], [r, bedC], ...grooves,
+    [r, yr], arcTo([r - rimW, yr], { r: rimW / 2 }),       // the rolled rim
+    [r - rimW, yr - bead], [r - wall, yr - 2.4 * bead],    // and its steep underside
+    ...inside, [0, floor]));
+} else {
+  const ri = r - wall / cosS;                        // keeps the wall \`wall\` thick on the flats
+  const ro = Math.min(edgeR, apothem * 0.4);
+  const prism = (rad, h, rr) => rr > 0.3 ? fillet({ r: rr, edges: "z" }, cylinder({ r: rad, h, $fn: sides })) : cylinder({ r: rad, h, $fn: sides });
+  const outer = chamfer({ d: bedC, edges: "bottom" }, prism(r, height, ro));
+  const open = difference(outer, translate([0, 0, floor], prism(ri, height, ro - wall)));
+  cup = fillet({ r: wall * 0.4, edges: "top" }, open);
+}
 if (compartments < 2) return cup;
 const divT = Math.max(1.2, wall * 0.8), divH = height * 0.85;
 const reach = apothem - wall / 2;                 // ends buried in the wall on every side
-const walls = compartments === 2
-  ? [translate([-reach, -divT / 2, floor - 0.1], cube([2 * reach, divT, divH - floor + 0.1]))]
-  : Array.from({ length: compartments }, (_, i) =>
-      rotate([0, 0, i * 360 / compartments + 90], translate([-divT / 2, 0, floor - 0.1], cube([divT, reach, divH - floor + 0.1]))));
-// radial walls only meet at a point: a post at the centre closes the gap between them
-if (compartments > 2) walls.push(translate([0, 0, floor - 0.1], cylinder({ r: divT, h: divH - floor + 0.1, $fn: 16 })));
-return union(cup, ...walls);
+// the dividers are one star-shaped outline pushed up, its top edge broken:
+// one piece joins the cup far faster than separate walls do
+const arm = (i) => { const t = i * 2 * Math.PI / compartments + Math.PI / 2; return [Math.cos(t), Math.sin(t)]; };
+const q = divT / 2 / Math.sin(Math.PI / compartments);
+const star = compartments === 2
+  ? [[-divT / 2, -reach], [divT / 2, -reach], [divT / 2, reach], [-divT / 2, reach]]
+  : Array.from({ length: compartments }, (_, i) => {
+      const [ux, uy] = arm(i), [mx, my] = arm(i + 0.5);
+      return [[reach * ux + divT / 2 * uy, reach * uy - divT / 2 * ux], [reach * ux - divT / 2 * uy, reach * uy + divT / 2 * ux], [q * mx, q * my]];
+    }).flat();
+const dividers = fillet({ r: divT * 0.4, edges: "top" }, linearExtrude({ h: divH - floor + 0.1 }, polygon(star)));
+return union(cup, translate([0, 0, floor - 0.1], dividers));
 `,
 };

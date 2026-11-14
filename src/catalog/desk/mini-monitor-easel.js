@@ -15,6 +15,9 @@
 //          plate's knuckles and the short one into the backrest's lugs; the
 //          backrest and the kickstand turn on them. 3 mm steel rod works too.
 // Every pin hole is a teardrop pointing up, so nothing needs supports.
+// The sleeve's corners, the deck's edges, the backrest's top corners and the
+// kickstand's window are rounded (edgeR), and the dock's two ends and the
+// backrest's faces are chamfered; the corners the mini fits into stay square.
 
 export default {
   id: "mini-monitor-easel",
@@ -58,6 +61,7 @@ export default {
     pinD: { default: 3, min: 2, max: 5, unit: "mm", label: "pin diameter (both hinges)", say: ["pin", "rod"], fixed: true },
     turnFit: { default: 0.45, min: 0.1, max: 1, unit: "mm", label: "clearance where a pin turns", say: ["play"] },
     glueFit: { default: 0.15, min: 0, max: 0.5, unit: "mm", label: "clearance where a pin is glued", say: ["glue"] },
+    edgeR: { default: 3, min: 0, max: 6, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["mac mini m4 monitor stand", "m4 mac mini stand", "mac mini m4 stand", "mac mini m4 dock"],
@@ -83,10 +87,10 @@ const alongX = (s) => rotate([0, 90, 0], s);              // Z cylinder -> X axi
 const flatX = (s) => rotate([90, 90, 0], s);              // a YZ profile pushed along +X
 // a pin hole along +X whose roof is a 45 degree peak pointing \`up\` (radians in
 // the YZ profile), so it prints without supports in its part's print pose
-const tearHole = (rr, len, up) => flatX(linearExtrude({ h: len }, polygon([
-  ...[...Array(25).keys()].map((k) => { const a = up + Math.PI / 4 + k * Math.PI * 1.5 / 24; return [rr * Math.cos(a), rr * Math.sin(a)]; }),
-  [rr * Math.SQRT2 * Math.cos(up), rr * Math.SQRT2 * Math.sin(up)],
-])));
+const tearHole = (rr, len, up) => flatX(linearExtrude({ h: len }, path2d(
+  [rr * Math.cos(up + Math.PI / 4), rr * Math.sin(up + Math.PI / 4)],
+  arcTo([rr * Math.cos(up - Math.PI / 4), rr * Math.sin(up - Math.PI / 4)], { center: [0, 0] }),
+  [rr * Math.SQRT2 * Math.cos(up), rr * Math.SQRT2 * Math.sin(up)])));
 // an octagon along +X inside a circle of radius rr, flats up and down: the
 // barrels of the parts that print lying down, so they rest on a flat
 const flatOf = Math.cos(Math.PI / 8);                     // centre to flat, per unit radius
@@ -94,11 +98,23 @@ const octX = (rr, len) => flatX(linearExtrude({ h: len }, polygon([...Array(8).k
   const a = Math.PI / 8 + k * Math.PI / 4; return [rr * Math.cos(a), rr * Math.sin(a)];
 }))));
 const pinRod = (len) => translate([0, 0, pinD / 2 * flatOf], octX(pinD / 2, len));
-// a block with its upright edges rounded: a round-cornered outline pushed up
-const roundBox = ([w, d, h], rr) => linearExtrude({ h }, polygon([[w - rr, rr], [w - rr, d - rr], [rr, d - rr], [rr, rr]]
-  .flatMap(([x, y], k) => [...Array(5).keys()].map((j) => {
-    const a = Math.PI * (k / 2 - 0.5 + j / 8); return [x + rr * Math.cos(a), y + rr * Math.sin(a)];
-  }))));
+// a block with its upright edges rounded: a round-cornered outline (true arcs) pushed up
+const roundBox = ([w, d, h], rr) => linearExtrude({ h }, path2d([rr, 0], [w - rr, 0], arcTo([w, rr], { r: rr }), [w, d - rr], arcTo([w - rr, d], { r: rr }),
+  [rr, d], arcTo([0, d - rr], { r: rr }), [0, rr], arcTo([rr, 0], { r: rr })));
+
+// an outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
 
 // ---- main hinge: its axis runs along X just above the top plate, far enough
 // back that the barrel clears a monitor leaning at the most upright setting
@@ -178,20 +194,26 @@ const upper = difference(
 // the mini sits on, the deck; x across, y = height in use) pushed up deckLen,
 // standing on its back end. The deck's corners are rounded by four cutters.
 const x1 = x0 + outW;
-const dockEnd = polygon([
-  [0, deckZ], [x0, deckZ], [x0, 0], [x0 + wall + lipIn, 0], [x0 + wall + lipIn, lipT], [x0 + wall, lipT],
-  [x0 + wall, deckZ], [x1 - wall, deckZ], [x1 - wall, lipT], [x1 - wall - lipIn, lipT], [x1 - wall - lipIn, 0], [x1, 0],
-  [x1, deckZ], [deckW, deckZ], [deckW, deckZ + deckT], [0, deckZ + deckT],
-]);
+// the sleeve's two bottom corners and the deck's long edges are rounded (edgeR),
+// the ledges end in a small round, and the corners the mini fits into stay square
+const lipR = Math.min(edgeR, lipT * 0.4), deckR = Math.min(edgeR, deckT * 0.3);
+const dockEnd = soft([
+  [0, deckZ, deckR], [x0, deckZ], [x0, 0], [x0 + wall + lipIn, 0, lipR], [x0 + wall + lipIn, lipT, lipR], [x0 + wall, lipT, 0],
+  [x0 + wall, deckZ, 0], [x1 - wall, deckZ, 0], [x1 - wall, lipT, 0], [x1 - wall - lipIn, lipT, lipR], [x1 - wall - lipIn, 0, lipR], [x1, 0],
+  [x1, deckZ], [deckW, deckZ, deckR], [deckW, deckZ + deckT, deckR], [0, deckZ + deckT, deckR],
+], edgeR);
 // what rounds one corner off, as an outline in the deck's plane (x across, z up the print)
 const cornerCut = (sx, sz, ox, oz) => {
-  const p = [[-1, -1], [wall, -1], ...[...Array(7).keys()].map((k) => {
-    const a = -Math.PI / 2 - k * Math.PI / 12; return [wall + wall * Math.cos(a), wall + wall * Math.sin(a)];
-  }), [-1, wall]].map(([u, v]) => [ox + sx * u, oz + sz * v]);
-  return translate([0, deckZ + deckT + 1, 0], rotate([90, 0, 0], linearExtrude({ h: deckT + 2 }, polygon(sx * sz > 0 ? p : p.reverse()))));
+  const at = ([u, v]) => [ox + sx * u, oz + sz * v];
+  const cut = path2d(at([-1, -1]), at([wall, -1]), at([wall, 0]), arcTo(at([0, wall]), { r: wall, cw: sx * sz > 0 }), at([-1, wall]));
+  return translate([0, deckZ + deckT + 1, 0], rotate([90, 0, 0], linearExtrude({ h: deckT + 2 }, cut)));
 };
+// both ends of the dock get their rims broken: the back one is the bed edge,
+// the front one is the edge that faces you
+const dockC = Math.min(edgeR / 3, 0.8, lipT / 4);
+const dockRun = linearExtrude({ h: deckLen }, dockEnd);
 const dock = difference(
-  linearExtrude({ h: deckLen }, dockEnd),
+  dockC >= 0.3 ? chamfer({ d: dockC, edges: "bottom" }, chamfer({ d: dockC, edges: "top" }, dockRun)) : dockRun,
   // the M4's power button sits under its back-left corner: a finger notch
   translate([x0 + wall - 1, -1, -1], cube([lipIn + 2, lipT + 2, 27])),
   cornerCut(1, 1, 0, 0), cornerCut(-1, 1, deckW, 0), cornerCut(1, -1, 0, deckLen), cornerCut(-1, -1, deckW, deckLen),
@@ -213,9 +235,14 @@ const lug = (x) => union(
   translate([x, restB - 0.01, sa - standR], cube([lugW, standR + 0.01, 2 * standR])),
   translate([x, restB + standR, sa], alongX(cylinder({ r: standR, h: lugW }))),
 );
+// the slab itself: its two top corners swept round, and both faces chamfered
+const restC = Math.min(edgeR / 3, restT / 5);
+const restFlat = linearExtrude({ h: restT }, soft([[-span / 2, 0, 0], [span / 2, 0, 0], [span / 2, restH], [-span / 2, restH]], 3 * edgeR));
+const restSlab = translate([0, restB, 0], rotate([90, 0, 0],
+  restC >= 0.3 ? chamfer({ d: restC, edges: "bottom" }, chamfer({ d: restC, edges: "top" }, restFlat)) : restFlat));
 const backrest = difference(
   union(
-    translate([-span / 2, restF, 0], cube([span, restT, restH])),
+    restSlab,
     ...odds.map(ownKnuckle),
     lug(-lugX - lugW), lug(lugX),
   ),
@@ -234,7 +261,7 @@ const kickstand = difference(
   ),
   translate([-standW / 2 - 1, 0, 0], tearHole(pinD / 2 + turnFit / 2, standW + 2, Math.PI / 2)),
   // a big window keeps it light and lets cables through
-  translate([-standW / 2 + 14, 14, -zt - 1], cube([standW - 28, standLen - 26, plankT + 2])),
+  translate([0, 0, -zt - 1], linearExtrude({ h: plankT + 2 }, soft([[-standW / 2 + 14, 14], [standW / 2 - 14, 14], [standW / 2 - 14, standLen - 12], [-standW / 2 + 14, standLen - 12]], 2 * edgeR))),
 );
 
 // ---- the two print plates
