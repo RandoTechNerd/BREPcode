@@ -1,8 +1,9 @@
 // A spoon rest: a shallow teardrop dish for the bowl of the spoon, with a
-// channel in the rim at the narrow end where the handle lies. The dish is a
-// hull of two cylinders tapering out as they rise (walls lean out 30 degrees,
-// well inside what prints without support), hollowed by the same hull a wall
-// thinner and a floor higher.
+// channel in the rim at the narrow end where the handle lies. The footprint
+// is two circles joined by tangents, drawn in true arcs; the walls lean out
+// from the bed at 45 degrees for the lower part of their height (a bevel all
+// round, inside and out, which prints without support), then stand straight
+// to a rim rolled over inside and out (edgeR).
 
 export default {
   id: "spoon-rest",
@@ -25,6 +26,7 @@ export default {
     wall: { default: 2.4, min: 1.6, max: 5, unit: "mm", label: "wall thickness", say: ["wall", "thick"], more: ["thicker", "sturdier"] },
     floorT: { default: 2.4, min: 1.6, max: 6, unit: "mm", label: "floor thickness", say: ["floor", "bottom"] },
     notchW: { default: 16, min: 0, max: 40, unit: "mm", label: "handle notch width (0 = none)", say: ["notch", "handle", "channel"] },
+    edgeR: { default: 1, min: 0, max: 2, unit: "mm", label: "rim rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["tea bag rest", "tea bag holder dish", "used tea bag holder", "tea bag dish", "tea bag caddy", "tea bag tray"],
@@ -36,17 +38,28 @@ export default {
     { names: ["brush rest", "basting brush rest", "pastry brush rest"], title: "Basting brush rest", params: { length: 130, bowlW: 55, neckW: 36, depth: 12, notchW: 18 } },
   ],
   body: `
-// a teardrop footprint: a round end at -x, a narrower round end at +x, walls leaning out as they rise
-const lean = Math.tan(30 * Math.PI / 180);
+// a teardrop footprint: a round end at -x, a narrower round end at +x, joined by tangents
 const rB = bowlW / 2, rN = Math.min(neckW, bowlW) / 2;
 const H = floorT + depth;
 const xB = -length / 2 + rB, xN = length / 2 - rN;    // the rim reaches the full length
 const span = Math.max(1, xN - xB);
-const drop = (grow, z0, h) => hull(
-  translate([xB, 0, z0], cylinder({ r1: Math.max(1, rB - H * lean + grow), r2: Math.max(1, rB - H * lean + grow + h * lean), h, $fn: 56 })),
-  translate([xB + span, 0, z0], cylinder({ r1: Math.max(1, rN - H * lean + grow), r2: Math.max(1, rN - H * lean + grow + h * lean), h, $fn: 40 })),
-);
-let dish = difference(drop(0, 0, H), drop(-wall, floorT, H));
+// the outline shrunk by an inset, as true arcs (one circle when the round end swallows the neck)
+const drop = (inset) => {
+  const R1 = rB - inset, R2 = rN - inset, s = (R1 - R2) / span, k = Math.sqrt(Math.max(0, 1 - s * s));
+  if (s > 0.98) return circle2d({ r: R1, center: [xB, 0] });
+  return path2d([xB + R1 * s, -R1 * k], [xB + span + R2 * s, -R2 * k], arcTo([xB + span + R2 * s, R2 * k], { center: [xB + span, 0] }),
+    [xB + R1 * s, R1 * k], arcTo([xB + R1 * s, -R1 * k], { center: [xB, 0] }));
+};
+// the walls lean out from the bed at 45 degrees for the lower part of their
+// height (a bevel all round), inside and out, then stand straight to the rim
+const bevel = Math.max(0, Math.min(H * 0.6, (rN - wall) * 0.7));
+const bevelIn = bevel + wall * (Math.SQRT2 - 1) - floorT;
+const lean = (d, body) => d >= 0.3 ? chamfer({ d, edges: "bottom" }, body) : body;
+const outer = lean(bevel, linearExtrude({ h: H }, drop(0)));
+const inner = translate([0, 0, floorT], lean(Math.min(bevelIn, depth - 0.5), linearExtrude({ h: depth + 1 }, drop(wall))));
+// the rim is rolled over inside and out
+const rimR = Math.min(edgeR, wall * 0.42);
+let dish = rimR >= 0.3 ? fillet({ r: rimR, edges: "top" }, difference(outer, inner)) : difference(outer, inner);
 // the channel the handle lies in, through the rim at the narrow end
 if (notchW > 0) {
   const nw = Math.min(notchW, 2 * rN - 2 * wall);

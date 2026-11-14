@@ -1,8 +1,10 @@
-// A mug tree: a post on a heavy disc with pegs that angle up and out, on two
-// levels a third of a turn apart so the mugs hang clear of each other. The
-// pegs leave the post at 46 degrees or steeper, so their undersides stay
+// A mug tree: a post on a heavy turned base with pegs that angle up and out,
+// on two levels a third of a turn apart so the mugs hang clear of each other.
+// The pegs leave the post at 46 degrees or steeper, so their undersides stay
 // inside the angle a printer can build without support, and the whole tree
-// prints standing up in one piece.
+// prints standing up in one piece. The base has a chamfered bed edge, a
+// rolled rim and a cone collar up into the post; the post top is rounded over and
+// every peg tip is chamfered all round (edgeR sets them all).
 
 export default {
   id: "mug-tree",
@@ -27,6 +29,7 @@ export default {
     baseR: { default: 75, min: 40, max: 125, unit: "mm", label: "base radius", say: ["base", "foot"], more: ["wider"], less: ["narrower"] },
     baseT: { default: 8, min: 4, max: 16, unit: "mm", label: "base thickness", say: ["heavy", "weight"] },
     levelGap: { default: 90, min: 40, max: 140, unit: "mm", label: "drop from the top pegs to the lower ones", say: ["gap", "spacing", "level"] },
+    edgeR: { default: 2, min: 0, max: 4, unit: "mm", label: "edge rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["small mug tree", "mini mug tree", "4 mug tree"], title: "Small mug tree", params: { pegs: 4, postH: 180, baseR: 65 } },
@@ -41,22 +44,32 @@ const el = elev * Math.PI / 180;
 const reach = postR + pegL;
 const zTop = postH - reach * Math.sin(el) - 5;                 // upper peg tips stay below the post top
 const zLow = Math.max(baseT + pegR + 4, zTop - levelGap);
-// pegs are octagonal prisms: flat faces keep the boolean with the post quick
+// the base: a heavy disc with a chamfered bed edge and a rolled rim, and a
+// cone collar that sweeps up into the post
+const bedC = Math.min(0.8, baseT / 5);
+const rimR = Math.min(edgeR, baseT - bedC - 0.4);
+const disc = cylinder({ r: baseR, h: baseT, $fn: 72 });
+const plate = chamfer({ d: bedC, edges: "bottom" }, rimR >= 0.3 ? fillet({ r: rimR, edges: "top" }, disc) : disc);
+const sweep = Math.max(0, Math.min(postR, 3 * edgeR, baseR - postR - rimR - 2, zLow - pegR - baseT - 1));
+const collar = translate([0, 0, baseT - 0.5], cylinder({ r1: postR + sweep + 0.5, r2: postR * 0.6, h: sweep + 0.5 + postR * 0.4, $fn: 40 }));
+const foot = sweep > 1 ? union(plate, collar) : plate;
+// the post, its top rounded over
+const capR = Math.min(postR * 0.8, edgeR * 4);
+const post = capR >= 0.3 ? fillet({ r: capR, edges: "top" }, cylinder({ r: postR, h: postH + capR, $fn: 40 })) : cylinder({ r: postR, h: postH, $fn: 40 });
+// pegs are octagonal prisms: flat faces keep the boolean with the post quick.
+// Their tips are chamfered all round so a mug handle slides on and nothing is sharp
 const pr = Math.min(pegR, postR * 0.9) / Math.cos(Math.PI / 8);
 const octagon = polygon(Array.from({ length: 8 }, (_, i) => [pr * Math.cos((i + 0.5) * Math.PI / 4), pr * Math.sin((i + 0.5) * Math.PI / 4)]));
+const tipC = Math.min(edgeR, pr * 0.4);
 // each starts part way out inside the post, a little further each time, so no
 // two pegs meet in a mirror-image seam (the mesh would share an edge there)
 const peg = (az, z, i) => {
   const s0 = postR * (0.3 + 0.05 * (i % 7));
-  return translate([0, 0, z], rotate([0, 0, az], rotate([0, 90 - elev, 0], translate([0, 0, s0], linearExtrude({ h: reach - s0 }, octagon)))));
+  const bar = linearExtrude({ h: reach - s0 }, octagon);
+  return translate([0, 0, z], rotate([0, 0, az], rotate([0, 90 - elev, 0], translate([0, 0, s0], tipC >= 0.3 ? chamfer({ d: tipC, edges: "top" }, bar) : bar))));
 };
 const arms = Array.from({ length: pegs }, (_, i) =>
   peg(4.5 + i * 360 / pegs, i % 2 === 0 ? Math.max(zLow, zTop) : zLow, i));   // 4.5: off the post's facet seams
-return union(
-  cylinder({ r: baseR, h: baseT, $fn: 72 }),
-  cylinder({ r: postR, h: postH, $fn: 40 }),
-  translate([0, 0, postH - 0.01], cylinder({ r1: postR, r2: postR * 0.35, h: postR, $fn: 40 })),
-  ...arms,
-);
+return union(union(foot, post), union(...arms));
 `,
 };

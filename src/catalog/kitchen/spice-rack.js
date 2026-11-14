@@ -1,9 +1,11 @@
 // A tiered step riser for a cupboard shelf: each row of jars sits a step
-// higher than the one in front, so every label shows. One side profile, a
-// frame of treads, risers, a floor bar and a back post with the space under
-// the stairs left open, extruded across the width. It prints lying on that
-// profile, so every wall is vertical while printing and the layers run along
-// the treads, the way the load goes.
+// higher than the one in front, so every label shows. One side profile,
+// extruded across the width: the front row on a floor plate, then treads on
+// risers that run down to the shelf as legs, with the bays under the stairs
+// open from below. Each step has a round-nosed lip, the top step a rail
+// behind it, every corner is rounded (edgeR) and both side faces have their
+// rims broken. It prints lying on that profile, so every wall is vertical
+// while printing and the layers run along the treads, the way the load goes.
 
 export default {
   id: "spice-rack",
@@ -32,6 +34,7 @@ export default {
     stepH: { default: 30, min: 12, max: 80, unit: "mm", label: "rise of each step", say: ["rise", "tall", "high", "height"], more: ["taller", "higher"], less: ["lower"] },
     wall: { default: 4, min: 2.4, max: 8, unit: "mm", label: "wall thickness", say: ["thick", "thickness", "wall"], more: ["stronger", "thicker", "sturdier"] },
     lipH: { default: 6, min: 0, max: 20, unit: "mm", label: "lip on the front of each step (0 = none)", say: ["lip", "edge"] },
+    edgeR: { default: 2, min: 0, max: 4, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["2 tier spice rack", "two tier spice rack", "small spice riser"], title: "2-tier spice rack", params: { tiers: 2, width: 150 } },
@@ -47,26 +50,45 @@ export default {
 // side profile: x runs front to back, y runs up; extruded across the width
 const t = wall;
 const lip = Math.min(lipH, stepH * 2);
-const D = tiers * stepD;
+const D = tiers * stepD + (lip > 0 ? t : 0);     // the back rail stands behind the last step
 const yk = (k) => t + k * stepH;                 // top of tread k (0 = front row, on the floor plate)
-const outline = [[0, 0], [D, 0], [D, yk(tiers - 1)]];
+const yTop = yk(tiers - 1);
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// lips and the back rail end in a full round nose; every other corner takes edgeR
+const nose = Math.min(t / 2, edgeR * 2);
+// the front row sits on the floor plate; behind it every riser runs down to
+// the shelf as a leg, and the bays between the legs are open from below
+const footR = Math.min(edgeR, t / 4), bayR = edgeR * 2;
+const outline = [[0, 0]];
+for (let k = 1; k < tiers; k++) {
+  const x0 = k * stepD + t, x1 = k < tiers - 1 ? (k + 1) * stepD : D - t, y1 = yk(k) - t;
+  if (y1 > 3 && x1 - x0 > 4) outline.push([x0, 0, footR], [x0, y1, bayR], [x1, y1, bayR], [x1, 0, footR]);
+}
+outline.push([D, 0]);
+if (lip > 0) outline.push([D, yTop + lip, nose], [D - t, yTop + lip, nose], [D - t, yTop]);
+else outline.push([D, yTop]);
 for (let k = tiers - 1; k >= 0; k--) {
   const x = k * stepD;
-  if (lip > 0) outline.push([x + t, yk(k)], [x + t, yk(k) + lip], [x, yk(k) + lip]);
+  if (lip > 0) outline.push([x + t, yk(k)], [x + t, yk(k) + lip, nose], [x, yk(k) + lip, nose]);
   else outline.push([x, yk(k)]);
   if (k > 0) outline.push([x, yk(k - 1)]);
 }
-let part = linearExtrude({ h: width }, polygon(outline));
-
-// the space under the stairs, leaving \`wall\` all round
-if (stepH > t + 3 && stepD > 2 * t + 4) {
-  const win = [[stepD + t, t], [D - t, t], [D - t, yk(tiers - 1) - t]];
-  for (let k = tiers - 1; k >= 1; k--) {
-    win.push([k * stepD + t, yk(k) - t]);
-    if (k > 1) win.push([k * stepD + t, yk(k - 1) - t]);
-  }
-  part = difference(part, translate([0, 0, -1], linearExtrude({ h: width + 2 }, polygon(win))));
-}
-return translate([-D / 2, -(yk(tiers - 1) + lip) / 2, 0], part);
+let part = linearExtrude({ h: width }, soft(outline, edgeR));
+// both side faces get their rims broken (one is on the bed while it prints)
+const sideC = Math.min(edgeR / 4, t / 6, lip > 0 ? lip / 4 : t);     // always well under the smallest corner radius
+if (sideC >= 0.3) part = chamfer({ d: sideC, edges: "bottom" }, chamfer({ d: sideC, edges: "top" }, part));
+return translate([-D / 2, -(yTop + lip) / 2, 0], part);
 `,
 };

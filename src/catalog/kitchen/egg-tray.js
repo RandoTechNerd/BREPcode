@@ -1,7 +1,7 @@
-// An egg tray: a grid of cups, each a lathed cup whose hollow is the lower
-// half of an egg (a half ellipsoid), on a thin base that ties them together.
-// The cups overlap a little so the tray is one solid even without the base.
-// Inside, the bowls face up and the outsides are straight, so it prints
+// An egg tray: one rounded block with a grid of hollows, each the lower half
+// of an egg (a half ellipsoid turned from a quarter ellipse) with its rim
+// eased. The block's bed edge is chamfered and its top rim rolled over
+// (edgeR). The bowls face up and the outside is straight, so it prints
 // upright with no support.
 
 export default {
@@ -28,6 +28,7 @@ export default {
     depthP: { default: 21, min: 8, max: 36, unit: "mm", label: "cup depth", say: ["deep", "depth", "cup"], more: ["deeper"], less: ["shallower"] },
     wall: { default: 2, min: 1.2, max: 4, unit: "mm", label: "cup wall at the rim", say: ["wall", "thick"] },
     floorT: { default: 2, min: 1.2, max: 5, unit: "mm", label: "base thickness", say: ["floor", "base"] },
+    edgeR: { default: 1.5, min: 0, max: 3, unit: "mm", label: "rim rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["6 egg holder", "half dozen egg holder", "six egg holder", "half dozen egg tray"], title: "6-egg holder", params: { eggs: 6, rows: 2 } },
@@ -42,23 +43,22 @@ export default {
 const a = eggD / 2 + 1;                          // the hollow, a millimetre round the egg
 const Rc = a + wall;
 const H = floorT + depthP;
-const pitch = 2 * Rc - wall * 0.5;               // neighbours overlap so the tray is one piece
-// one cup: a cylinder with the lower half of an egg hollowed out of it
-const half = (n = 10) => Array.from({ length: n + 1 }, (_, i) => {
-  const t = (Math.PI / 2) * i / n;
-  return [a * Math.sin(t), H - depthP * Math.cos(t)];
-});
-const cupAt = (x, y) => translate([x, y, 0], difference(
-  cylinder({ r: Rc, h: H, $fn: 40 }),
-  revolve({ angle: 360, $fn: 40 }, polygon([[0, floorT], ...half().slice(1), [a, H + 1], [0, H + 1]])),
-));
+const pitch = 2 * Rc - wall * 0.5;               // the wall between neighbours is one and a half walls thick
 const nr = Math.min(rows, eggs), nc = Math.ceil(eggs / nr);
 const W = (nc - 1) * pitch, Dp = (nr - 1) * pitch;
-const cups = [];
-for (let k = 0; k < eggs; k++) cups.push(cupAt((k % nc) * pitch - W / 2, Math.floor(k / nc) * pitch - Dp / 2));
-const r = Rc * 0.6;
-const base = hull(...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy]) =>
-  translate([sx * (W / 2 + Rc - r), sy * (Dp / 2 + Rc - r), 0], cylinder({ r, h: floorT, $fn: 32 }))));
-return union(base, ...cups);
+// the tray: one rounded block, its bed edge chamfered and its top rim rolled over
+const bw = W + 2 * Rc, bd = Dp + 2 * Rc;
+const rimR = Math.min(edgeR, wall * 0.45);
+const slab = chamfer({ d: Math.min(0.6, H / 6), edges: "bottom" }, fillet({ r: Rc * 0.8, edges: "z" }, cube([bw, bd, H])));
+const block = translate([-bw / 2, -bd / 2, 0], rimR >= 0.3 ? fillet({ r: rimR, edges: "top" }, slab) : slab);
+// one hollow, turned: the lower half of an egg (a quarter ellipse) with its
+// rim eased so an egg rolls in and nothing is sharp
+const ease = Math.min(edgeR / 2, wall * 0.3);
+const bow = depthP - ease, kappa = 4 * (Math.SQRT2 - 1) / 3;
+const hollow = revolve(360, path2d([0, floorT], bezierTo([kappa * a, floorT], [a, H - ease - kappa * bow], [a, H - ease]),
+  [a + ease + 0.01, H + 0.01], [a + ease + 0.01, H + 1], [0, H + 1]));
+const cuts = [];
+for (let k = 0; k < eggs; k++) cuts.push(translate([(k % nc) * pitch - W / 2, Math.floor(k / nc) * pitch - Dp / 2, 0], hollow));
+return difference(block, ...cuts);
 `,
 };

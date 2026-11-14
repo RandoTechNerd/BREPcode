@@ -2,8 +2,11 @@
 // inside is a frustum, sized by solving its volume formula for the radius, and
 // a flat handle lying on the bed. The cup walls flare 10 degrees, so the
 // outside leans in toward the bed by the same small angle and never hangs.
-// The handle is unioned to the outer cup first and the cavity cut after, so
-// the handle can never wall off part of the measure.
+// The cup is turned in one go with the measure in its section (a chamfered
+// bed edge, the outside of the rim rolled over, the inside left a plain
+// frustum so the volume is exact). The handle is a round-ended tongue with
+// both faces' rims broken, trimmed to end inside the cup wall so it can never
+// wall off part of the measure.
 
 export default {
   id: "measuring-scoop",
@@ -28,6 +31,7 @@ export default {
     handleW: { default: 16, min: 8, max: 30, unit: "mm", label: "handle width", say: ["wide", "width"], more: ["wider"], less: ["narrower"] },
     handleT: { default: 4, min: 2.4, max: 8, unit: "mm", label: "handle thickness", say: ["thick", "thickness"], more: ["thicker", "stronger", "sturdier"], less: ["thinner"] },
     hangHole: { default: 5, min: 0, max: 10, unit: "mm", label: "hanging hole in the handle (0 = none)", say: ["hole", "hang"] },
+    edgeR: { default: 1, min: 0, max: 2, unit: "mm", label: "edge rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["tablespoon measure", "tablespoon scoop", "1 tablespoon measure", "tbsp scoop", "tablespoon measuring spoon"],
@@ -53,22 +57,40 @@ const R = Math.cbrt(3 * volume * 1000 / (2 * Math.PI * deep * (1 + c + c * c)));
 const rb = c * R, depthIn = 2 * deep * R;
 const H = floor + depthIn;
 const Ro = R + wall, rbo = rb + wall;
-const outer = revolve(360, polygon([[0, 0], [rbo, 0], [Ro, H], [0, H]]));
-const cavity = translate([0, 0, floor], revolve(360, polygon([[0, 0], [rb, 0], [R + 0.01, depthIn + 0.01], [R + 0.01, depthIn + 1], [0, depthIn + 1]])));
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// the cup, turned in one go with the measure already in the section: a
+// chamfered bed edge and the outside of the rim rolled over. The inside stays
+// a plain frustum to its sharp rim, so the level-full volume is exact
+const bedC = Math.min(0.6, floor / 3);
+const cup = revolve(360, soft([[0, 0, 0], [rbo + ((Ro - rbo) / H - 0.8) * bedC, 0, 0], [rbo + (Ro - rbo) * bedC / H, bedC, 0],
+  [Ro, H, Math.min(edgeR, wall * 0.6)], [R, H, 0], [rb, floor, 0], [0, floor, 0]], 0));
 
-// a flat handle on the bed, a rounded tongue running out along +x
+// a flat handle on the bed, a rounded tongue running out along +x, both faces'
+// rims broken; its root is trimmed to end inside the cup wall
 const w = Math.min(handleW, 2 * rbo);
 const t = Math.min(handleT, H);
 const tip = rbo + handleL;
-const arm = hull(
-  translate([0, -w / 2, 0], cube([1, w, t])),
-  translate([tip - w / 2, 0, 0], cylinder({ r: w / 2, h: t, $fn: 32 })),
-);
-let scoop = difference(union(outer, arm), cavity);
+const tongue = linearExtrude({ h: t }, path2d([0, -w / 2], [tip - w / 2, -w / 2], arcTo([tip - w / 2, w / 2], { center: [tip - w / 2, 0] }), [0, w / 2]));
+const gripC = Math.min(edgeR, t / 4, w / 6);
+let arm = gripC >= 0.3 ? chamfer({ d: Math.min(gripC, 0.6), edges: "bottom" }, chamfer({ d: gripC, edges: "top" }, tongue)) : tongue;
+const lean = (Ro - rbo) / H;                     // the outside wall's slope; the trim follows it, half a wall in
+arm = difference(arm, translate([0, 0, -1], cylinder({ r1: rbo - wall / 2 - lean, r2: rbo - wall / 2 + lean * (t + 1), h: t + 2, $fn: 48 })));
 if (hangHole > 0) {
   const hr = Math.min(hangHole, w - 4) / 2;
-  if (hr > 0.5) scoop = difference(scoop, translate([tip - w / 2, 0, -1], cylinder({ r: hr, h: t + 2, $fn: 24 })));
+  if (hr > 0.5) arm = difference(arm, translate([tip - w / 2, 0, -1], cylinder({ r: hr, h: t + 2, $fn: 24 })));
 }
-return translate([-(tip - Ro) / 2, 0, 0], scoop);
+return translate([-(tip - Ro) / 2, 0, 0], union(cup, arm));
 `,
 };

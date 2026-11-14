@@ -1,8 +1,9 @@
 // A rack of upright dividers on a base plate, for anything flat that lives on
 // its edge: pot lids, cutting boards, baking sheets, plates, container lids.
-// Each divider is a hull of a full-depth foot and a shorter top, so its ends
-// lean in as they rise (no overhang) and the top corners are cut back where
-// a hand reaches in.
+// Each divider is one side profile, a full-depth foot leaning in to a shorter
+// top (no overhang) with the two top corners swept round (edgeR) where a hand
+// reaches in and both faces' rims broken. The base is a rounded plate with a
+// small margin round the dividers and a chamfered bed edge.
 
 export default {
   id: "lid-rack",
@@ -24,6 +25,7 @@ export default {
     depth: { default: 150, min: 40, max: 250, unit: "mm", label: "depth front to back", say: ["deep", "depth", "long"], more: ["deeper", "longer"], less: ["shallower"] },
     finT: { default: 4, min: 2, max: 8, unit: "mm", label: "divider thickness", say: ["thick", "thickness", "divider"], more: ["thicker", "stronger"] },
     baseT: { default: 4, min: 2, max: 10, unit: "mm", label: "base thickness", say: ["base"] },
+    edgeR: { default: 12, min: 0, max: 30, unit: "mm", label: "rounding of the divider tops (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["cutting board stand", "cutting board rack", "cutting board holder", "chopping board stand", "chopping board holder", "cutting board organizer"],
@@ -41,19 +43,37 @@ export default {
     { names: ["cookbook organizer", "cook book rack", "recipe book rack"], title: "Cookbook rack", params: { slots: 3, slotW: 45, finH: 150, depth: 160 } },
   ],
   body: `
-const W = slots * slotW + (slots + 1) * finT;
-const r = Math.max(1, Math.min(8, depth / 4, W / 4));
-const base = hull(...[[r, r], [W - r, r], [r, depth - r], [W - r, depth - r]].map(([x, y]) =>
-  translate([x - W / 2, y - depth / 2, 0], cylinder({ r, h: baseT, $fn: 32 }))));
-// each divider: a full-depth foot and a top 60% as deep, hulled into a trapezoid
-const topD = depth * 0.6;
-const dividers = Array.from({ length: slots + 1 }, (_, i) => {
-  const x = -W / 2 + i * (slotW + finT);
-  return hull(
-    translate([x, -depth / 2, baseT - 0.01], cube([finT, depth, 1])),
-    translate([x, -topD / 2, baseT + finH - 1], cube([finT, topD, 1])),
-  );
-});
-return union(base, ...dividers);
+// the base: a rounded plate a little bigger than the dividers, both rims broken
+const margin = Math.min(4, baseT);
+const W = slots * slotW + (slots + 1) * finT + 2 * margin;
+const r = Math.max(1, Math.min(3 * margin, depth / 4, W / 4));
+const rimC = Math.min(0.6, baseT / 4);
+const base = translate([-W / 2, -depth / 2, 0],
+  chamfer({ d: rimC, edges: "top" }, chamfer({ d: rimC, edges: "bottom" }, fillet({ r, edges: "z" }, cube([W, depth, baseT])))));
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// each divider: one side profile, a full-depth foot leaning in to a top 60% as
+// deep (no overhang) with the two top corners swept round where a hand reaches
+// in, and both faces' rims broken; its foot is sunk into the base
+const footD = depth - 2 * margin, topD = footD * 0.6;
+const finC = Math.min(0.8, finT / 4, edgeR / 2);
+const sink = Math.min(baseT - 0.4, finC + 0.4);
+const side = soft([[-footD / 2, 0, 0], [footD / 2, 0, 0], [topD / 2, finH + sink], [-topD / 2, finH + sink]], edgeR);
+const slab = linearExtrude({ h: finT }, side);
+const fin = rotate([90, 90, 0], finC >= 0.3 ? chamfer({ d: finC, edges: "bottom" }, chamfer({ d: finC, edges: "top" }, slab)) : slab);
+const dividers = Array.from({ length: slots + 1 }, (_, i) =>
+  translate([-W / 2 + margin + i * (slotW + finT), 0, baseT - sink], fin));
+return union(base, union(...dividers));
 `,
 };

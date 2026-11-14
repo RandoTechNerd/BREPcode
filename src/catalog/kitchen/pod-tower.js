@@ -2,7 +2,9 @@
 // top and stack; the bottom one slides out of a doorway at the foot, pushed
 // from a finger hole at the back, and a slot up the front shows how many are
 // left. A tube on a wide foot, every opening topped with a pointed arch so
-// the whole thing prints upright without support.
+// the whole thing prints upright without support. The top rim is rolled over
+// inside and out, the foot has a chamfered bed edge, an eased rim and a cone
+// collar up onto the tube (edgeR sets them).
 
 export default {
   id: "pod-tower",
@@ -30,6 +32,7 @@ export default {
     viewSlot: { default: 8, min: 0, max: 20, unit: "mm", label: "viewing slot up the front (0 = none)", say: ["window", "slot", "view"] },
     mount: { default: "stand", unit: "choice", choices: ["stand", "wall"], label: "free standing, or a flat back for wall tape",
       words: { wall: ["wall", "wall mounted", "on the wall", "flat back", "adhesive", "tape"], stand: ["stand", "standing", "countertop", "free standing"] } },
+    edgeR: { default: 1.5, min: 0, max: 3, unit: "mm", label: "edge rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["k cup holder", "k cup dispenser", "kcup holder", "keurig pod holder", "k cup tower", "keurig pod dispenser"], title: "K-cup dispenser", spec: "k-cup" },
@@ -46,27 +49,40 @@ const ri = podD / 2 + 1.2;                       // inside of the tube
 const ro = ri + wall;
 const floorT = Math.max(2, wall);
 const backY = ro + 3;                            // the flat back, when it goes on a wall
-const rf = mount === "wall" ? ro : ro + foot;
-let tower = union(
-  cylinder({ r: rf, h: floorT, $fn: 64 }),
-  cylinder({ r: ro, h: height, $fn: 64 }),
-);
-if (mount === "wall") tower = union(tower, translate([-ro * 0.6, 0, 0], cube([ro * 1.2, backY, height])));
-tower = difference(tower, translate([0, 0, floorT], cylinder({ r: ri, h: height, $fn: 64 })));
-
+const standing = mount !== "wall";
+const bedC = Math.min(0.6, floorT / 4);
+// the tube: its bed edge chamfered, then hollowed, then the top rim rolled over inside and out
+const rimR = Math.min(edgeR, wall * 0.42);
+const bore = translate([0, 0, floorT], cylinder({ r: ri, h: height, $fn: 64 }));
+const pipe = difference(chamfer({ d: bedC, edges: "bottom" }, cylinder({ r: ro, h: height, $fn: 64 })), bore);
+let tower = rimR >= 0.3 ? fillet({ r: rimR, edges: "top" }, pipe) : pipe;
+if (standing && foot > 0) {
+  // a wide foot with a broken bed edge and an eased rim, and a cone collar up onto the tube
+  const footR = Math.min(edgeR, floorT * 0.4);
+  const disc = chamfer({ d: bedC, edges: "bottom" }, cylinder({ r: ro + foot, h: floorT, $fn: 64 }));
+  tower = union(tower, footR >= 0.3 ? fillet({ r: footR, edges: "top" }, disc) : disc);
+  const cw = Math.min(foot * 0.5, 2 * edgeR, podH);
+  if (cw >= 1) tower = union(tower, difference(
+    translate([0, 0, floorT - 0.5], cylinder({ r1: ro + cw, r2: ro - wall * 0.4, h: (cw + wall * 0.4) * 1.3, $fn: 64 })),
+    translate([0, 0, -1], cylinder({ r: ri + wall * 0.3, h: height, $fn: 64 }))));
+}
+if (!standing) {
+  const slabR = Math.min(Math.max(edgeR, 0.3), 2.5);
+  tower = union(tower, difference(translate([-ro * 0.6, 0, 0], fillet({ r: slabR, edges: "z" }, cube([ro * 1.2, backY, height - rimR]))), translate([0, 0, -1], cylinder({ r: ri + wall * 0.3, h: height + 2, $fn: 64 }))));
+}
 // an opening in the wall on the -y (front) or +y (back) side: straight sides, a pointed top
 const arch = (w, z0, z1, side) => {
   const apex = z1 + w * 0.6;                     // steeper than 45 degrees: no overhang
-  const prism = rotate([90, 0, 0], linearExtrude({ h: ro + 4 }, polygon([[-w / 2, z0], [w / 2, z0], [w / 2, z1], [0, apex], [-w / 2, z1]])));
+  const prism = rotate([90, 0, 0], linearExtrude({ h: ro + foot + 4 }, polygon([[-w / 2, z0], [w / 2, z0], [w / 2, z1], [0, apex], [-w / 2, z1]])));
   return side < 0 ? translate([0, 0.01, 0], prism) : translate([0, -0.01, 0], mirror([0, 1, 0], prism));
 };
 const doorW = Math.min(2 * ri * 0.85, 2 * ri - 4);
 const doorTop = floorT + podH + 3;
-const cuts = [arch(doorW, floorT, doorTop, -1)];
-if (mount !== "wall") cuts.push(arch(Math.max(8, doorW * 0.45), floorT, doorTop, 1));
+tower = difference(tower, arch(doorW, floorT, doorTop, -1));
+if (standing) tower = difference(tower, arch(Math.max(8, doorW * 0.45), floorT, doorTop, 1));
 const slitBottom = doorTop + doorW * 0.6 + 6;
 const slitTop = height - 10 - viewSlot * 0.6;
-if (viewSlot > 0 && slitTop - slitBottom > 10) cuts.push(arch(Math.min(viewSlot, doorW * 0.6), slitBottom, slitTop, -1));
-return difference(tower, ...cuts);
+if (viewSlot > 0 && slitTop - slitBottom > 10) tower = difference(tower, arch(Math.min(viewSlot, doorW * 0.6), slitBottom, slitTop, -1));
+return tower;
 `,
 };

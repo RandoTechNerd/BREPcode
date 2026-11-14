@@ -1,9 +1,10 @@
 // An insert for a kitchen drawer that lays spice jars down on sloped rows,
 // lids to the front and labels tilted up to read from above. A sawtooth side
-// profile (a lip, a ramp, a drop to the next lip), with a window cut through
-// each tooth so it is a frame rather than a block, extruded across the
-// drawer. It prints lying on that profile: every wall is vertical while it
-// prints. Drawers wider than the bed take two or more side by side.
+// profile (a round-nosed lip, a ramp, a rolled peak, a drop to the next lip),
+// open from below under each ramp so it is a frame rather than a block, with
+// every corner rounded (edgeR) and both side faces' rims broken, extruded
+// across the drawer. It prints lying on that profile: every wall is vertical
+// while it prints. Drawers wider than the bed take two or more side by side.
 
 export default {
   id: "spice-drawer",
@@ -28,6 +29,7 @@ export default {
     width: { default: 200, min: 60, max: 250, unit: "mm", label: "width (across the drawer)", say: ["wide", "width", "long", "length"], more: ["wider", "longer"], less: ["narrower", "shorter"] },
     wall: { default: 3, min: 2, max: 6, unit: "mm", label: "wall thickness", say: ["thick", "thickness", "wall"], more: ["stronger", "thicker"] },
     lipH: { default: 6, min: 2, max: 20, unit: "mm", label: "lip at the front of each row", say: ["lip", "stop"] },
+    edgeR: { default: 2, min: 0, max: 4, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["large spice drawer insert", "tall spice jar drawer insert"], title: "Spice drawer insert (large jars)", spec: "spice-jar-large", params: { rows: 2 } },
@@ -40,29 +42,45 @@ export default {
   body: `
 // side profile: x runs front to back, y runs up; extruded across the width
 const t = wall;
-const ta = Math.tan(tilt * Math.PI / 180);
+const ta = Math.tan(tilt * Math.PI / 180), ca = Math.cos(tilt * Math.PI / 180);
 const yh = t + rowD * ta;                        // back of each ramp
 const lip = Math.min(lipH, (yh - t) * 0.8);
 const D = rows * rowD + t;
-const outline = [[0, 0], [0, t + lip]];
-for (let k = 0; k < rows; k++) {
-  const x = k * rowD;
-  outline.push([x + t, t + lip], [x + t, t], [x + rowD, yh]);
-  if (k < rows - 1) outline.push([x + rowD, t + lip]);
-}
-outline.push([D, yh], [D, 0]);
-let part = linearExtrude({ h: width }, polygon(outline));
-
-// a window through each tooth, \`wall\` in from the ramp, the floor and the drop
-const ca = Math.cos(tilt * Math.PI / 180);
-const wins = [];
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// lips end in a full round nose and each ramp's peak is rolled over; under
+// every ramp the insert is open from below, standing on the lip in front and
+// the wall behind, with the corners of each bay filled in as gussets
+const nose = Math.min(t / 2, edgeR * 2), peakR = Math.min(t, edgeR * 2);
+const footR = Math.min(edgeR, t / 4), bayR = edgeR * 2;
+const outline = [[0, 0]];
 for (let k = 0; k < rows; k++) {
   const xa = k * rowD + t, xb = (k + 1) * rowD - t;
-  const x0 = xa + (t / ca) / ta;
-  const ytop = t + (xb - xa) * ta - t / ca;
-  if (xb - x0 > 4 && ytop > t + 3) wins.push(translate([0, 0, -1], linearExtrude({ h: width + 2 }, polygon([[x0, t], [xb, t], [xb, ytop]]))));
+  const x0 = xa + (t / ca - t) / ta;             // where the underside of the ramp meets the floor
+  const yu = t + (xb - xa) * ta - t / ca;        // and how high it is at the back wall
+  if (xb - x0 > 4 && yu > 3) outline.push([x0, 0, bayR], [xb, yu, bayR], [xb, 0, footR]);
 }
-if (wins.length) part = difference(part, ...wins);
+outline.push([D, 0], [D, yh]);
+for (let k = rows - 1; k >= 0; k--) {
+  const x = k * rowD;
+  outline.push(k < rows - 1 ? [x + rowD, yh, peakR] : [x + rowD, yh], [x + t, t], [x + t, t + lip, nose]);
+  outline.push(k > 0 ? [x, t + lip] : [0, t + lip, nose]);
+}
+let part = linearExtrude({ h: width }, soft(outline, edgeR));
+// both side faces get their rims broken (one is on the bed while it prints)
+const sideC = Math.min(edgeR / 4, t / 6, lip / 4, (yh - t - lip) / 5);   // always well under the smallest corner radius
+if (sideC >= 0.3) part = chamfer({ d: sideC, edges: "bottom" }, chamfer({ d: sideC, edges: "top" }, part));
 return translate([-D / 2, -yh / 2, 0], part);
 `,
 };
