@@ -1,7 +1,9 @@
 // Strap hardware for flat webbing: a tri-glide slider that adjusts a strap's
 // length, a single-slot keeper that tidies the loose end, a rectangle ring and
 // a D-ring. Each is a flat outline with its slots cut through, so it prints
-// flat in a few minutes; the slots are sized from the webbing.
+// flat in a few minutes; the slots are sized from the webbing. The outside
+// edge is rolled over and the slot edges the webbing bears on are rounded on
+// top and flared on the bed side, so nothing sharp frays the strap.
 
 export default {
   id: "strap-slider",
@@ -26,6 +28,7 @@ export default {
     strapT: { default: 2.5, min: 1, max: 5, unit: "mm", label: "webbing thickness", say: ["thick"] },
     bar: { default: 3.5, min: 2, max: 6, unit: "mm", label: "bar width", say: ["bar"], more: ["stronger"] },
     thick: { default: 3, min: 2, max: 6, unit: "mm", label: "part thickness", say: ["thickness"], more: ["thicker"] },
+    edgeR: { default: 0.8, min: 0, max: 1.5, unit: "mm", label: "edge and slot rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["strap keeper", "strap loop", "webbing keeper", "strap retainer", "webbing loop keeper"], title: "Strap keeper", params: { kind: "keeper" } },
@@ -40,23 +43,44 @@ export default {
   body: `
 const sw = strapW + 1;                            // slot length: the webbing plus room
 const sh = strapT + 0.8;                          // slot height
-const rc = Math.min(2.5, bar);                    // corner rounding
-const plate = (w, d) => hull(...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy]) =>
-  translate([sx * (w / 2 - rc), sy * (d / 2 - rc), 0], cylinder({ r: rc, h: thick, $fn: 24 }))));
-const slotAt = (y, h) => translate([-sw / 2, y - h / 2, -1], cube([sw, h, thick + 2]));
+const rc = Math.min(2.5, bar);                    // corner rounding, seen from above
+const e = Math.min(edgeR, thick * 0.3, bar * 0.3);   // how far every edge is broken
+const eased = e >= 0.3;
+// the outside: its bed edge chamfered, its top edge rolled over
+const broken = (blank) => eased ? fillet({ r: e, edges: "top" }, chamfer({ d: Math.min(0.5, e), edges: "bottom" }, blank)) : blank;
+const plate = (w, d) => {
+  const x = w / 2, y = d / 2, r = Math.min(rc, y - 0.2);
+  return broken(linearExtrude({ h: thick }, path2d([-x + r, -y], [x - r, -y], arcTo([x, -y + r], { r }), [x, y - r], arcTo([x - r, y], { r }),
+    [-x + r, y], arcTo([-x, y - r], { r }), [-x, -y + r], arcTo([-x + r, -y], { r }))));
+};
+// a slot cutter across the plate at y, h high: its long edges are flared 45
+// degrees on the bed side and rolled over on top, so the webbing bears on a
+// round bar and never on a sharp corner
+const slotAt = (y, h) => {
+  const a = h / 2;
+  const section = eased
+    ? path2d([-a - e - 1, -1], [a + e + 1, -1], [a + e, 0], [a, e], [a, thick - e], arcTo([a + e, thick], { r: e, cw: true }), [a + e, thick + 1],
+        [-a - e, thick + 1], [-a - e, thick], arcTo([-a, thick - e], { r: e, cw: true }), [-a, e], [-a - e, 0])
+    : polygon([[-a, -1], [a, -1], [a, thick + 1], [-a, thick + 1]]);
+  // the section is drawn in y and z and pushed along x
+  return translate([-sw / 2, y, 0], rotate([90, 90, 0], linearExtrude({ h: sw }, section)));
+};
 const W = sw + 2 * bar;
 if (kind === "dring") {
-  // a straight bar for the webbing and a half-round loop opposite it
-  const R = W / 2;
-  // the straight side is the bottom edge; the round half sits on top of it
-  const outer = hull(translate([-W / 2, 0, 0], cube([W, R, thick])), translate([0, R, 0], cylinder({ r: R, h: thick, $fn: 64 })));
-  const inner = hull(translate([-sw / 2, bar, -1], cube([sw, R - bar, thick + 2])), translate([0, R, -1], cylinder({ r: R - bar, h: thick + 2, $fn: 64 })));
-  return translate([0, -R, 0], difference(outer, inner));
+  // a straight bar for the webbing and a half-round loop opposite it, drawn as
+  // one outline; the opening inside follows it one bar in
+  const R = W / 2, ri = R - bar, k = Math.min(rc, R * 0.5), ki = Math.min(1, ri * 0.3);
+  const outer = linearExtrude({ h: thick }, path2d([-R + k, 0], [R - k, 0], arcTo([R, k], { r: k }), [R, R],
+    arcTo([-R, R], { center: [0, R] }), [-R, k], arcTo([-R + k, 0], { r: k })));
+  const opening = translate([0, 0, -1], linearExtrude({ h: thick + 2 }, path2d([-ri + ki, bar], [ri - ki, bar], arcTo([ri, bar + ki], { r: ki }), [ri, R],
+    arcTo([-ri, R], { center: [0, R] }), [-ri, bar + ki], arcTo([-ri + ki, bar], { r: ki }))));
+  // cut first, then break every edge, so the inside of the ring is eased too
+  return translate([0, -R, 0], broken(difference(outer, opening)));
 }
 if (kind === "slider") {
   // two slots either side of a centre bar
   const D = 2 * sh + 3 * bar;
-  return difference(plate(W, D), slotAt(-(sh + bar) / 2, sh), slotAt((sh + bar) / 2, sh));
+  return difference(difference(plate(W, D), slotAt(-(sh + bar) / 2, sh)), slotAt((sh + bar) / 2, sh));
 }
 // a keeper has one snug slot; a rectangle ring a roomier one
 const h = kind === "keeper" ? 2 * sh : Math.max(2 * sh, sw * 0.4);

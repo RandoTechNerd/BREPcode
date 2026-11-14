@@ -2,7 +2,10 @@
 // flush when it is shut: a toothbrush case, a soap box with drain holes, a
 // divided pill case, a case for earbuds or glasses. The base's wall steps in
 // at 45 degrees under the neck, so the neck stands on plastic rather than
-// air, and the lid prints upside down beside the base.
+// air, and the lid prints upside down beside the base. Every piece is a
+// true-arc outline extruded, so it stays exact; the bed edges are chamfered
+// and the base's shoulder and the lid's rim are rounded, which makes a neat
+// parting line when it is shut and a lead-in for the neck.
 
 export default {
   id: "travel-case",
@@ -27,7 +30,7 @@ export default {
     width: { default: 60, min: 15, max: 120, unit: "mm", label: "outside width", say: ["wide", "width"], more: ["wider"], less: ["narrower"] },
     height: { default: 35, min: 12, max: 80, unit: "mm", label: "closed height", say: ["tall", "high", "height", "deep"], more: ["taller", "deeper"], less: ["shallower"] },
     wall: { default: 1.8, min: 1.2, max: 3, unit: "mm", label: "wall thickness", say: ["wall"] },
-    cornerR: { default: 12, min: 2, max: 60, unit: "mm", label: "corner radius", say: ["corner", "round"], more: ["rounder"] },
+    cornerR: { default: 12, min: 2, max: 60, unit: "mm", label: "corner radius", say: ["corner", "round"], more: ["rounder"], role: "round" },
     split: { default: 0.65, min: 0.3, max: 0.8, unit: "ratio", label: "how much of the height is the base", say: ["split"] },
     fit: { default: 0.25, min: 0.1, max: 0.6, unit: "mm", label: "lid clearance per side", say: ["fit", "clearance", "loose", "tight"] },
     drain: { default: "no", unit: "choice", choices: ["no", "yes"], label: "drain holes in the floor",
@@ -58,12 +61,13 @@ export default {
     { names: ["hearing aid case", "hearing aid box"], title: "Hearing aid case", params: { length: 72, width: 52, height: 32, cornerR: 18, drain: "no" } },
   ],
   body: `
-// a rounded rectangle inset d from the outline, h tall, standing at z
+// a rounded rectangle inset d from the outline (its corner radius r, at least
+// half a millimetre), h tall, standing at z: a true-arc outline, so it stays exact
 const rr = Math.max(1, Math.min(cornerR, width / 2 - 0.5, length / 2 - 0.5));
-const rounded = (d, h, z) => {
-  const w = length - 2 * d, dp = width - 2 * d, r = Math.max(0.5, rr - d);
-  return hull(...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy]) =>
-    translate([sx * (w / 2 - r), sy * (dp / 2 - r), z], cylinder({ r, h, $fn: 40 }))));
+const rounded = (d, h, z, r = Math.max(0.5, rr - d)) => {
+  const x = length / 2 - d, y = width / 2 - d;
+  return translate([0, 0, z], linearExtrude({ h }, path2d([-x + r, -y], [x - r, -y], arcTo([x, -y + r], { r }), [x, y - r], arcTo([x - r, y], { r }),
+    [-x + r, y], arcTo([-x, y - r], { r }), [-x, -y + r], arcTo([-x + r, -y], { r }))));
 };
 const lidH = Math.max(wall + 4, height * (1 - split));
 const hb = height - lidH;                         // base height up to its shoulder
@@ -71,29 +75,38 @@ const neckT = Math.max(1.2, wall * 0.8);
 const nh = Math.min(10, lidH - wall - 0.5);       // how far the neck reaches into the lid
 const step = wall + fit + neckT;                  // the neck's inside, from the outline
 const ch = step - wall;                           // the base wall steps in this much, at 45 degrees
-const base = union(rounded(0, hb, 0), rounded(wall + fit, nh + 0.01, hb - 0.01));
-// the inside is one convex hull: straight up, in at 45 degrees, straight up
-// through the neck (stacked pieces would meet face to face, which leaks)
-const cavity = hull(rounded(wall, 0.01, wall), rounded(wall, 0.01, Math.max(wall + 0.1, hb - ch)),
-  rounded(step, 0.01, hb), rounded(step, 0.01, hb + nh + 1));
-let box = difference(base, cavity);
-if (divs > 0) {
-  const iw = length - 2 * wall, divT = 1.2, divH = hb - ch - wall;
-  box = union(box, ...Array.from({ length: divs }, (_, i) =>
-    translate([-iw / 2 + (i + 1) * iw / (divs + 1) - divT / 2, -(width - 2 * wall) / 2 - 0.1, wall - 0.1], cube([divT, width - 2 * wall + 0.2, divH + 0.1]))));
-}
+const e = Math.min(0.8, wall * 0.4);              // the outside edges are broken this much
+// the base: its bed edge chamfered and its shoulder edge rounded, which with
+// the lid's rounded rim makes a neat parting line when it is shut
+let floorPlate = fillet({ r: e, edges: "top" }, chamfer({ d: Math.min(0.6, e), edges: "bottom" }, rounded(0, hb, 0)));
+// drain holes go through the floor first, while the part is still simple
 if (drain === "yes") {
   const nx = Math.max(1, Math.floor((length - 2 * rr) / 12) + 1), ny = Math.max(1, Math.floor((width - 2 * wall - 6) / 10));
   const holes = [];
   for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
     const x = nx > 1 ? -(length - 2 * rr) / 2 + i * (length - 2 * rr) / (nx - 1) : 0;
     const y = ny > 1 ? -(width - 2 * wall - 8) / 2 + j * (width - 2 * wall - 8) / (ny - 1) : 0;
-    holes.push(translate([x, y, -1], cylinder({ r: 1.6, h: wall + 2, $fn: 16 })));
+    holes.push(translate([x, y, -1], cylinder({ r: 1.6, h: wall + 2 })));
   }
-  box = difference(box, ...holes);
+  floorPlate = difference(floorPlate, ...holes);
 }
-// the lid, upside down: its top on the bed, open side up
-const lid = difference(rounded(0, lidH, 0), rounded(wall, lidH, wall));
+const base = union(floorPlate, rounded(wall + fit, nh + 0.5, hb - 0.5));
+// the inside: a pocket whose top edge is chamfered at 45 degrees in to just
+// past the neck's inside (so the neck stands on plastic, not air), then the
+// neck's own opening straight up through it. Its corners are never tighter
+// than the chamfer needs, and its top stops short of the shoulder's plane
+const rw = Math.max(rr - wall, ch + 0.8);
+const pocket = chamfer({ d: ch - 0.3, edges: "top" }, rounded(wall, hb - wall - 0.3, wall, rw));
+let box = difference(difference(base, pocket), rounded(step, nh + 2, hb - 1, rw - ch));
+if (divs > 0) {
+  const iw = length - 2 * wall, divT = 1.2, divH = hb - ch - wall;
+  box = union(box, union(...Array.from({ length: divs }, (_, i) =>
+    translate([-iw / 2 + (i + 1) * iw / (divs + 1) - divT / 2, -(width - 2 * wall) / 2 - 0.4, wall - 0.4], cube([divT, width - 2 * wall + 0.8, divH + 0.4])))));
+}
+// the lid, upside down: its top on the bed (chamfered), open side up, its
+// rim rounded inside and out so the neck finds its way in
+const lidShell = difference(rounded(0, lidH, 0), rounded(wall, lidH, wall));
+const lid = fillet({ r: Math.min(e, wall * 0.4), edges: "top" }, chamfer({ d: Math.min(0.6, e), edges: "bottom" }, lidShell));
 return group(box, translate([0, width + 8, 0], lid));
 `,
 };
