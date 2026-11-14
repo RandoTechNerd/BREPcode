@@ -1,8 +1,9 @@
 // An open holder for a stack of something flat: business cards standing on
 // edge, a sticky-note pad, index cards, pens. Its side profile slopes from a
-// low front to a taller back, a finger notch in the front wall lets you take
-// the top one, and the corners are rounded by trimming the profile with a
-// hull of four corner posts. Prints upright, open side up.
+// low front to a taller back, and a round-bottomed finger notch in the front
+// wall lets you take the top one. A block with rounded upright corners and a
+// chamfered bed edge is trimmed to the sloping profile, hollowed, and its rim
+// rounded inside and out. Prints upright, open side up.
 
 export default {
   id: "note-tray",
@@ -30,7 +31,7 @@ export default {
     wall: { default: 2.4, min: 1.6, max: 6, unit: "mm", label: "wall thickness", say: ["wall"] },
     floor: { default: 2.5, min: 1.6, max: 6, unit: "mm", label: "floor thickness", say: ["floor"] },
     notchW: { default: 28, min: 0, max: 80, unit: "mm", label: "finger notch width (0 = none)", say: ["notch", "finger"] },
-    cornerR: { default: 4, min: 0.5, max: 15, unit: "mm", label: "corner radius", say: ["corner", "round"] },
+    cornerR: { default: 4, min: 0.5, max: 15, unit: "mm", label: "corner radius", say: ["corner", "round"], role: "round" },
   },
   things: [
     { names: ["sticky note holder", "post it holder", "post it note holder", "sticky note tray", "post it tray", "post it note dispenser"],
@@ -51,20 +52,25 @@ export default {
   body: `
 const W = itemW + 2 * wall, D = itemD + 2 * wall, H = Math.max(frontH, backH);
 const r = Math.max(0.5, Math.min(cornerR, W / 2 - 0.5, D / 2 - 0.5));
-// a rounded rectangle w x d, h tall, from (x, y, z)
-const rounded = (x, y, z, w, d, h, rr) => hull(...[[rr, rr], [w - rr, rr], [rr, d - rr], [w - rr, d - rr]].map(([cx, cy]) =>
-  translate([x + cx, y + cy, z], cylinder({ r: rr, h, $fn: 32 }))));
-// side profile (x front to back, y up) pushed across the width
+// a block w x d, h tall, from (x, y, z), its upright corners true arcs
+const rounded = (x, y, z, w, d, h, rr) => translate([x, y, z], linearExtrude({ h }, rr > 0.3
+  ? path2d([rr, 0], [w - rr, 0], arcTo([w, rr], { r: rr }), [w, d - rr], arcTo([w - rr, d], { r: rr }), [rr, d], arcTo([0, d - rr], { r: rr }), [0, rr], arcTo([rr, 0], { r: rr }))
+  : polygon([[0, 0], [w, 0], [w, d], [0, d]])));
+// side profile (x front to back, y up) pushed across the width; it runs past
+// the box on every side but the top, so only the slope trims it
+const rise = (backH - frontH) / D;
 const side = translate([-1, 0, 0], rotate([0, 0, 90], rotate([90, 0, 0],
-  linearExtrude({ h: W + 2 }, polygon([[0, 0], [D, 0], [D, backH], [0, frontH]])))));
-const outer = intersection(rounded(0, 0, 0, W, D, H + 1, r), side);
-const cuts = [rounded(wall, wall, floor, itemW, itemD, H + 2, Math.max(0.4, r - wall))];
+  linearExtrude({ h: W + 2 }, polygon([[-1, -1], [D + 1, -1], [D + 1, backH + rise], [-1, frontH - rise]])))));
+const bedC = Math.min(0.6, floor / 4, r * 0.8);  // a chamfer where it meets the bed
+let tray = difference(chamfer({ d: bedC, edges: "bottom" }, rounded(0, 0, 0, W, D, H + 1, r)), rounded(wall, wall, floor, itemW, itemD, H + 2, r - wall));
 const nw = Math.min(notchW, itemW - 4);
 if (nw > 0) {
+  // the finger notch: one U-shaped cut through the front wall
   const zb = Math.max(floor + 1.5, frontH * 0.3) + nw / 2;
-  cuts.push(translate([W / 2 - nw / 2, -1, zb], cube([nw, wall + 2, H + 2])));
-  cuts.push(translate([W / 2, wall + 1, zb], rotate([90, 0, 0], cylinder({ r: nw / 2, h: wall + 2, $fn: 40 }))));
+  tray = difference(tray, translate([0, wall + 1, 0], rotate([90, 0, 0], linearExtrude({ h: wall + 2 },
+    path2d([W / 2 - nw / 2, H + 2], [W / 2 - nw / 2, zb], arcTo([W / 2 + nw / 2, zb], { center: [W / 2, zb] }), [W / 2 + nw / 2, H + 2])))));
 }
-return translate([-W / 2, -D / 2, 0], difference(outer, ...cuts));
+// trimmed to the slope last, then the rim rounded: this order builds fastest
+return translate([-W / 2, -D / 2, 0], fillet({ r: wall * 0.4, edges: "top" }, intersection(tray, side)));
 `,
 };

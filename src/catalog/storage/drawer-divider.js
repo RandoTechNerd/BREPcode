@@ -2,6 +2,7 @@
 // the egg-crate kind. Every strip is the same, so half of them go in slots
 // up and half slots down, and they lock into a grid at any spacing you cut
 // them for. Printed flat, so each one is a few minutes and dead straight.
+// The corners are rounded (edgeR) and both faces chamfered, so no edge is sharp.
 
 export default {
   id: "drawer-divider",
@@ -24,6 +25,7 @@ export default {
     slots: { default: 3, min: 0, max: 10, unit: "count", label: "slots per strip", say: ["slot", "section", "compartment"] },
     strips: { default: 2, min: 1, max: 6, unit: "count", label: "strips printed at once", say: ["strip", "piece", "divider"] },
     fit: { default: 0.3, min: 0.1, max: 0.8, unit: "mm", label: "slot clearance per side", say: ["fit", "clearance", "tolerance"] },
+    edgeR: { default: 3, min: 0, max: 8, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["sock drawer divider", "sock drawer organizer", "underwear drawer divider"], title: "Sock drawer divider",
@@ -40,9 +42,25 @@ export default {
   body: `
 // each strip drawn in x (length) and y (height), lying flat, stripT thick
 const slotW = stripT + 2 * fit;
-const c = Math.min(3, height / 6);                   // chamfered top corners
-const outline = [[0, 0], [length, 0], [length, height - c], [length - c, height], [c, height], [0, height - c]];
-const one = linearExtrude({ h: stripT }, polygon(outline));
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// rounded top corners (the ones hands meet), lightly rounded bottom ones, and
+// both faces chamfered so no edge is sharp and the first layer leaves no flange
+const topR = Math.min(edgeR, height / 4), lowR = Math.min(edgeR / 2, 1.5);
+const faceC = Math.min(0.5, stripT / 4);
+const blank = linearExtrude({ h: stripT }, soft([[0, 0, lowR], [length, 0, lowR], [length, height], [0, height]], topR));
+const one = chamfer({ d: faceC, edges: "bottom" }, chamfer({ d: faceC, edges: "top" }, blank));
 const cuts = Array.from({ length: slots }, (_, i) => {
   const x = (i + 1) * length / (slots + 1);
   // a slot from the top edge down to just past halfway, with a lead-in

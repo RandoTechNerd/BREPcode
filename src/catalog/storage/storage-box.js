@@ -1,7 +1,7 @@
 // A rounded storage box with an optional friction-fit lid and dividers. The
-// rounded outline is a hull of four corner cylinders: one cheap convex solid
-// instead of filleting twelve edges. The lid prints upside down beside the
-// box, its insert lip pointing up.
+// rounded outline is a box with its four upright edges filleted (exact), its
+// bed edge chamfered and its open rim rounded inside and out. The lid prints
+// upside down beside the box, its insert lip pointing up.
 
 export default {
   id: "storage-box",
@@ -54,26 +54,31 @@ export default {
   ],
   body: `
 const rr = Math.max(0.6, Math.min(cornerR, width / 2 - 1, depth / 2 - 1));
-// a rounded rectangle w x d, h tall, centred, standing at z
-const rounded = (w, d, h, r, z = 0) => hull(...[[r, r], [w - r, r], [r, d - r], [w - r, d - r]].map(([x, y]) =>
-  translate([x - w / 2, y - d / 2, z], cylinder({ r, h, $fn: 40 }))));
+// a rounded rectangle w x d, h tall, centred, standing at z: a box with its
+// four upright edges filleted, so it stays exact
+const rounded = (w, d, h, r, z = 0) => translate([-w / 2, -d / 2, z], r >= 0.3 ? fillet({ r, edges: "z" }, cube([w, d, h])) : cube([w, d, h]));
 const floor = Math.max(1.6, wall);
+const bedC = Math.min(0.6, wall / 3);            // chamfer where it meets the bed
+const rimR = wall * 0.4;                         // rounding on the open rim
 const iw = width - 2 * wall, id = depth - 2 * wall;
 const lipD = Math.min(4, height / 4);            // how far the lid's insert goes in
-const divH = height - floor - (lid === "yes" ? lipD + 1 : 0);
+const divH = height - floor - (lid === "yes" ? lipD + 1 : rimR);
 const divT = Math.max(1.2, wall * 0.8);
+const into = wall * 0.4;                         // dividers run this far into the walls
 const dividers = [
-  ...Array.from({ length: divX }, (_, i) => translate([-iw / 2 + (i + 1) * iw / (divX + 1) - divT / 2, -id / 2 - 0.1, floor - 0.1], cube([divT, id + 0.2, divH + 0.1]))),
-  ...Array.from({ length: divY }, (_, i) => translate([-iw / 2 - 0.1, -id / 2 + (i + 1) * id / (divY + 1) - divT / 2, floor - 0.1], cube([iw + 0.2, divT, divH + 0.1]))),
+  ...Array.from({ length: divX }, (_, i) => translate([-iw / 2 + (i + 1) * iw / (divX + 1) - divT / 2, -id / 2 - into, floor - 0.5], cube([divT, id + 2 * into, divH + 0.5]))),
+  ...Array.from({ length: divY }, (_, i) => translate([-iw / 2 - into, -id / 2 + (i + 1) * id / (divY + 1) - divT / 2, floor - 0.5], cube([iw + 2 * into, divT, divH + 0.5]))),
 ];
-const tub = difference(rounded(width, depth, height, rr), rounded(iw, id, height, Math.max(0.5, rr - wall), floor));
+const outer = chamfer({ d: bedC, edges: "bottom" }, rounded(width, depth, height, rr));
+const tub = fillet({ r: rimR, edges: "top" }, difference(outer, rounded(iw, id, height, Math.max(0.5, rr - wall), floor)));
 const box = dividers.length ? union(tub, ...dividers) : tub;
 if (lid !== "yes") return box;
+// the lid, upside down: its top face is on the bed (chamfered), the insert
+// ring points up with a rounded rim that leads it into the box
 const lw = iw - 2 * fit, ld = id - 2 * fit, lr = Math.max(0.5, rr - wall - fit);
-const cap = union(
-  rounded(width, depth, 2, rr),
-  difference(rounded(lw, ld, lipD + 2, lr, 1.9), rounded(lw - 3.2, ld - 3.2, lipD + 3, Math.max(0.4, lr - 1.6), 1.5)),
-);
+const ringH = lipD + 2.4;
+const ring = fillet({ r: bedC, edges: "top" }, difference(rounded(lw, ld, ringH, lr), rounded(lw - 3.2, ld - 3.2, ringH + 2, Math.max(0.4, lr - 1.6), -1)));
+const cap = union(chamfer({ d: bedC, edges: "bottom" }, rounded(width, depth, 2, rr)), translate([0, 0, 1.5], ring));
 return group(box, translate([width + 10, 0, 0], cap));
 `,
 };

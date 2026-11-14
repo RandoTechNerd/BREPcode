@@ -4,7 +4,9 @@
 // from the battery itself (the specs below), so "for AAA" or "for 18650"
 // is all it takes; the pockets hold a share of the cell's length and the
 // rest stands proud to grab. "12 AA batteries" sets the grid: the count is
-// folded into cols x rows (derive) and comes out as 4 x 3.
+// folded into cols x rows (derive) and comes out as 4 x 3. The block is an
+// exact rounded box, chamfered at the bed and rounded over on top, and every
+// pocket mouth is opened out a little so a battery finds its way in.
 
 export default {
   id: "battery-organizer",
@@ -76,17 +78,28 @@ const nX = count > 0 ? Math.min(12, Math.ceil(Math.sqrt(count))) : cols;
 const nY = count > 0 ? Math.min(10, Math.ceil(count / nX)) : rows;
 const W = nX * px + rib, D = nY * py + rib, H = depth + floor;
 const r = Math.min(4, W / 2 - 0.5, D / 2 - 0.5);
-const block = hull(...[[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([sx, sy]) =>
-  translate([sx * (W / 2 - r), sy * (D / 2 - r), 0], cylinder({ r, h: H, $fn: 24 }))));
-const pockets = [];
+// an exact rounded block: bed edge chamfered, top edge rounded over
+const block = fillet({ r: rib * 0.4, edges: "top" }, chamfer({ d: Math.min(0.6, floor / 3), edges: "bottom" },
+  translate([-W / 2, -D / 2, 0], fillet({ r, edges: "z" }, cube([W, D, H])))));
+// every pocket mouth is opened out a little, so a battery finds its way in
+const lead = rib * 0.25, over = rib * 0.15;
+// a flat pocket is one prism: its section across the thickness, flared at the
+// mouth, pushed through the pocket's width (rotate([90, 90, 0]) sends the
+// profile's x to y, its y to z and the extrusion to +x)
+const flatCut = flat ? rotate([90, 90, 0], linearExtrude({ h: pw }, polygon([
+  [0, 0], [pt, 0], [pt, depth - lead], [pt + lead + over, depth + over], [-lead - over, depth + over], [0, depth - lead]]))) : null;
+const mouths = [], pockets = [];
 for (let i = 0; i < nX; i++) {
   for (let j = 0; j < nY; j++) {
     const x = -W / 2 + rib + px * i + pw / 2, y = -D / 2 + rib + py * j + pt / 2;
-    pockets.push(flat
-      ? translate([x - pw / 2, y - pt / 2, floor], cube([pw, pt, depth + 1]))
-      : translate([x, y, floor], cylinder({ d: pw, h: depth + 1, $fn: 28 })));
+    if (flat) pockets.push(translate([x - pw / 2, y - pt / 2, floor], flatCut));
+    else {
+      pockets.push(translate([x, y, floor], cylinder({ d: pw, h: depth + 1, $fn: 28 })));
+      mouths.push(translate([x, y, H - lead], cylinder({ r1: pw / 2, r2: pw / 2 + lead + over, h: lead + over, $fn: 28 })));
+    }
   }
 }
-return difference(block, ...pockets);
+// round mouths first, then the pockets: the other way round is several times slower
+return difference(mouths.length ? difference(block, ...mouths) : block, ...pockets);
 `,
 };

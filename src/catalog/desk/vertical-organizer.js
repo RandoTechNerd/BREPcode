@@ -1,8 +1,10 @@
 // A base with upright dividers: laptops, tablets, mail, folders or notebooks
-// stand on edge in the slots between them. The whole thing is one comb-shaped
-// end profile pushed back the depth of the stand, so it prints upright with
-// every wall vertical. A "step" makes each divider taller than the last, the
-// stepped file sorter where every folder's top edge shows.
+// stand on edge in the slots between them. The base is a plinth with rounded
+// corners and a chamfered bed edge; each divider is a plate with its two top
+// corners swept round (edgeR) and its faces broken, standing a little in from
+// the edge of the base. Every wall is vertical, so it prints upright as it
+// stands. A "step" makes each divider taller than the last, the stepped file
+// sorter where every folder's top edge shows.
 
 export default {
   id: "vertical-organizer",
@@ -28,6 +30,7 @@ export default {
     finT: { default: 8, min: 3, max: 20, unit: "mm", label: "divider thickness", say: ["fin", "wall", "sturdy"], more: ["sturdier", "thicker"], less: ["thinner"] },
     baseT: { default: 4, min: 2, max: 12, unit: "mm", label: "base thickness", say: ["base", "floor"] },
     step: { default: 0, min: 0, max: 40, unit: "mm", label: "each divider taller than the last by", say: ["step", "stepped", "staggered"] },
+    edgeR: { default: 10, min: 0, max: 30, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["vertical laptop stand", "laptop vertical stand", "vertical laptop holder", "vertical laptop dock",
@@ -59,17 +62,45 @@ export default {
       title: "Multi-phone stand", params: { slots: 4, slotW: 14, finH: 45, depth: 70, finT: 6 } },
   ],
   body: `
-// end profile: x runs across the slots, y runs up; pushed back \`depth\` along y
+// x runs across the slots, y front to back, z up
 const pitch = slotW + finT;
-const width = slots * pitch + finT;
-const c = Math.min(1.5, finT / 3);               // a small chamfer on each divider top
-const pts = [[0, 0], [width, 0]];
-for (let k = slots; k >= 0; k--) {
-  const x0 = k * pitch, x1 = x0 + finT, h = baseT + finH + k * step;
-  pts.push([x1, h - c], [x1 - c, h], [x0 + c, h], [x0, h - c]);
-  if (k > 0) pts.push([x0, baseT], [x0 - slotW, baseT]);
-}
-const comb = rotate([90, 0, 0], linearExtrude({ h: depth }, polygon(pts)));
-return translate([-width / 2, depth / 2, 0], comb);
+const rim = Math.min(3, baseT);                  // the plinth shows this much round the dividers
+const width = slots * pitch + finT + 2 * rim;
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+
+// the plinth: rounded upright corners, a chamfer at the bed, a soft top edge
+const baseR = Math.min(edgeR, 3 * rim, depth / 4, width / 4);
+const bedC = Math.min(0.6, baseT / 4);
+const slab = baseR > 0.3 ? fillet({ r: baseR, edges: "z" }, cube([width, depth, baseT])) : cube([width, depth, baseT]);
+const topR = Math.min(edgeR / 4, baseT * 0.3);
+const bedded = chamfer({ d: bedC, edges: "bottom" }, slab);
+const plinth = topR > 0.3 ? fillet({ r: topR, edges: "top" }, bedded) : bedded;
+
+// one divider: its side view (x front to back, y up) with the top corners
+// swept round, pushed out to finT thick, both faces chamfered, then stood up
+const finD = depth - 2 * rim;
+const sink = baseT / 2;                          // how far a divider stands down into the plinth
+const faceC = Math.min(edgeR / 2, 1, finT / 4, sink * 0.8);
+const made = {};
+const fin = (h) => {
+  if (made[h]) return made[h];
+  const plate = linearExtrude({ h: finT }, soft([[0, 0, 0], [finD, 0, 0], [finD, h + sink], [0, h + sink]], Math.min(edgeR, h * 0.6, finD * 0.4)));
+  const eased = faceC >= 0.3 ? chamfer({ d: faceC, edges: "bottom" }, chamfer({ d: faceC, edges: "top" }, plate)) : plate;
+  return made[h] = rotate([90, 90, 0], eased);
+};
+const blades = Array.from({ length: slots + 1 }, (_, k) => translate([rim + k * pitch, rim, baseT - sink], fin(finH + k * step)));
+return translate([-width / 2, -depth / 2, 0], union(plinth, union(...blades)));
 `,
 };
