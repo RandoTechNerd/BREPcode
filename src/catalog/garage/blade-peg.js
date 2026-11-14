@@ -1,7 +1,9 @@
 // A wall peg that holds saw blades, grinder discs or tape rolls by their
 // centre hole. The peg leans up a few degrees from the wall so what hangs on
 // it slides back, not off. Printed with the wall plate flat on the bed and
-// the peg standing up, so the peg is a column: no overhang anywhere. A big
+// the peg standing up, so the peg is a column: no overhang anywhere. The
+// plate has rounded corners, a chamfer at the bed and a rounded top rim; the
+// peg grows out of it through a flared root and ends in a rounded tip. A big
 // peg (for tape cores) is hollowed so it is not a solid slug of plastic.
 
 export default {
@@ -27,6 +29,7 @@ export default {
     plateH: { default: 80, min: 40, max: 200, unit: "mm", label: "wall plate height", say: ["tall", "high", "height"] },
     plateT: { default: 5, min: 3, max: 10, unit: "mm", label: "wall plate thickness", say: ["thick", "thickness"] },
     screwD: { default: 4.5, min: 3, max: 6, unit: "mm", label: "screw hole diameter", say: ["screw"] },
+    edgeR: { default: 2, min: 0, max: 4, unit: "mm", label: "edge rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["table saw blade storage", "table saw blade holder", "10 inch blade holder"], title: "Table saw blade storage",
@@ -46,15 +49,32 @@ const a = angle * Math.PI / 180;
 const drift = length * Math.sin(a);              // how far the tip leans up the wall
 const ph = Math.max(plateH, pegD + 36 + drift);  // room for a screw above and below the peg
 const rc = Math.min(8, pw / 4);
-const plate = hull(...[[-1, -1], [1, -1], [-1, 1], [1, 1]].map(([sx, sy]) =>
-  translate([sx * (pw / 2 - rc), sy * (ph / 2 - rc), 0], cylinder({ r: rc, h: plateT, $fn: 32 }))));
-// the peg: a foot on the plate hulled to the leaning column, so it rises
-// smoothly with no step to overhang
+// the plate: rounded corners, a chamfer at the bed, a rounded top rim
+const bedC = Math.min(0.6, plateT / 5);
+const rimR = Math.min(edgeR, plateT * 0.4);
+const flat = chamfer({ d: bedC, edges: "bottom" }, fillet({ r: rc, edges: "z" }, translate([-pw / 2, -ph / 2, 0], cube([pw, ph, plateT]))));
+const plate = rimR >= 0.3 ? fillet({ r: rimR, edges: "top" }, flat) : flat;
+// the peg is one turned profile: a collar, a flared root, the column and a
+// rounded tip (and, when it is big, the hollow down its middle). It leans, and
+// starts far enough below the plate's face that its whole base is buried; the
+// part under the plate is cut away, so it rises with no step to overhang
+const hollow = pegD > 30;
 const lift = r * Math.sin(a) + 0.5;
-const leaning = (rr, h, z0) => translate([0, -drift / 2, plateT + lift + z0], rotate([-angle, 0, 0], cylinder({ r: rr, h, $fn: 64 })));
-const peg = hull(translate([0, -drift / 2, plateT - 0.5], cylinder({ r, h: 0.6, $fn: 64 })), leaning(r, length, 0));
+// the flare stays steep enough that its low side still prints with the lean
+const steep = Math.tan((38 - angle) * Math.PI / 180);
+const flareH = Math.min(length * 0.4, Math.min(edgeR, 3) / steep);
+const flare = flareH * steep;
+const sunk = (plateT / 2 + 1 + (2 * r + flare) * Math.sin(a)) / Math.cos(a);
+const tipR = Math.min(edgeR, hollow ? 1.2 : r * 0.5);
+const tip = tipR < 0.3 ? [[r, length]] : [[r, length - tipR], arcTo([r - tipR, length], { r: tipR })];
+const bore = !hollow ? [[0, length]]
+  : tipR < 0.3 ? [[r - 3, length], [r - 3, 4], [0, 4]]
+  : [[r - 3 + tipR, length], arcTo([r - 3, length - tipR], { r: tipR }), [r - 3, 4], [0, 4]];
+const turned = revolve(360, path2d([0, -sunk], [r + flare, -sunk], [r + flare, 0], [r, flareH], ...tip, ...bore));
+const stem = translate([0, -drift / 2, plateT + lift], rotate([-angle, 0, 0], turned));
+const deep = sunk + r + flare + 2;
+const peg = difference(stem, translate([-pw, -ph, -deep], cube([2 * pw, 2 * ph, deep + plateT / 2])));
 const cuts = [];
-if (pegD > 30) cuts.push(leaning(r - 3, length + 1, 4));        // hollow a big peg from its tip
 const k = screwD / 2;
 for (const y of [ph / 2 - 9, -(ph / 2 - 9)]) {
   cuts.push(translate([0, y, -1], cylinder({ r: screwD / 2, h: plateT + 2, $fn: 24 })));

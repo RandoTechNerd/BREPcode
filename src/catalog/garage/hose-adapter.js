@@ -2,7 +2,9 @@
 // dust port, a dust-collection hose or fitting, a PVC pipe. Each end either
 // slips OVER something (its bore is that size plus clearance) or goes INTO
 // it (its outside is that size less clearance), with a degree of taper so it
-// tightens as it is pushed home. The cone between the ends is never flatter
+// tightens as it is pushed home. Each rim has a lead-in chamfer on the side
+// that meets the other part and is eased on the other side (a chamfer at the
+// bed, a round at the top). The cone between the ends is never flatter
 // than 45 degrees, so it prints upright, end A down, with no support.
 
 export default {
@@ -37,6 +39,7 @@ export default {
     wall: { default: 2.4, min: 1.6, max: 6, unit: "mm", label: "wall thickness", say: ["wall", "thick"], more: ["stronger"] },
     fit: { default: 0.3, min: 0, max: 1.5, unit: "mm", label: "clearance per side", say: ["fit", "clearance", "loose"] },
     taper: { default: 1, min: 0, max: 4, unit: "deg", label: "friction taper on each sleeve", say: ["taper", "degree"] },
+    edgeR: { default: 1.2, min: 0, max: 3, unit: "mm", label: "rim rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["shop vac to 4 inch adapter", "shop vac to dust collector adapter"], title: "Shop vac to 4 inch hose" },
@@ -68,11 +71,35 @@ const A = sleeve(dA, fitA, lenA), B = sleeve(dB, fitB, lenB);
 // the cone between them stays steeper than 45 degrees, so it needs no support
 const rise = Math.max(Math.abs(B.root[0] - A.root[0]), Math.abs(B.root[1] - A.root[1])) * 1.1 + neck;
 const z1 = lenA, z2 = lenA + rise, z3 = z2 + lenB;
-// revolve() spins a profile that sits on the axis: the outside, less the bore
-// (the bore runs a millimetre past each end so the cut is clean)
-const outside = polygon([[0, 0], [A.free[1], 0], [A.root[1], z1], [B.root[1], z2], [B.free[1], z3], [0, z3]]);
-const bore = polygon([[0, -1], [A.free[0], -1], [A.free[0], 0], [A.root[0], z1], [B.root[0], z2], [B.free[0], z3],
-  [B.free[0], z3 + 1], [0, z3 + 1]]);
-return difference(revolve({ angle: 360, $fn: 96 }, outside), revolve({ angle: 360, $fn: 96 }, bore));
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// one turned wall section: up the outside, over the top rim, down the bore.
+// The side of each rim that meets the other part gets a lead-in chamfer, the
+// other side is eased (a chamfer at the bed, a round at the top), and the
+// bends into and out of the cone are swept on the side that is not a fit
+const tA = A.free[1] - A.free[0], tB = B.free[1] - B.free[0];
+const leadA = edgeR > 0 ? Math.min(1.2, tA * 0.45) : 0, bedA = Math.min(0.5, tA * 0.2);
+const outA = fitA === "into" ? Math.max(leadA, bedA) : bedA, inA = fitA === "over" ? Math.max(leadA, bedA) : bedA;
+const leadB = edgeR > 0 ? Math.min(1.2, tB * 0.45) : 0, roundB = Math.min(edgeR, tB * 0.4);
+const [bi, bo] = B.free;
+const outB = fitB === "into" && leadB >= 0.2 ? [[bo, z3 - leadB, 0], [bo - leadB, z3, 0]] : [[bo, z3, fitB === "into" ? 0 : roundB]];
+const inB = fitB === "over" && leadB >= 0.2 ? [[bi + leadB, z3, 0], [bi, z3 - leadB, 0]] : [[bi, z3, fitB === "over" ? 0 : roundB]];
+const bend = edgeR * 5;
+const bendA = (side) => side === fitA ? 0 : bend, bendB = (side) => side === fitB ? 0 : bend;
+return revolve(360, soft([
+  [A.free[0] + inA, 0, 0], [A.free[1] - outA, 0, 0], [A.free[1], outA, 0], [A.root[1], z1, bendA("into")], [B.root[1], z2, bendB("into")],
+  ...outB, ...inB,
+  [B.root[0], z2, bendB("over")], [A.root[0], z1, bendA("over")], [A.free[0], inA, 0]], 0));
 `,
 };

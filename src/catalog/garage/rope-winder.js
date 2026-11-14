@@ -1,6 +1,8 @@
 // A flat winder for rope, line and shop cords: two wide ears and a narrow
 // waist between them, so the turns stay put. A slot in one ear grips the
-// end and a hole in the other hangs it on a nail. Flat, so it prints in
+// end and a hole in the other hangs it on a nail. One outline with every
+// corner rounded (the notches the cord lies in most of all), and both faces
+// chamfered all round, so nothing chafes the cord. Flat, so it prints in
 // minutes. (Charger and extension-cord winders are electronics' cable winder.)
 
 export default {
@@ -26,6 +28,7 @@ export default {
     thick: { default: 4, min: 2, max: 10, unit: "mm", label: "thickness", say: ["thick", "thickness"], more: ["thicker", "stiffer"] },
     slotW: { default: 6, min: 0, max: 16, unit: "mm", label: "end-locking slot width (0 = none)", say: ["cord", "rope", "slot"] },
     hangD: { default: 8, min: 0, max: 20, unit: "mm", label: "hanging hole (0 = none)", say: ["hang", "hole", "nail"] },
+    edgeR: { default: 5, min: 0, max: 10, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["paracord winder", "paracord holder", "paracord keeper"], title: "Paracord winder", spec: "paracord",
@@ -42,21 +45,48 @@ export default {
   body: `
 const n = Math.min(notch, width / 2 - 4);        // the waist never narrower than 8 mm
 const e = Math.min(ear, length / 3);
-const rc = Math.min(5, e / 3, width / 6);        // corner rounding
-// a rounded rectangle from x0 to x1, the full width, thick tall
-const pad = (x0, x1) => hull(...[[x0 + rc, -width / 2 + rc], [x1 - rc, -width / 2 + rc], [x0 + rc, width / 2 - rc], [x1 - rc, width / 2 - rc]]
-  .map(([x, y]) => translate([x, y, 0], cylinder({ r: rc, h: thick, $fn: 24 }))));
-const body = union(
-  pad(0, e),
-  pad(length - e, length),
-  translate([e - 1, -width / 2 + n, 0], cube([length - 2 * e + 2, width - 2 * n, thick])),
-);
+const rc = Math.min(edgeR, e / 3, width / 6);    // corner rounding
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// both faces are chamfered all round, so the cord never bears on a sharp edge
+const faceC = Math.min(edgeR / 4, thick / 4);
+// the end-locking slot runs in from the outer end of the first ear. A slot
+// wide enough to chamfer is part of the outline (round end, eased mouth); a
+// hairline one for string is cut afterwards
+const slotL = e * 0.6 + slotW / 2;
+const drawn = slotW >= 2 * faceC + 1.5;
+const mouth = drawn ? [[0, slotW / 2, Math.min(rc, slotW)], [slotL, slotW / 2, slotW / 2], [slotL, -slotW / 2, slotW / 2], [0, -slotW / 2, Math.min(rc, slotW)]] : [];
+const w = width / 2;
+const outline = soft([
+  [0, -w], [e, -w], [e, -w + n], [length - e, -w + n], [length - e, -w], [length, -w],
+  [length, w], [length - e, w], [length - e, w - n], [e, w - n], [e, w], [0, w], ...mouth], rc);
+const blank = linearExtrude({ h: thick }, outline);
+const body = faceC >= 0.3 ? chamfer({ d: faceC, edges: "bottom" }, chamfer({ d: faceC, edges: "top" }, blank)) : blank;
 const cuts = [];
-// the end-locking slot runs in from the outer end of the first ear
-if (slotW > 0) cuts.push(hull(
-  translate([-1, -slotW / 2, -1], cube([0.01, slotW, thick + 2])),
-  translate([e * 0.6, 0, -1], cylinder({ r: slotW / 2, h: thick + 2, $fn: 24 }))));
-if (hangD > 0) cuts.push(translate([length - e / 2, 0, -1], cylinder({ r: Math.min(hangD, e - 4, width - 8) / 2, h: thick + 2, $fn: 32 })));
-return translate([-length / 2, 0, 0], cuts.length ? difference(body, ...cuts) : body);
+if (slotW > 0 && !drawn) cuts.push(translate([-1, -slotW / 2, -1], cube([slotL + 1, slotW, thick + 2])));
+const eases = [];
+if (hangD > 0) {
+  // the hanging hole, countersunk a little on both faces where the ear has room for it
+  const hr = Math.min(hangD, e - 4, width - 8) / 2, hc = Math.min(faceC, hr / 2);
+  const x = length - e / 2;
+  cuts.push(translate([x, 0, -1], cylinder({ r: hr, h: thick + 2, $fn: 32 })));
+  if (hc >= 0.3 && e / 2 - hr > faceC + hc + 0.8) eases.push(
+    translate([x, 0, thick - hc], cylinder({ r1: hr, r2: hr + hc + 0.3, h: hc + 0.3, $fn: 32 })),
+    translate([x, 0, -0.3], cylinder({ r1: hr + hc + 0.3, r2: hr, h: hc + 0.3, $fn: 32 })));
+}
+// the countersinks overlap the hole, so they are cut in a second pass
+const holed = cuts.length ? difference(body, ...cuts) : body;
+return translate([-length / 2, 0, 0], eases.length ? difference(holed, ...eases) : holed);
 `,
 };

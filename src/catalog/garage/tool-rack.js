@@ -1,7 +1,9 @@
 // A wall rack for hand tools: a shelf with a row of round holes (screwdrivers,
 // nut drivers, upside-down glue bottles) or open-front slots (pliers,
 // wrenches, chisels, clamps, a drill by its grip). One side profile, a back
-// plate with a wedge under the shelf, extruded along the wall. The wedge
+// plate with a wedge under the shelf, extruded along the wall, with its
+// corners rounded, a fillet where the shelf meets the plate and both ends
+// chamfered. Holes have a lead-in chamfer and slots a flared mouth. The wedge
 // slopes a little steeper than 45 degrees, so it prints upright as mounted
 // with no support, and it is also the brace that takes the weight.
 
@@ -29,6 +31,7 @@ export default {
     above: { default: 18, min: 12, max: 60, unit: "mm", label: "back plate above the shelf (for screws)", say: ["plate", "above"] },
     wall: { default: 5, min: 3, max: 10, unit: "mm", label: "back plate thickness", say: ["wall", "back"], more: ["stronger", "sturdier"] },
     screwD: { default: 4.5, min: 3, max: 6, unit: "mm", label: "screw hole diameter", say: ["screw"] },
+    edgeR: { default: 2, min: 0, max: 4, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["screwdriver rack", "screwdriver holder", "screwdriver organizer", "screwdriver wall rack", "screwdriver hanger"],
@@ -57,16 +60,43 @@ const step = Math.max(pitch, holeD + 4);
 const top = shelfT + D * 1.15;                  // shelf top; the wedge rises 1.15 per 1 out, steeper than 45 degrees
 const peak = top + above;                       // top of the back plate
 const L = Math.max(40, count * step);
-const outline = [[0, 0], [wall, 0], [wall + D, D * 1.15], [wall + D, top], [wall, top], [wall, peak], [0, peak]];
-const bar = translate([0, L / 2, 0], rotate([90, 0, 0], linearExtrude({ h: L }, polygon(outline))));
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+const bedC = Math.min(0.6, wall / 5);           // a chamfer at the back of the bed edge
+const noseR = Math.min(edgeR, shelfT * 0.4);
+const plateR = Math.min(edgeR, wall * 0.45);
+// the fillet above the shelf stops short of the holes and of the screws' countersinks
+const rootR = Math.max(0, Math.min(edgeR, 2, above / 2 - screwD - 1));
+const outline = [[bedC, 0, 0], [wall, 0, 0], [wall + D, D * 1.15, noseR], [wall + D, top, noseR], [wall, top, rootR],
+  [wall, peak, plateR], [0, peak, plateR], [0, bedC, 0]];
+// both ends get their rims broken before the profile is stood up and cut
+const endC = Math.min(edgeR / 3, 1, wall / 4, shelfT / 4);
+const slab = linearExtrude({ h: L }, soft(outline, 0));
+const eased = endC >= 0.3 ? chamfer({ d: endC, edges: "bottom" }, chamfer({ d: endC, edges: "top" }, slab)) : slab;
+const bar = translate([0, L / 2, 0], rotate([90, 0, 0], eased));
 
 const ys = Array.from({ length: count }, (_, i) => (i - (count - 1) / 2) * step);
 const r = holeD / 2;
+// (kept clear of the next hole and of the rounded nose and root fillet)
+const lead = Math.min(edgeR / 2, 1, r * 0.5, (step - holeD) / 2 - 1, (D - holeD) / 2 - Math.max(noseR, rootR) - 0.6);
+const front = wall + D, back = wall + 3 + r;
 const cuts = ys.map((y) => form === "slot"
-  // open to the front, round at the back
-  ? hull(
-      translate([wall + 3 + r, y, -1], cylinder({ r, h: top + 2, $fn: 40 })),
-      translate([wall + D + 1, y - r, -1], cube([0.01, holeD, top + 2])))
+  // open to the front with a flared mouth, round at the back
+  ? translate([0, 0, -1], linearExtrude({ h: top + 2 }, path2d(
+      [back, y - r], ...(lead >= 0.3 ? [[front - lead, y - r], [front + 1, y - r - lead - 1], [front + 1, y + r + lead + 1], [front - lead, y + r]]
+        : [[front + 1, y - r], [front + 1, y + r]]),
+      [back, y + r], arcTo([back, y - r], { center: [back, y] }))))
   : translate([wall + D / 2, y, -1], cylinder({ r, h: top + 2, $fn: 40 })));
 
 // countersunk screw holes through the plate above the shelf
@@ -77,6 +107,11 @@ for (const y of screwYs) {
   cuts.push(translate([-1, y, top + above / 2], rotate([0, 90, 0], cylinder({ r: screwD / 2, h: wall + 2, $fn: 24 }))));
   cuts.push(translate([wall - k + 0.02, y, top + above / 2], rotate([0, 90, 0], cylinder({ r1: screwD / 2, r2: screwD / 2 + k, h: k, $fn: 24 }))));
 }
-return translate([-(wall + D) / 2, 0, 0], difference(bar, ...cuts));
+const drilled = difference(bar, ...cuts);
+// a lead-in chamfer round each hole's mouth (it overlaps the hole, so it is a second pass)
+const whole = form !== "slot" && lead >= 0.3
+  ? difference(drilled, ...ys.map((y) => translate([wall + D / 2, y, top - lead], cylinder({ r1: r, r2: r + lead + 0.3, h: lead + 0.3, $fn: 40 }))))
+  : drilled;
+return translate([-(wall + D) / 2, 0, 0], whole);
 `,
 };

@@ -1,8 +1,10 @@
 // A bench dog: a peg that drops into a workbench's dog hole, with a head that
 // stands above the top as a stop. Split up the middle so it springs, and can
 // be made a hair oversize to stay put. Printed head down, so the
-// peg is a plain column. A flat-faced head is cut flush with the peg's side,
-// never inside it, so the peg never overhangs the cut.
+// peg is a plain column. The head's outer rim (on the bed) is chamfered for
+// the hand, its shoulder is rounded and the peg's tip has a lead-in. A
+// flat-faced head is cut flush with the peg's side, never inside it, so the
+// peg never overhangs the cut.
 
 export default {
   id: "bench-dog",
@@ -28,6 +30,7 @@ export default {
     slit: { default: 1.6, min: 0, max: 4, unit: "mm", label: "spring split width (0 = solid)", say: ["split", "slit", "spring"] },
     face: { default: "round", unit: "choice", choices: ["round", "flat"], label: "head shape",
       words: { flat: ["flat face", "flat faced", "flat head", "d shaped", "straight face"], round: ["round head", "round"] } },
+    edgeR: { default: 1.5, min: 0, max: 4, unit: "mm", label: "head rim rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["20mm bench dog", "mft dog", "mft bench dog", "20 mm bench dog", "festool dog"], title: "20 mm bench dog", spec: "dog-20" },
@@ -40,8 +43,14 @@ const pr = holeD / 2 - fit;                      // the peg
 const hr = Math.max(headD / 2, pr);              // the head is never narrower than the peg
 const ch = Math.min(1.5, pegL / 6);              // lead-in chamfer at the peg's tip
 const top = headH + pegL;
+const lip = hr - pr;                             // how far the head stands out past the peg
+const bedC = Math.min(0.4 + edgeR / 2.5, headH / 4, hr / 4);     // the rim a hand closes on, on the bed
+const rimR = Math.min(edgeR, lip * 0.8, (headH - bedC) * 0.8);   // the shoulder that meets the bench
+// the head: a disc with its bed rim chamfered and its shoulder rounded
+const disc = chamfer({ d: bedC, edges: "bottom" }, cylinder({ r: lip < 0.6 ? pr : hr, h: headH, $fn: 72 }));
+const turned = rimR >= 0.3 ? fillet({ r: rimR, edges: "top" }, disc) : disc;
 const dog = union(
-  cylinder({ r: hr, h: headH, $fn: 72 }),
+  turned,
   translate([0, 0, headH - 0.01], cylinder({ r: pr, h: pegL - ch + 0.01, $fn: 72 })),
   translate([0, 0, top - ch - 0.01], cylinder({ r1: pr, r2: pr - ch, h: ch + 0.01, $fn: 72 })),
 );

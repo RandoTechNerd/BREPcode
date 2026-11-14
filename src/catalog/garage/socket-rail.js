@@ -1,6 +1,7 @@
 // A rail of square posts that sockets push onto by their drive hole, in a
 // row by size. The post is the drive square less a little clearance, with a
-// chamfered top so a socket finds it without looking. Countersunk holes at
+// chamfered top so a socket finds it without looking. The rail has rounded
+// ends, a chamfer at the bed and a rounded top rim. Countersunk holes at
 // each end screw it into a drawer or onto the wall.
 
 export default {
@@ -27,6 +28,7 @@ export default {
     baseH: { default: 5, min: 3, max: 12, unit: "mm", label: "rail thickness", say: ["thick"] },
     width: { default: 18, min: 10, max: 50, unit: "mm", label: "rail width", say: ["wide", "width"], more: ["wider"], less: ["narrower"] },
     screwD: { default: 4, min: 0, max: 6, unit: "mm", label: "end screw holes (0 = none)", say: ["screw"] },
+    edgeR: { default: 3, min: 0, max: 8, unit: "mm", label: "rail corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["1/4 socket rail", "1/4 drive socket rail", "quarter inch socket rail", "1/4 socket organizer", "1/4 socket holder"],
@@ -46,15 +48,17 @@ const ch = Math.min(1.2, side / 5);             // lead-in chamfer at the top
 const end = screwD > 0 ? 12 : 4;
 const L = count * pitch + 2 * end;
 const w = Math.max(width, driveW + 6);
-const rail = translate([-L / 2, -w / 2, 0], cube([L, w, baseH]));
-const posts = Array.from({ length: count }, (_, i) => {
-  const x = -L / 2 + end + (i + 0.5) * pitch;
-  return hull(
-    translate([x - side / 2, -side / 2, baseH - 0.1], cube([side, side, postH - ch + 0.1])),
-    translate([x - side / 2 + ch, -side / 2 + ch, baseH + postH - 0.01], cube([side - 2 * ch, side - 2 * ch, 0.01])),
-  );
-});
-const body = union(rail, ...posts);
+// the rail: rounded corners, a chamfer at the bed, a rounded top rim
+const cornerR = Math.min(edgeR, w * 0.45, end * 0.9);
+const bedC = Math.min(0.6, baseH / 5);
+const rimR = Math.min(edgeR / 3, baseH * 0.3, (w - side) / 4);
+const bar = translate([-L / 2, -w / 2, 0], cube([L, w, baseH]));
+const cornered = chamfer({ d: bedC, edges: "bottom" }, cornerR >= 0.3 ? fillet({ r: cornerR, edges: "z" }, bar) : bar);
+const rail = rimR >= 0.3 ? fillet({ r: rimR, edges: "top" }, cornered) : cornered;
+// one post, standing a little into the rail, and a copy of it at each spot
+const post = translate([-side / 2, -side / 2, baseH - 0.5], chamfer({ d: ch, edges: "top" }, cube([side, side, postH + 0.5])));
+const posts = Array.from({ length: count }, (_, i) => translate([-L / 2 + end + (i + 0.5) * pitch, 0, 0], post));
+const body = union(rail, union(...posts));
 if (screwD <= 0) return body;
 const k = screwD / 2;
 const holes = [-1, 1].flatMap((s) => {

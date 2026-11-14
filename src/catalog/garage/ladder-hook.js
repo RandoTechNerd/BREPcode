@@ -1,7 +1,10 @@
-// A long-reach garage hook: a wall plate, a straight arm with an upturned tip,
-// and a solid gusset under the arm that carries the load back into the wall.
-// One flat side profile, printed lying on its side, so every layer runs the
-// length of the arm and there is nothing to support.
+// A long-reach garage hook: a wall plate, an arm with a round-nosed upturned
+// tip, and a long tapered gusset under the arm that carries the load back into
+// the wall, with a window through its web like a shelf bracket. One flat side
+// profile with every corner swept round (the tip is a full round nose, the
+// inside corners are fillets), printed lying on its side, so every layer runs
+// the length of the arm and there is nothing to support. Both flat faces have
+// their rims chamfered.
 
 export default {
   id: "ladder-hook",
@@ -25,6 +28,7 @@ export default {
     above: { default: 30, min: 16, max: 80, unit: "mm", label: "plate above the arm (screws)", say: ["above", "plate"] },
     wall: { default: 8, min: 4, max: 16, unit: "mm", label: "wall plate thickness", say: ["wall"] },
     screwD: { default: 5, min: 3, max: 7, unit: "mm", label: "screw hole diameter", say: ["screw"] },
+    edgeR: { default: 3, min: 0, max: 6, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["folding chair hook", "folding chair hanger", "lawn chair hook", "lawn chair hanger", "camp chair hook", "chair hanger"],
@@ -41,22 +45,58 @@ export default {
 // side profile: x runs out from the wall, y runs up; printed lying on it
 const armTop = drop + armT;
 const peak = armTop + above;
-const g = Math.min(drop, reach * 0.75);          // the gusset under the arm
+const g = Math.min(drop, reach * 0.75);          // how far down the plate the gusset starts
 const tipT = Math.max(6, armT * 0.6);
-const outline = [
-  [0, 0], [wall, 0], [wall, drop - g], [wall + g, drop],
-  [wall + reach, drop], [wall + reach, armTop + tipH], [wall + reach - tipT, armTop + tipH], [wall + reach - tipT, armTop],
-  [wall, armTop], [wall, peak], [0, peak],
-];
-const piece = linearExtrude({ h: width }, polygon(outline));
-// countersunk screw holes through the plate above the arm, and one below the gusset if there is room
+const gx = Math.max(g, Math.min(reach * 0.8, reach - tipT));   // how far out along the arm it runs
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
 const k = screwD / 2;
+const sw = Math.min(1, edgeR / 2);               // the big sweeps shrink with the rounding dial
+const eR = Math.min(edgeR, wall * 0.45);
+// the fillet above the arm stops short of the screw's countersink
+const rootR = sw * Math.max(0, Math.min(armT * 0.5, above / 2 - screwD - 1));
+const outline = [
+  [0, 0, eR], [wall, 0, eR],
+  ...(drop - g > 1 ? [[wall, drop - g, sw * g * 0.5]] : []),
+  [wall + gx, drop, sw * armT],
+  [wall + reach, drop, sw * Math.min(armT, tipT) * 0.8],
+  ...(tipH > 0 ? [[wall + reach, armTop + tipH, sw * tipT / 2], [wall + reach - tipT, armTop + tipH, sw * tipT / 2],
+    [wall + reach - tipT, armTop, sw * Math.min(armT * 0.5, tipH * 0.6)]] : [[wall + reach, armTop, sw * armT * 0.3]]),
+  [wall, armTop, rootR], [wall, peak, eR], [0, peak, eR],
+];
+// both flat faces get their rims broken (the bed side too) before any hole is cut
+const sideC = Math.min(edgeR / 3, width / 8, wall / 4);
+const slab = linearExtrude({ h: width }, soft(outline, eR));
+const piece = sideC >= 0.3 ? chamfer({ d: sideC, edges: "bottom" }, chamfer({ d: sideC, edges: "top" }, slab)) : slab;
+const cuts = [];
+// a window through the gusset's web: the triangle between plate, arm and
+// gusset, shrunk toward its centre so a full strut is left all round
+const ga = Math.max(0, Math.min(g, drop)), gc = Math.hypot(ga, gx);
+const rin = (ga + gx - gc) / 2;                  // the web triangle's inscribed circle
+const strut = Math.max(6, armT * 0.6);
+if (rin - strut > 5) {
+  const f = (rin - strut) / rin, cx = wall + rin, cy = drop - rin;
+  const win = [[wall, drop - ga], [wall + gx, drop], [wall, drop]].map(([x, y]) => [cx + (x - cx) * f, cy + (y - cy) * f]);
+  cuts.push(translate([0, 0, -1], linearExtrude({ h: width + 2 }, soft(win, Math.max(1.5, (rin - strut) * 0.35)))));
+}
+// countersunk screw holes through the plate above the arm, and one below the gusset if there is room
 const zs = width < 50 ? [width / 2] : [width * 0.25, width * 0.75];
 const ys = [armTop + above / 2, ...(drop - g > 2 * screwD + 8 ? [(drop - g) / 2] : [])];
-const holes = ys.flatMap((y) => zs.flatMap((z) => [
-  translate([-1, y, z], rotate([0, 90, 0], cylinder({ r: screwD / 2, h: wall + 2, $fn: 24 }))),
-  translate([wall - k + 0.02, y, z], rotate([0, 90, 0], cylinder({ r1: screwD / 2, r2: screwD / 2 + k, h: k, $fn: 24 }))),
-]));
-return difference(piece, ...holes);
+for (const y of ys) for (const z of zs) {
+  cuts.push(translate([-1, y, z], rotate([0, 90, 0], cylinder({ r: screwD / 2, h: wall + 2, $fn: 24 }))));
+  cuts.push(translate([wall - k + 0.02, y, z], rotate([0, 90, 0], cylinder({ r1: screwD / 2, r2: screwD / 2 + k, h: k, $fn: 24 }))));
+}
+return difference(piece, ...cuts);
 `,
 };
