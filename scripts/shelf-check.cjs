@@ -127,6 +127,16 @@ app.whenReady().then(() => server.listen(0, "127.0.0.1", async () => {
       r = await run("__sh.overlaps()");
       check(`${cat}: no label overlaps`, r.length === 0, r.join(", "));
     }
+    // Wall: he wears his shades, and looks over them when a model is picked
+    await run(`__sh.move(5, 900); true`); await wait(600);
+    await run(`__sh.enter(__sh.ball("Wall")); true`); await wait(1200);
+    r = await run("__sh.pose()");
+    check("Wall: shades on", r === "shades", r);
+    await run(`(() => { const nd = document.querySelector("#bcshelf .node.on .nc"); const [x, y] = __sh.centre(nd); __sh.move(x + 1, y); __sh.move(x, y); return true; })()`);
+    await wait(800);
+    r = await run("__sh.pose()");
+    check("a model picked: the shades slide down", r === "shades-down", r);
+    await shot("02c-wall-noticing");
     // the sequence from a review: Kids & toys, away, then Home repair
     await run(`__sh.move(5, 900); true`); await wait(500);
     await run(`__sh.enter(__sh.ball("Kids & toys")); true`); await wait(1200);
@@ -157,6 +167,14 @@ app.whenReady().then(() => server.listen(0, "127.0.0.1", async () => {
     check("the card stays while the pointer is on it", r === "Citrus juicer", r);
     r = await run("__sh.overlaps()");
     check("the card covers no model's name", r.length === 0, r.join(", "));
+    r = await run(`(() => { const im = document.querySelector("#bcshelf .hub img").getBoundingClientRect(), hub = document.querySelector("#bcshelf .hub");
+      const card = document.querySelector("#bcshelf .node.sel .nc").getBoundingClientRect(), ball = document.querySelector("#bcshelf .ball.open").getBoundingClientRect();
+      const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      return { shown: +getComputedStyle(hub).opacity > 0.5 && +getComputedStyle(hub.querySelector(".bw")).opacity > 0.5,
+        onScreen: im.left >= 0 && im.right <= innerWidth && im.top >= 0 && im.bottom <= innerHeight, clear: !hit(im, card) && !hit(im, ball),
+        nodes: [...document.querySelectorAll("#bcshelf .node.on .nc")].filter((n) => hit(im, n.getBoundingClientRect())).length }; })()`);
+    check("Breppy stays on screen while a model is picked", r.shown && r.onScreen, JSON.stringify(r));
+    check("he stands clear of the card, the ball and the models", r.clear && r.nodes === 0, JSON.stringify(r));
     await shot("03-kitchen-card");
     await run(`(() => { const nd = [...document.querySelectorAll("#bcshelf .node.on:not(.sel)")].find((e) => e.querySelector(".nl").textContent === "Mug tree");
       const [x, y] = __sh.centre(nd.querySelector(".nc")); __sh.move(x + 2, y); __sh.move(x, y); return true; })()`);
@@ -218,9 +236,39 @@ app.whenReady().then(() => server.listen(0, "127.0.0.1", async () => {
       tab: document.querySelector('#bcshelf .sh-tabs [aria-current="page"]')?.dataset.p })`);
     check("/accessibility/ opens the Access shelf", r.q.includes("shelf=access") && r.tab === "access", JSON.stringify(r));
     check("Access has its four groups", r.balls.join() === "Grip & hold,Open & turn,Dress & get around,Meals, meds & bottles", r.balls.join());
+    await run(`(() => { const q = document.querySelector("#bcshelf .sh-search input"); q.focus(); q.value = "hook"; q.dispatchEvent(new Event("input")); return true; })()`);
+    await wait(300);
+    r = await run(`document.querySelector("#bcshelf .hub .bub").textContent`);
+    check("the search on /access looks through every model", /^\d+ models match "hook"/.test(r) && parseInt(r, 10) >= 4, r);
+    await run(`document.querySelector("#bcshelf .sh-search input").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
+    await wait(300);
+    r = await run(`({ shelf: !!document.getElementById("bcshelf"), q: document.querySelector("#bcshelf .sh-search input")?.value })`);
+    check("Escape in the search clears it and keeps the shelf", r.shelf && r.q === "", JSON.stringify(r));
     await run(`__sh.enter(__sh.ball("Meals, meds & bottles")); true`); await wait(1200);
     r = await run("__sh.overlaps()");
     check("Access bloom: no label overlaps", r.length === 0, r.join(", "));
+    await run(`__sh.move(5, 900); true`); await wait(600);
+    await run(`__sh.enter(__sh.ball("Open & turn")); true`); await wait(1200);
+    await run(`(() => { const nd = [...document.querySelectorAll("#bcshelf .node.on")].find((e) => e.querySelector(".nl").textContent === "Easy cap");
+      nd.querySelector(".nc").click(); return true; })()`);
+    gone = false;
+    for (let i = 0; i < 40 && !gone; i++) { await wait(250); gone = await run(`!document.getElementById("bcshelf")`); }
+    await wait(1500);
+    r = await run(`({ open: document.getElementById("toolapp")?.classList.contains("open"), tool: document.getElementById("toolapp-frame")?.dataset.tool,
+      row: !!document.querySelector('#access-sub-rows [data-toolapp="cap"]') })`);
+    check("Easy cap opens its own window from /access", gone && r.open && r.tool === "cap", JSON.stringify(r));
+    check("Easy cap has a Toolbox row under Accessible models", r.row);
+    // with the Easy cap app installed beside the site (dist-site/cap, as on the host): its model lands on the plate
+    if (fs.existsSync(path.join(SITE, "cap", "index.html"))) {
+      await run(`document.getElementById("toolapp").querySelector(".close-btn")?.click(); document.querySelector('#access-sub-rows [data-toolapp="cap"]').click(); true`);
+      let head = "";
+      for (let i = 0; i < 60 && !/Easy cap/.test(head); i++) { await wait(500); head = await run(`(document.getElementById("code")?.value || "").slice(0, 400)`); }
+      check("from the Toolbox, the cap is built on the plate", /Accessible models › Easy cap/.test(head) && /importedMesh\("cap-1\.stl"\)/.test(head), head.slice(0, 200));
+      await wait(3000);
+      r = await run(`(document.getElementById("status-text")?.textContent || "")`);
+      check("the cap on the plate is its real size", /3[45](\.\d)? . 3[45](\.\d)? . 7\d/.test(r), r);
+      await shot("08b-easy-cap-on-plate");
+    }
     await shot("08-access");
 
     // ------------------------------------------------------------ /lab
@@ -236,6 +284,24 @@ app.whenReady().then(() => server.listen(0, "127.0.0.1", async () => {
     await wait(1500);
     r = await run(`({ open: document.getElementById("toolapp")?.classList.contains("open"), tool: document.getElementById("toolapp-frame")?.dataset.tool })`);
     check("the tube rack opens its own window", gone && r.open && r.tool === "tuberack", JSON.stringify(r));
+
+    // ------------------------------------------------------------ a small laptop
+    win.setContentSize(1280, 720);
+    await go("/models/");
+    for (const cat of ["Kitchen", "Home repair", "Garden", "Desk"]) {
+      await run(`__sh.move(5, 700); true`); await wait(600);
+      await run(`__sh.enter(__sh.ball(${JSON.stringify(cat)})); true`); await wait(1300);
+      r = await run(`({ open: !!document.querySelector("#bcshelf .ball.open"), overlaps: __sh.overlaps(), bub: document.querySelector("#bcshelf .hub .bub").textContent })`);
+      // a bloom that would not fit is not opened: the bubble says to click instead
+      check(`1280x720 ${cat}: fits with nothing overlapping, or asks for a click`, r.open ? r.overlaps.length === 0 : /click for all/.test(r.bub), JSON.stringify(r).slice(0, 200));
+      if (r.open) {
+        await run(`(() => { const nd = document.querySelector("#bcshelf .node.on .nc"); const [x, y] = __sh.centre(nd); __sh.move(x + 1, y); __sh.move(x, y); return true; })()`);
+        await wait(900);
+        r = await run(`(() => { const c = document.querySelector("#bcshelf .node.sel .nc")?.getBoundingClientRect(); return c ? { l: c.left, r: c.right, t: c.top, b: c.bottom, w: innerWidth, h: innerHeight } : null; })()`);
+        check(`1280x720 ${cat}: the card is all on screen`, !!r && r.l >= 0 && r.t >= 0 && r.r <= r.w && r.b <= r.h, JSON.stringify(r));
+        if (cat === "Kitchen") await shot("09b-laptop-card");
+      }
+    }
 
     // ------------------------------------------------------------ a phone
     win.setContentSize(390, 844);

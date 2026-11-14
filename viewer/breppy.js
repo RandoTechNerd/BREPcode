@@ -189,7 +189,7 @@ export function doRoute(t) {
 
 const LAUNCH = /^(launch|blast ?off|rocket|to space|to the moon|3,? ?2,? ?1|lift ?off)!*$/i;
 // "show me all the models", "the accessibility stuff", "lab generators": the shelves
-const SHELF = /\b(browse|every model|all (the |of the )?(models|parts|designs|generators)|(the )?catalog(ue)?|(accessibility|accessible|access|lab) (stuff|models|parts|tools|things|generators|shelf|page))\b/i;
+const SHELF = /\b(browse( (the|all|every))?( (models|designs|parts|catalog(ue)?|shel(f|ves)))?$|every model|all (the |of the )?(models|designs|generators)|(show|see|list|open|view)( me)?( all| every)?( of)?( the)? (models|designs|generators|parts shelf|catalog(ue)?|shel(f|ves))|the catalog(ue)?$|(accessibility|accessible|access|lab) (stuff|models|parts|tools|things|generators|shelf|page))\b/i;
 export const shelfPage = (t) => (/\blab\b/i.test(t) ? "lab" : /\baccess/i.test(t) ? "access" : "models");
 const FILE = /\b(upload|import|open (an |my )?(stl|3mf|obj|file)|drop (an |my )?stl|my stl|fix (an |my )?stl)\b/i;
 

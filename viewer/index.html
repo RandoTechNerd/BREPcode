@@ -3800,6 +3800,15 @@
               <span><b>Eye drop squeezer <small class="beta">new</small></b><small>sized to your bottle: paddles, finger grip or table press</small></span>
               <img class="mk-thumb" id="squeezer-thumb" alt="" hidden />
             </button>
+            <button id="cap-row" data-toolapp="cap">
+              <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+                   stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M4 8.5h8v5H4z" />
+                <path d="M4 10.5h8" />
+                <circle cx="8" cy="5" r="2.6" />
+              </svg>
+              <span><b>Easy cap <small class="beta">new</small></b><small>an easy-open cap with a handle: glue sticks, pill bottles, jars</small></span>
+            </button>
           </div>
           <!-- Cookie cutter. Last of the actions, and the only one with a
                submenu: what it can offer depends on whether there is already
@@ -22323,6 +22332,7 @@ let SIMPLIFY_TARGET = 10000;
       if (id === "g-makeup") return openMakeupTray();
       if (id === "g-tuberack") return openToolApp("tuberack");
       if (id === "g-funnel") return openToolApp("funnel");
+      if (id === "g-cap") return openToolApp("cap");
       const [cat, schema] = await Promise.all([import("../src/catalog/index.js"), import("../src/catalog/schema.js")]);
       const fam = cat.familyById(id);
       if (!fam) return;
@@ -22540,8 +22550,9 @@ let SIMPLIFY_TARGET = 10000;
     const TOOLAPPS = {
       funnel: { title: "Trash can funnel holder", sub: "hooks over the rim, holds your funnel", plateSub: "built on the plate as you change it" },
       tuberack: { title: "Lab tube rack", sub: "mix tube sizes row by row, four styles", plateSub: "built on the plate as you change it" },
+      cap: { title: "Easy cap", menu: "Accessible models", sub: "an easy-open cap with a handle, sized to your lid", plateSub: "built on the plate as you change it" },
     };
-    // ?funnel=1 / ?tuberack=1 (or #funnel / #tuberack): which tool to open at once
+    // ?funnel=1 / ?tuberack=1 / ?cap=1 (or #funnel / #tuberack / #cap): which tool to open at once
     function toolAppRequested() {
       for (const L of hostLocations()) {
         for (const key of Object.keys(TOOLAPPS)) {
@@ -22583,7 +22594,7 @@ let SIMPLIFY_TARGET = 10000;
       const rows = m.parts.map((p, i) => `  ${JSON.stringify(String(p.name || `Part ${i + 1}`).slice(0, 60))}: { shape: importedMesh(${JSON.stringify(p.file)}), color: "${String(p.color).replace(/[^#\w]/g, "")}" },`);
       const spool = m.parts.find((p) => typeof p.spool === "string" && /^[\w-]+$/.test(p.spool))?.spool;
       return `// ${String(m.title || t.title).replace(/\s+/g, " ").slice(0, 80)}\n${spool ? `// filament: ${spool}\n` : ""}`
-        + `// Made in Toolbox › Lab › ${t.title}, which rewrites this as you change it.\n`
+        + `// Made in Toolbox › ${t.menu || "Lab"} › ${t.title}, which rewrites this as you change it.\n`
         + `return assembly({\n${rows.join("\n")}\n});\n`;
     };
     async function showToolAppModel(m) {

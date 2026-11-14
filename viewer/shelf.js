@@ -28,6 +28,8 @@ const GEN = [
     d: "M10 60L50 40L90 60L50 80Z M10 60L10 68L50 88L90 68L90 60 M50 80L50 88 M30 56a5 2.5 0 1 0 0.1 0 M42 50a5 2.5 0 1 0 0.1 0 M54 44a5 2.5 0 1 0 0.1 0 M42 62a5 2.5 0 1 0 0.1 0 M54 56a5 2.5 0 1 0 0.1 0 M66 50a5 2.5 0 1 0 0.1 0 M54 68a5 2.5 0 1 0 0.1 0 M66 62a5 2.5 0 1 0 0.1 0 M78 56a5 2.5 0 1 0 0.1 0 M37 50L37 18Q42 14 47 18L47 50 M49 44L49 12Q54 8 59 12L59 44 M61 50L61 22Q66 18 71 22L71 50" },
   { id: "g-funnel", title: "Trash can funnel", summary: "a funnel holder that hooks over a waste can rim, sized to your can and your funnel. Pour hands-free.",
     d: "M18 46a32 9 0 1 0 64 0a32 9 0 1 0 -64 0 M18 46L24 90L76 90L82 46 M24 90a26 5 0 0 0 52 0 M30 24a20 6 0 1 0 40 0a20 6 0 1 0 -40 0 M30 24L46 52L46 66L54 66L54 52L70 24 M24 40L34 36L34 50L24 54Z M76 40L66 36L66 50L76 54Z M34 43L44 46 M66 43L56 46" },
+  { id: "g-cap", title: "Easy cap", summary: "an easy-open cap with a handle for glue sticks, pill bottles, markers and jars, sized to your lid.",
+    d: "M28 52a22 7 0 1 0 44 0a22 7 0 1 0 -44 0 M28 52L28 80a22 7 0 0 0 44 0L72 52 M34 58L34 84 M42 59L42 86 M50 60L50 87 M58 59L58 86 M66 58L66 84 M50 45L50 38 M50 38a13 13 0 1 0 0.1 -26a13 13 0 1 0 -0.1 26 M50 31a6 6 0 1 0 0.1 -12a6 6 0 1 0 -0.1 12" },
   { id: "g-makeup", title: "Makeup tray", summary: "a drawer or desk tray laid out around your own brushes and pots.",
     d: "M8 52L50 30L92 52L50 74Z M8 52L8 62L50 84L92 62L92 52 M50 74L50 84 M29 41L71 63 M50 30L50 52L29 63 M60 46L82 46 M24 56a6 3 0 1 0 .1 0 M70 58a5 2.5 0 1 0 .1 0" },
 ];
@@ -42,9 +44,11 @@ const HUE = { desk: 200, wall: 28, storage: 45, kitchen: 10, bathroom: 188, gara
 // what Breppy turns into in each ball's area
 const POSE = { vehicle: "monster-truck", travel: "seaplane", bathroom: "periscope", storage: "sub-dive", garage: "towtruck", kitchen: "fish-catch",
   pets: "fish-toss", garden: "paddle", fitness: "flip", kids: "surfboard", gaming: "headset", decor: "love", electronics: "rocket", access: "starry",
-  desk: "thinking", wall: "sly", home: "toot", printer: "determined", tools: "launch",
+  desk: "thinking", wall: "shades", home: "toot", printer: "determined", tools: "launch",
   grip: "happy", open: "determined", daily: "wink", eat: "love", racks: "goggles", pour: "goggles", caps: "goggles", bench: "goggles", search: "thinking" };
 const RESTING = { lab: "goggles" };          // on /lab he keeps his safety goggles on
+// a model picked: he notices. Shades slide down his nose, goggles go up on his forehead.
+const NOTICE = { shades: "shades-down", goggles: "goggles-up" };
 const KIND = { "monster-truck": "land", towtruck: "land", seaplane: "air", rocket: "air", launch: "air", flip: "air",
   paddle: "water", "fish-catch": "water", "fish-toss": "water", surfboard: "water", "sub-dive": "under", periscope: "under" };
 
@@ -104,7 +108,7 @@ export const PAGES = {
   access: { title: "Access", sub: () => "tools for easier daily living",
     groups: () => [
       { key: "grip", label: "Grip & hold", ids: ["utensil-grip", "cup-handle", "phone-grip", "card-hand-holder", "pull-loop"] },
-      { key: "open", label: "Open & turn", ids: ["jar-opener", "key-turner", "knob-lever"] },
+      { key: "open", label: "Open & turn", ids: ["jar-opener", "key-turner", "knob-lever", "g-cap"] },
       { key: "daily", label: "Dress & get around", ids: ["button-hook", "sock-aid", "cane-holder", "page-holder"] },
       { key: "eat", label: "Meals, meds & bottles", ids: ["plate-guard", "pill-splitter", "g-squeezer"] }],
     say: "Everything here is sized to a person, not a shelf. Tell me your grip or bottle and I'll fit it." },
@@ -112,7 +116,7 @@ export const PAGES = {
     groups: () => [
       { key: "racks", label: "Racks", ids: ["g-tuberack", "capsule-tube", "swab-jar"] },
       { key: "pour", label: "Pour & waste", ids: ["g-funnel", "g-squeezer", "drain-strainer"] },
-      { key: "caps", label: "Caps & bottles", ids: ["bottle-rack", "capsule-tube"] },
+      { key: "caps", label: "Caps & bottles", ids: ["g-cap", "bottle-rack", "capsule-tube"] },
       { key: "bench", label: "Bench & labels", ids: ["label-holder", "stackable-bin", "drawer-divider", "cable-tag"] }],
     say: "Racks and holders sized to your own tubes. The trash can funnel is in Pour & waste." },
 };
@@ -125,9 +129,14 @@ const CSS = `
 #bcshelf.bye { opacity: 0; pointer-events: none; }
 #bcshelf * { box-sizing: border-box; }
 #bcshelf .sh-glit { position: absolute; inset: 0; pointer-events: none; opacity: .55; }
-/* a model picked: the background drops back so the card and its drawing stand out */
-#bcshelf .sh-dim { position: absolute; inset: 0; pointer-events: none; background: #02040a; opacity: 0; transition: opacity .35s; }
-#bcshelf.focus .sh-dim { opacity: .45; }
+/* a model picked: everything behind the bloom (the background, the other balls) goes dark and a
+   little soft, so the card and its drawing stand out. Layers in the stage, bottom to top: the web
+   and resting balls, this veil (4), the big drawing (5), Breppy watching and the bloom's threads
+   (6), the open ball (7), its models (8), the card (20), the back arrow (30). */
+#bcshelf .sh-dim { position: absolute; inset: -140px 0 0 0; z-index: 4; pointer-events: none; background: rgba(2,4,10,.66);
+  -webkit-backdrop-filter: blur(3px); backdrop-filter: blur(3px); opacity: 0; transition: opacity .35s; }
+#bcshelf.focus .sh-dim { opacity: 1; }
+#bcshelf.narrow .sh-dim { display: none; }
 #bcshelf .sh-top { position: absolute; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 10px 20px; z-index: 50; }
 #bcshelf .sh-logo { font-weight: 800; font-size: 19px; white-space: nowrap; }
 #bcshelf .sh-logo b { background: linear-gradient(90deg, #3cc8bd, #9b7bff); -webkit-background-clip: text; background-clip: text; color: transparent; }
@@ -146,14 +155,16 @@ const CSS = `
 #bcshelf :focus-visible { outline: 2px solid #8fe9df; outline-offset: 3px; }
 #bcshelf .sh-stage { position: absolute; left: 0; right: 0; bottom: 0; top: 58px; transform-origin: 50% 50%; }
 #bcshelf.narrow .sh-stage { overflow-y: auto; overflow-x: hidden; }
-#bcshelf .sh-big { position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0; transition: opacity .4s; overflow: visible; }
+#bcshelf .sh-big { position: absolute; left: 0; top: 0; z-index: 5; pointer-events: none; opacity: 0; transition: opacity .4s; overflow: visible; }
 #bcshelf .sh-big.on { opacity: 1; }
 #bcshelf .sh-big .v { stroke: rgba(255,255,255,.62); stroke-width: 1.3; fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 #bcshelf .sh-big .h { stroke: rgba(255,255,255,.2); stroke-width: .7; fill: none; vector-effect: non-scaling-stroke; filter: url(#sh-fuzz-big); }
 #bcshelf .sh-threads { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; transition: opacity .3s; }
 #bcshelf .sh-threads line, #bcshelf .sh-threads path { stroke: rgba(180,200,255,.16); stroke-width: 1; fill: none; transition: opacity .35s, stroke .35s; }
 #bcshelf .sh-threads .hot { stroke: rgba(255,255,255,.42); }
-#bcshelf.narrow .sh-threads { display: none; }
+#bcshelf .sh-threads2 { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 6; pointer-events: none; overflow: visible; }
+#bcshelf .sh-threads2 line { stroke: rgba(255,255,255,.42); stroke-width: 1; transition: opacity .35s; }
+#bcshelf.narrow .sh-threads, #bcshelf.narrow .sh-threads2 { display: none; }
 
 #bcshelf .ball { position: absolute; left: 0; top: 0; border-radius: 50%; cursor: pointer; transition: transform .5s cubic-bezier(.3,1.25,.5,1), opacity .35s, filter .35s;
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.25), inset -10px -14px 30px rgba(0,0,0,.35), 0 10px 40px rgba(0,0,0,.45); }
@@ -162,6 +173,7 @@ const CSS = `
 #bcshelf .ball .con { position: absolute; left: 22%; top: 22%; width: 56%; height: 56%; opacity: .42; transition: opacity .35s .1s; overflow: visible; pointer-events: none; }
 #bcshelf .ball .con line { stroke: rgba(255,255,255,.75); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
 #bcshelf .ball .con circle { fill: #fff; }
+#bcshelf .ball.open { z-index: 7; }
 #bcshelf .ball.open .con circle, #bcshelf .ball.listed .con circle { filter: drop-shadow(0 0 3px #fff); }
 #bcshelf .ball.open .con, #bcshelf .ball.listed .con, #bcshelf .ball:focus-visible .con { opacity: 1; }
 #bcshelf .ball .lbl { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 8px); width: 130px; font-weight: 650; font-size: 13px; text-align: center; line-height: 1.2;
@@ -183,7 +195,18 @@ const CSS = `
 #bcshelf .ball.open .lbl, #bcshelf .ball.listed .lbl { opacity: 0; }
 #bcshelf .ball.match { box-shadow: inset 0 0 0 2px #fff, 0 0 0 6px rgba(255,255,255,.12), 0 0 40px rgba(255,255,255,.35); }
 
-#bcshelf .hub { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); text-align: center; pointer-events: none; transition: opacity .35s; width: 300px; }
+#bcshelf .hub { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); text-align: center; pointer-events: none; width: 300px;
+  transition: opacity .35s, left .5s cubic-bezier(.3,1.1,.5,1), top .5s cubic-bezier(.3,1.1,.5,1); }
+/* watching a bloom from the side: just him and a small bubble */
+#bcshelf .hub.watch { z-index: 6; }
+#bcshelf .hub.watch .t, #bcshelf .hub.watch .s { display: none; }
+#bcshelf .hub.watch .bw { height: 124px; }
+#bcshelf .hub.watch .bw img { max-height: 124px; max-width: 230px; }
+#bcshelf .hub.watch .bub, #bcshelf .hub.small .bub { font-size: 11px; line-height: 1.3; max-width: 190px; padding: 5px 9px; margin-top: 7px; }
+#bcshelf .hub.small .t { font-size: 18px; } #bcshelf .hub.small .s { font-size: 12px; }
+#bcshelf .hub .bw img.hop { animation: sh-hop .55s ease-out, sh-alive 3.4s ease-in-out .55s infinite; }
+@keyframes sh-hop { 0% { transform: translateY(0) scale(1); } 30% { transform: translateY(-16px) rotate(-5deg) scale(1.08); } 55% { transform: translateY(0) scale(.97, 1.03); }
+  75% { transform: translateY(-6px); } 100% { transform: translateY(0) scale(1); } }
 #bcshelf .hub.gone { opacity: 0; }
 #bcshelf .hub .bw { height: 116px; display: flex; align-items: flex-end; justify-content: center; transform-origin: 50% 100%; transition: transform .25s ease-out, opacity .3s; }
 #bcshelf .hub .bw.flip img { scale: -1 1; }
@@ -197,9 +220,11 @@ const CSS = `
 #bcshelf .hub .bub { position: relative; margin: 12px auto 0; width: max-content; max-width: 260px; background: #f3f7ff; color: #0b1220; padding: 7px 12px;
   border-radius: 12px; font-size: 12.5px; font-weight: 600; }
 #bcshelf .hub .bub::before { content: ""; position: absolute; left: 50%; top: -6px; margin-left: -6px; border: 6px solid transparent; border-top: 0; border-bottom-color: #f3f7ff; }
-#bcshelf.narrow .hub .bw { height: 84px; } #bcshelf.narrow .hub .bw img { max-height: 84px; }
+#bcshelf.narrow .hub .bw { height: 70px; } #bcshelf.narrow .hub .bw img { max-height: 70px; }
+#bcshelf.narrow .ball .lbl { width: 90px; font-size: 11.5px; transform: translate(-50%, 5px); }
+#bcshelf.narrow .ball .lbl small { font-size: 10px; }
 
-#bcshelf .node { position: absolute; left: 0; top: 0; width: 0; height: 0; transition: transform .5s cubic-bezier(.25,1.3,.45,1), opacity .3s; opacity: 0; pointer-events: none; }
+#bcshelf .node { position: absolute; left: 0; top: 0; z-index: 8; width: 0; height: 0; transition: transform .5s cubic-bezier(.25,1.3,.45,1), opacity .3s; opacity: 0; pointer-events: none; }
 #bcshelf .node.on { opacity: 1; }
 #bcshelf .node.on .nc { pointer-events: auto; }
 #bcshelf .node .nb { position: absolute; left: 0; top: 0; transition: transform .18s ease-out; }
@@ -314,14 +339,14 @@ function build(pageKey, hooks) {
   const root = document.createElement("div");
   root.id = "bcshelf";
   root.setAttribute("role", "dialog");
-  root.setAttribute("aria-modal", "true");
-  root.innerHTML = `<canvas class="sh-glit" aria-hidden="true"></canvas><div class="sh-dim" aria-hidden="true"></div>
+  root.setAttribute("aria-label", "BREPcode models");
+  root.innerHTML = `<canvas class="sh-glit" aria-hidden="true"></canvas>
     <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
       <filter id="sh-fuzz" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.45"/></filter>
       <filter id="sh-fuzz-big" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.3"/></filter></defs></svg>
     <div class="sh-top">
       <div class="sh-logo">BREP<b>code</b></div>
-      <div class="sh-tabs" role="tablist" aria-label="Shelves">
+      <div class="sh-tabs" role="group" aria-label="Shelves">
         <button type="button" data-p="models">All models<span class="u">/models</span></button>
         <button type="button" data-p="access">Access<span class="u">/access</span></button>
         <button type="button" data-p="lab">Lab<span class="u">/lab</span></button>
@@ -330,12 +355,12 @@ function build(pageKey, hooks) {
         <input type="search" placeholder="Search ${MODELS.size} models" autocomplete="off" aria-label="Search the models (Enter lists them)"></label>
       <button type="button" class="sh-x" title="Close (Esc)" aria-label="Close the shelf and go to BREPcode">&times;</button>
     </div>
-    <div class="sh-stage"><button type="button" class="sh-back" aria-label="Back to all the categories"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg><span>All</span></button><svg class="sh-big" viewBox="0 0 100 100" aria-hidden="true"></svg><svg class="sh-threads" aria-hidden="true"></svg><div class="sh-list" role="list"></div></div>
+    <div class="sh-stage"><div class="sh-dim" aria-hidden="true"></div><button type="button" class="sh-back" tabindex="-1" aria-label="Back to all the categories"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg><span>All</span></button><svg class="sh-big" viewBox="0 0 100 100" aria-hidden="true"></svg><svg class="sh-threads" aria-hidden="true"></svg><svg class="sh-threads2" aria-hidden="true"></svg><div class="sh-list"></div></div>
     <div class="sh-flush" aria-live="polite"><svg class="wp" viewBox="-100 -100 200 200" aria-hidden="true"></svg><img alt=""><div class="ft"></div></div>
     <div class="sh-count"></div>`;
   document.body.appendChild(root);
   const $ = (s) => root.querySelector(s);
-  const top = $(".sh-top"), stage = $(".sh-stage"), threads = $(".sh-threads"), big = $(".sh-big"), list = $(".sh-list"), q = $(".sh-search input");
+  const top = $(".sh-top"), stage = $(".sh-stage"), threads = $(".sh-threads"), threads2 = $(".sh-threads2"), backBtn = $(".sh-back"), big = $(".sh-big"), list = $(".sh-list"), q = $(".sh-search input");
   const fl = $(".sh-flush"), flImg = fl.querySelector("img");
   const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
   const narrow = () => innerWidth < 760 || matchMedia("(hover: none)").matches;
@@ -346,6 +371,8 @@ function build(pageKey, hooks) {
   let page, pageKeyNow, balls = [], hub, bw, bimg, state = "web", open = null, sel = null, listed = null, closeT = 0;
   let mouse = { x: -1e4, y: -1e4 }, vel = { x: 0, y: 0 }, raf = 0, orbit = false, spacer = null;
   let poseNow = null, poseWant = null, poseT = 0, stepT = 0, blinkT = 0;
+  let hubX = 0, hubY = 0;                       // where Breppy is standing
+  const backOn = (on) => { backBtn.classList.toggle("on", on); backBtn.tabIndex = on ? 0 : -1; };
 
   // ---------------------------------------------------------------- page
   function setPage(key) {
@@ -356,7 +383,7 @@ function build(pageKey, hooks) {
     state = "web"; open = null; sel = null; listed = null;
     for (const b of balls) { b.el.remove(); b.nodes.forEach((nd) => nd.el.remove()); }
     hub?.remove(); spacer?.remove();
-    threads.innerHTML = ""; list.classList.remove("on", "solo"); root.querySelector(".sh-back").classList.remove("on"); list.innerHTML = ""; big.classList.remove("on"); threads.style.opacity = "";
+    threads.innerHTML = ""; threads2.innerHTML = ""; root.classList.remove("focus"); list.classList.remove("on", "solo"); backOn(false); list.innerHTML = ""; big.classList.remove("on"); threads.style.opacity = "";
     orbit = key !== "models";
     hub = document.createElement("div");
     hub.className = "hub";
@@ -375,7 +402,7 @@ function build(pageKey, hooks) {
 
   function makeBall(g) {
     const n = Math.max(g.ids.length, 1);
-    const r = narrow() ? 34 : pageKeyNow === "models" ? 22 + Math.sqrt(n) * 7.5 : 40 + Math.sqrt(n) * 10;
+    const r = narrow() ? 27 : pageKeyNow === "models" ? 22 + Math.sqrt(n) * 7.5 : 40 + Math.sqrt(n) * 10;
     const el = document.createElement("div");
     el.className = "ball";
     el.tabIndex = 0;
@@ -389,7 +416,12 @@ function build(pageKey, hooks) {
     stage.appendChild(el);
     const line = document.createElementNS(NS, "path"); threads.appendChild(line);
     const b = { g, r, el, line, x: 0, y: 0, nodes: [] };
-    el.addEventListener("pointerenter", (e) => { if (state === "web" && e.pointerType === "mouse" && !narrow()) openBloom(b); });
+    el.addEventListener("pointerenter", (e) => {
+      if (state !== "web" || e.pointerType !== "mouse" || narrow()) return;
+      // a bloom too big for this window would run off it: the click (the list) is the way in
+      if (ringOf(b).fits) openBloom(b);
+      else say(`${g.label}: click for all ${g.ids.length}.`);
+    });
     el.addEventListener("click", (e) => {
       if (e.target.closest(".back") || (state === "list" && listed === b)) closeList();
       else openList(b);
@@ -405,7 +437,7 @@ function build(pageKey, hooks) {
     stage.style.top = `${top.offsetHeight}px`;
     if (narrow()) return placeGrid();
     const cx = w / 2, cy = h / 2 + 4;
-    hub.style.left = `${cx}px`; hub.style.top = `${cy}px`;
+    hub.classList.toggle("small", h < 640);
     spacer.style.height = "1px";
     const N = balls.length, rx = Math.min(w * 0.4, w / 2 - 90), ry = Math.min(h * 0.38, h / 2 - 70);
     balls.forEach((b, i) => {
@@ -437,14 +469,16 @@ function build(pageKey, hooks) {
     });
     if (orbit && state === "web") balls.forEach(rest);
     if (open) { spread(open); clearRoom(open); layoutNodes(); }
+    settle();
     if (state === "list") placeList();
   }
   // a phone: Breppy at the top, the balls in a scrolling grid under him
   function placeGrid() {
-    const w = W(), cols = Math.max(2, Math.floor((w - 16) / 112)), cw = (w - 16) / cols, ch = 132, y0 = 230;
-    hub.style.left = `${w / 2}px`; hub.style.top = "110px";
+    const w = W(), cols = Math.max(3, Math.floor((w - 12) / 92)), cw = (w - 12) / cols, ch = 108, y0 = 196;
+    hub.classList.add("small"); hub.classList.remove("watch");
+    hubTo(w / 2, 96);
     balls.forEach((b, i) => {
-      b.x = 8 + cw * (i % cols + 0.5); b.y = y0 + ch * Math.floor(i / cols) + b.r;
+      b.x = 6 + cw * (i % cols + 0.5); b.y = y0 + ch * Math.floor(i / cols) + b.r;
       if (b !== listed) b.el.style.transform = `translate(${b.x}px, ${b.y}px)`;
       b.nodes.forEach((nd) => nd.el.classList.remove("on"));
     });
@@ -462,10 +496,10 @@ function build(pageKey, hooks) {
         <span class="ci"><b>${esc(m.title)}</b><span class="p">${esc(capFirst(m.summary))}</span><span class="go">Open in BREPcode &rarr;</span></span>
       </button></div><span class="nl">${esc(m.title)}</span>`;
     const nc = el.querySelector(".nc");
+    nc.tabIndex = -1;                           // the keyboard's way in is the list (Enter on a ball): no invisible stops
     nc.addEventListener("click", () => flush(m, nc));
-    nc.addEventListener("focus", () => { if (open === b && sel?.m !== m) { const nd = b.nodes.find((x) => x.m === m); if (nd) select(nd); } });
     stage.appendChild(el);
-    const t = document.createElementNS(NS, "line"); t.setAttribute("class", "hot"); t.style.opacity = 0; threads.appendChild(t);
+    const t = document.createElementNS(NS, "line"); t.style.opacity = 0; threads2.appendChild(t);
     const nd = { el, nb: el.querySelector(".nb"), t, m, x: b.x, y: b.y, s: 1 };
     paintNode(nd);
     return nd;
@@ -485,16 +519,28 @@ function build(pageKey, hooks) {
       nd.el.classList.add("on", "rest"); nd.el.classList.remove("sel", "back"); nd.t.style.opacity = 0;
     });
   }
-  function spread(b) {
-    if (!b.nodes.length) b.nodes = b.g.ids.map((id) => mkNode(b, id));
-    const n = b.nodes.length, w = W(), h = H();
+  const CARD_ROOM = 275 + 160;                  // from the bloom's edge: the gap to the card, and the card
+  // the rings a ball's models fly out to, and whether that bloom fits this window
+  function ringOf(b) {
+    const n = b.g.ids.length, w = W(), h = H();
     const pos = []; let rg = 0, left = n;
     const cap0 = n <= 16 ? n : 14;
     while (left > 0) { const c = rg ? cap0 + 8 * rg : cap0, k = Math.min(c, left); pos.push(...Array.from({ length: k }, (_, j) => [rg, j, k])); left -= k; rg++; }
     const sc = Math.min(1.25, 40 / b.r + .55), visR = b.r * sc;
     const R0 = Math.max(visR + 82, Math.min(n, cap0) * 108 / (2 * Math.PI)), step = 96;
     const ext = R0 + (rg - 1) * step + 34, mx = ext + 125;      // + the names beside the side ones
-    const cx = Math.min(Math.max(b.x, mx), w - mx), cy = Math.min(Math.max(b.y, ext + 4), h - ext - 26);
+    return { pos, sc, R0, step, ext, mx, fits: 2 * ext + 30 <= h && 2 * mx <= w };
+  }
+  function spread(b) {
+    if (!b.nodes.length) b.nodes = b.g.ids.map((id) => mkNode(b, id));
+    const w = W(), h = H();
+    const { pos, sc, R0, step, ext, mx } = ringOf(b);
+    const inX = (x) => Math.min(Math.max(x, mx), w - mx);
+    let cx = inX(b.x);
+    // leave room for the card on one side: a bloom in the middle of a narrower window slides over
+    const need = ext + CARD_ROOM;
+    if (cx > w - need && cx < need) { const l = inX(w - need), r = inX(need); cx = Math.abs(cx - l) <= Math.abs(cx - r) ? l : r; }
+    const cy = Math.min(Math.max(b.y, ext + 4), h - ext - 26);
     Object.assign(b, { cx, cy, ext });
     b.el.style.transform = `translate(${cx}px, ${cy}px) scale(${sc})`;
     b.nodes.forEach((nd, k) => {
@@ -560,7 +606,7 @@ function build(pageKey, hooks) {
     }
     artFor(b.g.ids).then(() => b.nodes.forEach(paintNode));
     spread(b); clearRoom(b); layoutNodes();
-    hubDim(true, Math.hypot(b.cx - W() / 2, b.cy - H() / 2) < b.ext + 150);
+    settle();
     pose(POSE[b.g.key]);
     say(`${b.g.label}: ${b.g.ids.length} to pick from. Click the ball for the full list.`);
   }
@@ -585,17 +631,21 @@ function build(pageKey, hooks) {
     threads.querySelectorAll(".web").forEach((e) => (e.style.opacity = .6));
     if (orbit) rest(b);
     else b.nodes.forEach((nd) => { nd.el.style.transitionDelay = "0ms"; nd.el.style.transform = `translate(${b.x}px, ${b.y}px)`; nd.nb.style.transform = "scale(.2)"; nd.el.classList.remove("on", "sel", "back"); nd.t.style.opacity = 0; });
-    showArt(null); hubDim(false);
-    if (!quick) { pose(null); say(page.say); }
+    showArt(null); settle(); applySearch();
+    if (!quick) { pose(null); if (!q.value.trim()) say(page.say); }
   }
   function select(nd) {
     if (sel === nd) return;
     root.classList.add("focus");
     sel = nd; layoutNodes(true); clearRoom(open);
     const c = cardSpot(open), w = W();
-    if (Math.abs(c.x - w / 2) < 310 && Math.abs(c.y - (H() / 2 - 20)) < 290) hubDim(true, true);
     if (c.left) showArt(nd.m, (c.x - 160) / 2, c.x - 170); else showArt(nd.m, (c.x + 160 + w) / 2, w - c.x - 170);
-    say(`${nd.m.title}. Click the card to open it in BREPcode.`);
+    settle();
+    // he notices: a little hop, and a look over his shades or from under his goggles
+    const p = POSE[open.g.key];
+    pose(NOTICE[p] || p, true);
+    if (!reduced()) { bimg.classList.remove("pop", "hop"); void bimg.offsetWidth; bimg.classList.add("hop"); }
+    say(`${nd.m.title}. Click the card to open it.`);
   }
   function showArt(m, cx, room) {
     if (!m || !m.d || narrow()) { big.classList.remove("on"); return; }
@@ -621,12 +671,12 @@ function build(pageKey, hooks) {
     const h = HUE[group.key] ?? 200;
     const rows = group.ids.map((id, i) => {
       const m = MODELS.get(id);
-      return `<button type="button" class="row" role="listitem" data-id="${esc(id)}" style="transition-delay:${Math.min(i, 14) * 35}ms">
+      return `<button type="button" class="row" data-id="${esc(id)}" style="transition-delay:${Math.min(i, 14) * 35}ms">
         <span class="rt" style="background:${grad(h, 145)}"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="${m.d || ""}"/></svg></span>
         <span><b>${esc(m.title)}${m.gen ? " &middot; generator" : ""}</b><span class="rs">${esc(capFirst(m.summary))}</span></span><span class="op" aria-hidden="true">Open &rarr;</span></button>`;
     }).join("");
-    root.querySelector(".sh-back span").textContent = pageKeyNow === "models" ? "All models" : `All of ${page.title}`;
-    root.querySelector(".sh-back").classList.add("on");
+    backBtn.querySelector("span").textContent = pageKeyNow === "models" ? "All models" : `All of ${page.title}`;
+    backOn(true);
     list.innerHTML = `<h2>${esc(group.label)}</h2>`
       + `<div class="lc">${group.ids.length} ${group.ids.length === 1 ? "model" : "models"}. ${narrow() ? "Tap one to open it." : "Hover one to see it, click to open it."}</div>`
       + (rows || `<div class="sh-empty">Nothing by that name yet. Try a shorter word, or close this and describe it to the chat.</div>`);
@@ -639,7 +689,7 @@ function build(pageKey, hooks) {
     });
     placeList();
     requestAnimationFrame(() => list.classList.add("on"));
-    showArt(null); hubDim(false);
+    showArt(null); settle();
     say(""); pose(POSE[group.key]);
     await artFor(group.ids);
     if (state !== "list") return;
@@ -668,12 +718,12 @@ function build(pageKey, hooks) {
     const b = listed;
     state = "web"; listed = null;
     list.classList.remove("on", "solo");
-    root.querySelector(".sh-back").classList.remove("on");
+    backOn(false);
     balls.forEach((o) => { o.el.classList.remove("gone", "listed"); o.nodes.forEach((nd) => nd.el.classList.remove("dimn", "gone")); });
     threads.style.opacity = ""; hub.classList.remove("gone");
     if (b) { b.ls = 0; b.el.style.transform = `translate(${b.x}px, ${b.y}px)`; }
     showArt(null); pose(null); say(narrow() ? "Tap a ball to see its models." : page.say);
-    place();
+    place(); applySearch();
     b?.el.focus({ preventScroll: true });
   }
 
@@ -688,7 +738,7 @@ function build(pageKey, hooks) {
     return null;
   }
   const srcOf = (p) => (p === "hello" || p === "wink" || p === "happy" || p === "laugh" ? `breppy/${p}.webp` : `breppy/poses/${p}.webp`);
-  for (const p of new Set([...Object.values(POSE), "fast", "sub-dive", "happy", "goggles"])) { const im = new Image(); im.src = srcOf(p); }
+  for (const p of new Set([...Object.values(POSE), ...Object.values(NOTICE), "fast", "sub-dive", "happy", "goggles"])) { const im = new Image(); im.src = srcOf(p); }
   function show(p) {
     poseNow = p; bimg.src = srcOf(p);
     bimg.classList.remove("pop"); void bimg.offsetWidth; if (!reduced()) bimg.classList.add("pop");
@@ -706,7 +756,32 @@ function build(pageKey, hooks) {
     };
     if (now || reduced()) go(); else poseT = later(go, 130);
   }
-  function hubDim(on, under) { bw.style.opacity = on ? (under ? .12 : .45) : 1; hub.style.opacity = under ? "0" : ""; }
+  function hubTo(x, y) { hubX = x; hubY = y; hub.style.left = `${x}px`; hub.style.top = `${y}px`; }
+  // Where Breppy stands. At rest: the middle of the web. With a bloom open he stays on screen:
+  // in the middle if the bloom and the card leave it clear, otherwise the freest corner, small,
+  // watching (a model picked: a little dimmer than the card, brighter than the dark behind him).
+  function settle() {
+    if (narrow()) return;                       // placeGrid() put him at the top
+    const w = W(), h = H(), home = [w / 2, h / 2 + 4];
+    const b = open;
+    if (!b) { hub.classList.remove("watch"); hub.style.opacity = ""; bw.style.opacity = ""; hubTo(...home); return; }
+    const c = sel ? cardSpot(b) : null;
+    // how far a spot is from the bloom and the card (negative: under one of them)
+    const free = (x, y) => {
+      let d = Math.hypot(x - b.cx, y - b.cy) - (b.ext + 150);
+      if (c) d = Math.min(d, Math.max(Math.abs(x - c.x) - 145 - 110, Math.abs(y - c.y) - 175 - 90));
+      return d;
+    };
+    let spot = home;
+    if (free(...home) < 0) {
+      const spots = [[140, h - 112], [w - 140, h - 112], [140, 96], [w - 140, 96], [w / 2, h - 112], [w / 2, 96]];
+      spot = spots.reduce((a, s) => (free(...s) > free(...a) ? s : a));
+    }
+    hub.classList.toggle("watch", spot !== home || !!sel);
+    hub.style.opacity = free(...spot) < -40 ? "0" : "";      // nowhere to stand: he steps out rather than sit on a model
+    bw.style.opacity = sel ? .78 : spot === home ? .55 : .92;
+    hubTo(...spot);
+  }
   function say(t) { const b = hub.querySelector(".bub"); b.textContent = t; b.style.visibility = t ? "visible" : "hidden"; }
   const blink = setInterval(() => {
     if (poseNow !== "hello" || reduced()) return;
@@ -715,7 +790,7 @@ function build(pageKey, hooks) {
   // each ball owns the space nearest it (looking a short way ahead of a moving
   // pointer); right by Breppy he is himself and pleased to see you
   function area() {
-    const hx = W() / 2, hy = H() / 2 - 40;
+    const hx = hubX, hy = hubY - 40;
     if (Math.hypot(mouse.x - hx, mouse.y - hy) < 120) return "near";
     const vs = Math.hypot(vel.x, vel.y), k = vs ? Math.min(60, vs * 3) / vs : 0;
     const px = mouse.x + vel.x * k, py = mouse.y + vel.y * k;
@@ -738,12 +813,15 @@ function build(pageKey, hooks) {
   function tick() {
     raf = 0;
     if (!current) return;
-    const w = W(), h = H(), hx = w / 2, hy = h / 2 - 40, dh = Math.hypot(mouse.x - hx, mouse.y - hy), off = mouse.x < -1e3;
-    // Breppy grows as you come near, leans toward the pointer and faces the way it moves
-    const sc = off ? .9 : 0.82 + 0.6 * clamp01(1 - dh / 420);
-    const lx = off ? 0 : Math.max(-26, Math.min(26, (mouse.x - hx) * .05)), ly = off ? 0 : Math.max(-12, Math.min(12, (mouse.y - hy) * .03));
+    const hx = hubX, hy = hubY - 40, off = mouse.x < -1e3 && !sel;
+    // Breppy grows as you come near, leans toward the pointer and faces the way it moves.
+    // With a model picked he leans toward its card instead: he is looking at what you are.
+    const tx = sel ? sel.x : mouse.x, ty = sel ? sel.y : mouse.y, dh = Math.hypot(mouse.x - hx, mouse.y - hy);
+    const sc = sel ? 1 : off ? .9 : 0.82 + 0.6 * clamp01(1 - dh / 420);
+    const lx = off ? 0 : Math.max(-26, Math.min(26, (tx - hx) * .05)), ly = off ? 0 : Math.max(-12, Math.min(12, (ty - hy) * .03));
     bw.style.transform = `translate(${lx.toFixed(1)}px, ${ly.toFixed(1)}px) rotate(${(lx * .35).toFixed(1)}deg) scale(${sc.toFixed(3)})`;
-    if (Math.abs(vel.x) > 1.5) bw.classList.toggle("flip", vel.x < 0);
+    if (sel) bw.classList.toggle("flip", sel.x < hx);
+    else if (Math.abs(vel.x) > 1.5) bw.classList.toggle("flip", vel.x < 0);
     if (state === "web" && !off) { const a = area(); pose(a === "near" ? (RESTING[pageKeyNow] || "happy") : POSE[a.g.key]); }
     if (state === "bloom" && open) {
       const b = open;
@@ -786,28 +864,36 @@ function build(pageKey, hooks) {
       later(() => { flImg.src = srcOf("whirl-down"); fl.classList.add("down"); }, 650);
       await new Promise((res) => later(res, 1300));
     }
-    await opening;
+    // the app not answering (a kernel that never loads) must not leave the whirlpool up for good
+    await Promise.race([opening, new Promise((res) => later(res, 8000))]);
     destroy();
   }
 
   // ---------------------------------------------------------------- search, keys, glitter
-  q.addEventListener("input", () => {
+  // The search looks through every model, whatever shelf is showing; the balls of this shelf
+  // that hold a match light up, and Enter lists all the matches.
+  const hits = (id, s) => { const m = MODELS.get(id); return (m.title + " " + m.summary).toLowerCase().includes(s); };
+  function applySearch() {
     const s = q.value.trim().toLowerCase();
-    const hit = (id) => { const m = MODELS.get(id); return (m.title + " " + m.summary).toLowerCase().includes(s); };
-    balls.forEach((b) => { const h = s && b.g.ids.some(hit); b.el.classList.toggle("match", !!h); b.el.classList.toggle("dim", !!s && !h); });
-    const n = [...new Set(balls.flatMap((b) => b.g.ids))].filter(hit).length;
-    if (state === "web") say(s ? `${n} ${n === 1 ? "model matches" : "models match"} "${q.value.trim()}". Press Enter to list them.` : (narrow() ? "Tap a ball to see its models." : page.say));
+    if (state !== "web") return 0;
+    balls.forEach((b) => { const h = s && b.g.ids.some((id) => hits(id, s)); b.el.classList.toggle("match", !!h); b.el.classList.toggle("dim", !!s && !h); });
+    return s ? [...MODELS.keys()].filter((id) => hits(id, s)).length : 0;
+  }
+  q.addEventListener("input", () => {
+    const n = applySearch(), s = q.value.trim();
+    if (state === "web") say(s ? `${n} ${n === 1 ? "model matches" : "models match"} "${s}". Press Enter to list them.` : (narrow() ? "Tap a ball to see its models." : page.say));
   });
   q.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && q.value) { e.stopPropagation(); q.value = ""; q.dispatchEvent(new Event("input")); return; }
     if (e.key !== "Enter") return;
     const s = q.value.trim().toLowerCase();
     if (!s) return;
-    const ids = [...new Set(balls.flatMap((b) => b.g.ids))].filter((id) => { const m = MODELS.get(id); return (m.title + " " + m.summary).toLowerCase().includes(s); });
-    openList(null, { key: "search", label: `"${q.value.trim()}"`, ids });
+    if (state === "bloom") closeBloom(true);
+    openList(null, { key: "search", label: `"${q.value.trim()}"`, ids: [...MODELS.keys()].filter((id) => hits(id, s)) });
   });
   for (const b of root.querySelectorAll(".sh-tabs button")) b.addEventListener("click", () => { if (b.dataset.p !== pageKeyNow) setPage(b.dataset.p); });
   $(".sh-x").addEventListener("click", () => { destroy(); hooks.close?.(); });
-  $(".sh-back").addEventListener("click", () => closeList());
+  backBtn.addEventListener("click", () => closeList());
   function onKey(e) {
     if (e.key !== "Escape" || flushing) return;
     if (state === "list") closeList();
