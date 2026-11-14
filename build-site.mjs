@@ -128,6 +128,8 @@ const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "c
   "welcome.js",
   // the quick door (/make): one question over the loading cube
   "make.js",
+  // the shelves (/models, /access, /lab): every design as a web of category balls
+  "shelf.js",
   // the case builder (/case and the Toolbox): a Casefinity case painted on a grid
   "casebuilder.js",
   // the cookie-cutter shelf (/cutter and the Toolbox): popular shapes, then the search
@@ -248,6 +250,21 @@ bounce("tour", "tour=1", "BREPcode — guided tour",
 bounce("make", "make=1", "BREPcode: what do you want to 3D print?",
   "Say what you want to 3D print, in plain words. BREPcode makes a tested, printable model you can resize with sliders and download as an STL. Free, no account, no AI key.",
   "Opening BREPcode");
+// ---- /models, /access, /lab : the shelves -----------------------------------
+// Every design as a web of category balls round Breppy (viewer/shelf.js,
+// started by ?shelf=<page>), drawn over the app so the kernel loads while the
+// visitor browses. /accessibility is the long name for /access.
+bounce("models", "shelf=models", "BREPcode models: every printable design, every size a slider",
+  "Browse every BREPcode design: phone stands, hooks, boxes, planters, cookie cutters and more, each one free and resizable with sliders. Pick one and it opens ready to print.",
+  "Opening the models");
+for (const dir of ["access", "accessibility"]) {
+  bounce(dir, "shelf=access", "BREPcode Access: 3D-printable tools for easier daily living",
+    "Free 3D-printable accessibility tools sized to a person: utensil and cup grips, jar openers, key turners, sock aids, pill splitters and a bottle squeezer for any bottle.",
+    "Opening the accessibility shelf");
+}
+bounce("lab", "shelf=lab", "BREPcode Lab: tube racks, funnel holders and bench helpers",
+  "Free 3D-printable lab helpers sized to your own kit: tube racks for any tube, a trash can funnel holder, bottle racks, label holders and bench bins.",
+  "Opening the lab shelf");
 // ---- /case : the case builder --------------------------------------------
 // Type a case's size, paint its Casefinity grid with boxes, lidded boxes and
 // separators, and get every part laid out to print (viewer/casebuilder.js,
@@ -395,6 +412,7 @@ cpSync("node_modules/opentype.js/LICENSE", join(OUT, "vendor/opentype/LICENSE"))
 cpSync("viewer/fonts", join(OUT, "fonts"), { recursive: true });
 // Breppy the Benchy's sprites (viewer/breppy.js)
 cpSync("viewer/breppy", join(OUT, "breppy"), { recursive: true });
+cpSync("viewer/shelf", join(OUT, "shelf"), { recursive: true });      // the shelves' line drawings (tools/shelf-art.mjs)
 for (const f of ["favicon.svg", "favicon.png", "apple-touch-icon.png"]) {
   cpSync(`viewer/${f}`, join(OUT, f));
 }

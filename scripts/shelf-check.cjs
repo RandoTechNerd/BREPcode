@@ -1,0 +1,256 @@
+// The shelves (/models, /access, /lab) on the built site, in a real window:
+//
+//   the bounce folders   /models/, /access/, /accessibility/, /lab/ land on
+//                        ?shelf=<page> with the shelf drawn over the app
+//   a bloom              hovering a ball flies its models out, each with its
+//                        line drawing (and hidden lines), and no two labels
+//                        (or a label and the open ball) overlap
+//   a card               hovering a model grows it into its card, the model
+//                        is drawn big on the background, balls in the way go
+//                        away; heading for another model hands the card over
+//   Breppy               changes pose for the area the pointer is in
+//   the list             a category click turns the ball into a list; Escape
+//                        goes back; Enter in the search lists the matches
+//   a pick               a list row flushes the design onto the plate, the
+//                        shelf goes and the address loses ?shelf
+//   a generator          /lab's tube rack opens the tool's own window
+//   a phone              a grid of balls; a tap goes straight to the list
+//
+//   node build-site.mjs && npx electron scripts/shelf-check.cjs
+//   SHOTS=<folder> also saves a screenshot of each state there.
+const { app, BrowserWindow } = require("electron");
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const SITE = path.join(__dirname, "..", "dist-site");
+const SHOTS = process.env.SHOTS || "";
+const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".wasm": "application/wasm",
+  ".json": "application/json", ".css": "text/css", ".woff": "font/woff", ".woff2": "font/woff2", ".png": "image/png", ".svg": "image/svg+xml",
+  ".webp": "image/webp", ".webm": "video/webm" };
+const server = http.createServer((req, res) => {
+  const u = decodeURIComponent(new URL(req.url, "http://x").pathname);
+  let f = path.join(SITE, u === "/" ? "index.html" : u);
+  if (fs.existsSync(f) && fs.statSync(f).isDirectory()) f = path.join(f, "index.html");
+  if (!f.startsWith(SITE) || !fs.existsSync(f)) { res.writeHead(404); res.end(); return; }
+  res.writeHead(200, { "content-type": TYPES[path.extname(f)] || "application/octet-stream" });
+  fs.createReadStream(f).pipe(res);
+});
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+let pass = 0, fail = 0;
+const check = (l, ok, d = "") => { ok ? pass++ : fail++; console.log(`  ${ok ? "PASS" : "FAIL"}  ${l}${!ok && d ? "  -- " + String(d).slice(0, 300) : ""}`); };
+
+// in-page helpers: real mouse-type pointer events at a point, element centres, label overlaps
+const HELP = `
+window.__sh = {
+  root: () => document.getElementById("bcshelf"),
+  ball: (label) => [...document.querySelectorAll("#bcshelf .ball")].find((b) => b.querySelector(".lbl").firstChild.textContent === label),
+  centre: (el) => { const r = el.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; },
+  move: (x, y) => document.querySelector("#bcshelf .sh-stage").dispatchEvent(new PointerEvent("pointermove", { pointerType: "mouse", clientX: x, clientY: y, bubbles: true })),
+  enter: (el) => { const [x, y] = __sh.centre(el); el.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse", clientX: x, clientY: y })); __sh.move(x, y); },
+  overlaps: () => {
+    const boxes = [...document.querySelectorAll("#bcshelf .node.on:not(.sel):not(.rest) .nl")].map((e) => [e.textContent, e.getBoundingClientRect()]);
+    const ball = document.querySelector("#bcshelf .ball.open")?.getBoundingClientRect();
+    const card = document.querySelector("#bcshelf .node.sel .nc")?.getBoundingClientRect();
+    const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+    const out = [];
+    for (let i = 0; i < boxes.length; i++) {
+      if (ball && hit(boxes[i][1], ball)) out.push(boxes[i][0] + " / the ball");
+      if (card && hit(boxes[i][1], card)) out.push(boxes[i][0] + " / the card");
+      for (let j = i + 1; j < boxes.length; j++) if (hit(boxes[i][1], boxes[j][1])) out.push(boxes[i][0] + " / " + boxes[j][0]);
+    }
+    for (const [name, r] of boxes) if (r.left < 0 || r.right > innerWidth || r.top < 0 || r.bottom > innerHeight) out.push(name + " / off screen");
+    return out;
+  },
+  pose: () => (document.querySelector("#bcshelf .hub img")?.src || "").split("/").pop().replace(".webp", ""),
+};
+true`;
+
+app.commandLine.appendSwitch("disable-renderer-backgrounding");
+app.commandLine.appendSwitch("disable-background-timer-throttling");
+app.whenReady().then(() => server.listen(0, "127.0.0.1", async () => {
+  setTimeout(() => { console.log("  FAIL  timed out"); app.exit(1); }, 300000).unref?.();
+  // off-screen rendering: a window parked off the desktop never paints, so its
+  // animation frames and transitions (which the shelf runs on) never happen
+  const win = new BrowserWindow({ width: 1600, height: 940, show: false, useContentSize: true, webPreferences: { backgroundThrottling: false, offscreen: true } });
+  win.webContents.setFrameRate(30);
+  const run = (js) => win.webContents.executeJavaScript(js, true);
+  const base = `http://127.0.0.1:${server.address().port}`;
+  const shot = async (name) => {
+    if (!SHOTS) return;
+    try { fs.mkdirSync(SHOTS, { recursive: true }); fs.writeFileSync(path.join(SHOTS, `${name}.png`), (await win.webContents.capturePage()).toPNG()); }
+    catch (e) { console.log(`  (no screenshot for ${name}: ${e.message})`); }
+  };
+  const go = async (p) => {
+    await win.loadURL(base + p);
+    for (let i = 0; i < 120; i++) { if (await run("!!document.getElementById('bcshelf')").catch(() => false)) break; await wait(250); }
+    await wait(900);
+    await run(HELP);
+  };
+  try {
+    // ------------------------------------------------------------ /models
+    await go("/models/");
+    let r = await run(`({ q: location.search, balls: document.querySelectorAll("#bcshelf .ball").length,
+      parts: getComputedStyle(document.getElementById("shelf") || document.body).position, pose: __sh.pose() })`);
+    check("/models/ lands on ?shelf=models", r.q.includes("shelf=models"), r.q);
+    check("19 category balls (18 categories + generators)", r.balls === 19, r.balls);
+    check("the app's own #shelf card is untouched by the shelf's styles", r.parts !== "fixed", r.parts);
+    check("Breppy says hello at rest", r.pose === "hello", r.pose);
+    r = await run(`Promise.all(["./breppy.js", "./shelf.js", "./welcome.js"].map((f) => import(f))).then(() => "ok", (e) => String(e))`);
+    check("Breppy's and the shelf's modules load", r === "ok", r);
+    await shot("01-models-web");
+
+    // Breppy changes for the area the pointer is in, through an in-between move
+    await run(`(() => { const b = __sh.ball("Bathroom"); const [x, y] = __sh.centre(b); __sh.move(800, 470); __sh.move((800 + x) / 2, (470 + y) / 2); __sh.move(x - 70, y); return true; })()`);
+    await wait(900);
+    r = await run("__sh.pose()");
+    check("near Bathroom he is a periscope (via the sub dive)", r === "periscope", r);
+    await run(`(() => { const b = __sh.ball("Car & bike"); const [x, y] = __sh.centre(b); __sh.move(x + 80, y + 30); __sh.move(x + 70, y + 20); return true; })()`);
+    await wait(900);
+    r = await run("__sh.pose()");
+    check("near Car & bike he is a monster truck", r === "monster-truck", r);
+
+    // a bloom
+    await run(`__sh.enter(__sh.ball("Kitchen")); true`);
+    await wait(1400);
+    r = await run(`(() => { const n = [...document.querySelectorAll("#bcshelf .node.on")];
+      return { n: n.length, art: n.filter((e) => e.querySelector(".th .v").getAttribute("d")).length,
+        hidden: n.filter((e) => (e.querySelector(".th .h").getAttribute("d") || "").length).length, overlaps: __sh.overlaps() }; })()`);
+    check("Kitchen flies out its 13 models", r.n === 13, r.n);
+    check("every one has its line drawing", r.art === 13, r.art);
+    check("some show hidden lines", r.hidden > 0, r.hidden);
+    check("no label overlaps another label or the ball", r.overlaps.length === 0, r.overlaps.join(", "));
+    await shot("02-kitchen-bloom");
+    for (const cat of ["Garden", "Generators", "Desk", "Accessibility"]) {
+      await run(`__sh.move(5, 900); true`); await wait(500);
+      await run(`__sh.enter(__sh.ball(${JSON.stringify(cat)})); true`); await wait(1200);
+      r = await run("__sh.overlaps()");
+      check(`${cat}: no label overlaps`, r.length === 0, r.join(", "));
+    }
+    // the sequence from a review: Kids & toys, away, then Home repair
+    await run(`__sh.move(5, 900); true`); await wait(500);
+    await run(`__sh.enter(__sh.ball("Kids & toys")); true`); await wait(1200);
+    await run(`__sh.move(5, 900); true`); await wait(700);
+    await run(`__sh.enter(__sh.ball("Home repair")); true`); await wait(1400);
+    r = await run(`[...document.querySelectorAll("#bcshelf .node")].filter((n) => !n.classList.contains("on") && +getComputedStyle(n).opacity > 0.01).length`);
+    check("Kids & toys' models are gone once Home repair opens", r === 0, r);
+    await shot("02b-home-after-kids");
+    await run(`__sh.move(5, 900); true`); await wait(500);
+    await run(`__sh.enter(__sh.ball("Kitchen")); true`); await wait(1200);
+
+    // a card
+    await run(`(() => { const nd = [...document.querySelectorAll("#bcshelf .node.on")].find((e) => e.querySelector(".nl").textContent === "Citrus juicer");
+      const [x, y] = __sh.centre(nd.querySelector(".nc")); __sh.move(x + 1, y); __sh.move(x, y); return true; })()`);
+    await wait(900);
+    r = await run(`({ sel: document.querySelector("#bcshelf .node.sel .nl")?.textContent, big: document.querySelector("#bcshelf .sh-big").classList.contains("on"),
+      away: document.querySelectorAll("#bcshelf .ball.away").length, w: document.querySelector("#bcshelf .node.sel .nc")?.getBoundingClientRect().width })`);
+    check("hovering Citrus juicer grows it into its card", r.sel === "Citrus juicer" && r.w > 200, JSON.stringify(r));
+    check("the model is drawn big on the background", r.big);
+    const ghosts = await run(`[...document.querySelectorAll("#bcshelf .node:not(.on)")].filter((n) => +getComputedStyle(n).opacity > 0.01).length`);
+    check("models of balls opened earlier stay hidden", ghosts === 0, ghosts);
+    const dim = await run(`getComputedStyle(document.querySelector("#bcshelf .sh-dim")).opacity`);
+    check("the background dims behind the card", +dim > 0.3, dim);
+    check("balls in the way of the bloom and card step back", r.away > 0, r.away);
+    await run(`(() => { const c = document.querySelector("#bcshelf .node.sel .nc"); const [x, y] = __sh.centre(c); __sh.move(x, y); return true; })()`);
+    await wait(500);
+    r = await run(`document.querySelector("#bcshelf .node.sel .nl")?.textContent`);
+    check("the card stays while the pointer is on it", r === "Citrus juicer", r);
+    r = await run("__sh.overlaps()");
+    check("the card covers no model's name", r.length === 0, r.join(", "));
+    await shot("03-kitchen-card");
+    await run(`(() => { const nd = [...document.querySelectorAll("#bcshelf .node.on:not(.sel)")].find((e) => e.querySelector(".nl").textContent === "Mug tree");
+      const [x, y] = __sh.centre(nd.querySelector(".nc")); __sh.move(x + 2, y); __sh.move(x, y); return true; })()`);
+    await wait(900);
+    r = await run(`document.querySelector("#bcshelf .node.sel .nl")?.textContent`);
+    check("heading for Mug tree hands the card over", r === "Mug tree", r);
+
+    // the list
+    await run(`__sh.ball("Kitchen").click(); true`);
+    await wait(1200);
+    r = await run(`({ rows: document.querySelectorAll("#bcshelf .row").length, on: document.querySelector("#bcshelf .sh-list").classList.contains("on"),
+      listed: !!document.querySelector("#bcshelf .ball.listed"), focus: document.activeElement?.classList.contains("row") })`);
+    check("clicking Kitchen turns it into a list of 13", r.rows === 13 && r.on, JSON.stringify(r));
+    check("the ball waits at the side", r.listed);
+    check("the first row has the keyboard focus", r.focus);
+    await run(`(() => { const r = document.querySelectorAll("#bcshelf .row")[2]; r.dispatchEvent(new PointerEvent("pointerenter", { pointerType: "mouse" })); return true; })()`);
+    await wait(600);
+    await shot("04-kitchen-list");
+    const backToWeb = async (how, js) => {
+      await run(js); await wait(900);
+      const s = await run(`({ on: document.querySelector("#bcshelf .sh-list").classList.contains("on"), balls: document.querySelectorAll("#bcshelf .ball:not(.gone)").length,
+        arrow: document.querySelector("#bcshelf .sh-back").classList.contains("on") })`);
+      check(`${how} goes back to the web`, !s.on && s.balls === 19 && !s.arrow, JSON.stringify(s));
+    };
+    r = await run(`(() => { const b = document.querySelector("#bcshelf .sh-back"); const r = b.getBoundingClientRect(); return { on: b.classList.contains("on"), x: r.left, y: r.top }; })()`);
+    check("a back arrow shows at the top left", r.on && r.x < 40 && r.y < 90, JSON.stringify(r));
+    await backToWeb("Escape", `dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
+    await run(`__sh.ball("Kitchen").click(); true`); await wait(1000);
+    await backToWeb("the back arrow", `(() => { const b = document.querySelector("#bcshelf .sh-back"); const [x, y] = __sh.centre(b);
+      document.elementFromPoint(x, y).click(); return true; })()`);
+    await run(`__sh.ball("Kitchen").click(); true`); await wait(1000);
+    await backToWeb('"back to all" under the ball', `(() => { const b = document.querySelector("#bcshelf .ball.listed .back"); const [x, y] = __sh.centre(b);
+      document.elementFromPoint(x, y).click(); return true; })()`);
+    await run(`(() => { const q = document.querySelector("#bcshelf .sh-search input"); q.value = "hook"; q.dispatchEvent(new Event("input"));
+      q.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" })); return true; })()`);
+    await wait(1200);
+    r = await run(`({ rows: document.querySelectorAll("#bcshelf .row").length, h: document.querySelector("#bcshelf .sh-list h2")?.textContent })`);
+    check("Enter in the search lists the matches", r.rows >= 4 && r.h === '"hook"', JSON.stringify(r));
+    await shot("05-search-hook");
+
+    // a pick: a row flushes the design onto the plate
+    await run(`(() => { const r = [...document.querySelectorAll("#bcshelf .row")].find((e) => /Coat hook/.test(e.textContent)) || document.querySelector("#bcshelf .row"); r.click(); return r.dataset.id; })()`);
+    await wait(500);
+    await shot("06-flush");
+    let gone = false;
+    for (let i = 0; i < 40 && !gone; i++) { await wait(250); gone = await run(`!document.getElementById("bcshelf")`); }
+    await wait(2500);
+    r = await run(`({ q: location.search, head: (document.getElementById("code")?.value || "").split("\\n").find((l) => /catalog:/.test(l)) || "" })`);
+    check("the shelf goes once the pick is made", gone);
+    check("the design is on the plate", /From the BREPcode catalog: [a-z-]*hook/.test(r.head), r.head);
+    check("the address loses ?shelf", !r.q.includes("shelf"), r.q);
+    r = await run(`({ editor: document.getElementById("panel").classList.contains("open"), params: document.getElementById("params").classList.contains("open") })`);
+    check("its sliders come forward, not the code", !r.editor && r.params, JSON.stringify(r));
+    await shot("07-picked-on-plate");
+
+    // ------------------------------------------------------------ /access, /accessibility
+    await go("/accessibility/");
+    r = await run(`({ q: location.search, balls: [...document.querySelectorAll("#bcshelf .ball .lbl")].map((l) => l.firstChild.textContent),
+      tab: document.querySelector('#bcshelf .sh-tabs [aria-current="page"]')?.dataset.p })`);
+    check("/accessibility/ opens the Access shelf", r.q.includes("shelf=access") && r.tab === "access", JSON.stringify(r));
+    check("Access has its four groups", r.balls.join() === "Grip & hold,Open & turn,Dress & get around,Meals, meds & bottles", r.balls.join());
+    await run(`__sh.enter(__sh.ball("Meals, meds & bottles")); true`); await wait(1200);
+    r = await run("__sh.overlaps()");
+    check("Access bloom: no label overlaps", r.length === 0, r.join(", "));
+    await shot("08-access");
+
+    // ------------------------------------------------------------ /lab
+    await go("/lab/");
+    r = await run("__sh.pose()");
+    check("on /lab Breppy wears his safety goggles", r === "goggles", r);
+    await shot("09-lab");
+    await run(`__sh.enter(__sh.ball("Racks")); true`); await wait(1200);
+    await run(`(() => { const nd = [...document.querySelectorAll("#bcshelf .node.on")].find((e) => e.querySelector(".nl").textContent === "Tube rack");
+      nd.querySelector(".nc").click(); return true; })()`);
+    gone = false;
+    for (let i = 0; i < 40 && !gone; i++) { await wait(250); gone = await run(`!document.getElementById("bcshelf")`); }
+    await wait(1500);
+    r = await run(`({ open: document.getElementById("toolapp")?.classList.contains("open"), tool: document.getElementById("toolapp-frame")?.dataset.tool })`);
+    check("the tube rack opens its own window", gone && r.open && r.tool === "tuberack", JSON.stringify(r));
+
+    // ------------------------------------------------------------ a phone
+    win.setContentSize(390, 844);
+    await go("/models/");
+    r = await run(`({ narrow: document.getElementById("bcshelf").classList.contains("narrow"),
+      inView: [...document.querySelectorAll("#bcshelf .ball")].every((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }) })`);
+    check("a phone gets the grid", r.narrow && r.inView, JSON.stringify(r));
+    await shot("10-phone-grid");
+    await run(`__sh.ball("Accessibility").click(); true`); await wait(1200);
+    r = await run(`({ rows: document.querySelectorAll("#bcshelf .row").length, w: document.querySelector("#bcshelf .sh-list").getBoundingClientRect().width })`);
+    check("a tap goes straight to the list, full width", r.rows === 14 && r.w > 340, JSON.stringify(r));
+    await shot("11-phone-list");
+  } catch (e) {
+    check("no exceptions", false, e.stack || e);
+  }
+  console.log(`\n${pass} passed, ${fail} failed`);
+  server.close(); app.exit(fail ? 1 : 0);
+}));

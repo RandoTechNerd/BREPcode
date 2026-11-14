@@ -71,7 +71,7 @@ export const SPOTS = [
     more: DESIGN_MORE,
     words: ["design mode", "sketch", "draw", "push pull", "push and pull", "design"] },
   { id: "tools-btn", name: "Toolbox", tip: "Drill, support fins, texture, QR codes, stretch, thicken: tools that change the model, and lots of pre-made models and parts.", via: "open-btn",
-    more: "<b>Tools for a part</b>: drill a hole, measure, support fins, FizzCore bubble infill, surface texture, photo emboss, place an image, QR and DataMatrix codes, and a tool insert from a photo. <b>Ready-made</b>: the parts shelf (hinges, snaps, vents, standoffs and every shared model), a Gridfinity grid, the case builder, the makeup tray, the cookie cutter, the Lab (tube rack, funnel holder) and Accessible models (eye drop squeezer, jar opener, key turner and more).",
+    more: "<b>Tools for a part</b>: drill a hole, measure, support fins, FizzCore bubble infill, surface texture, photo emboss, place an image, QR and DataMatrix codes, and a tool insert from a photo. <b>Ready-made</b>: the parts shelf (hinges, snaps, vents, standoffs and every shared model), a Gridfinity grid, the case builder, the makeup tray, the cookie cutter, the Lab (tube rack, funnel holder) and Accessible models (eye drop squeezer, jar opener, key turner and more). <button class='bp-link' data-shelf='models'>Browse every model</button>",
     words: ["toolbox", "tools", "drill", "fins", "texture", "knurl", "qr", "stretch", "thicken"] },
   { id: "neg-btn", name: "Cut-out outlines", tip: "The dashed box shows every hole and cut-out (the subtracted shapes) as a dashed ghost inside the part. Click a ghost to select that hole.", via: "open-btn",
     words: ["dashed", "dashed box", "negative", "holes", "cut out", "cutout", "subtracted", "ghost"] },
@@ -188,6 +188,9 @@ export function doRoute(t) {
 }
 
 const LAUNCH = /^(launch|blast ?off|rocket|to space|to the moon|3,? ?2,? ?1|lift ?off)!*$/i;
+// "show me all the models", "the accessibility stuff", "lab generators": the shelves
+const SHELF = /\b(browse|every model|all (the |of the )?(models|parts|designs|generators)|(the )?catalog(ue)?|(accessibility|accessible|access|lab) (stuff|models|parts|tools|things|generators|shelf|page))\b/i;
+export const shelfPage = (t) => (/\blab\b/i.test(t) ? "lab" : /\baccess/i.test(t) ? "access" : "models");
 const FILE = /\b(upload|import|open (an |my )?(stl|3mf|obj|file)|drop (an |my )?stl|my stl|fix (an |my )?stl)\b/i;
 
 const words = (t) => ` ${t.toLowerCase().replace(/[^a-z0-9+#' -]/g, " ").replace(/\s+/g, " ")} `;
@@ -202,6 +205,7 @@ export function route(text) {
   const d = doRoute(t);
   if (d) return { kind: "do", ...d };
   if (TOUR.test(t)) return { kind: "tour" };
+  if (SHELF.test(t)) return { kind: "shelf", page: shelfPage(t) };
   if (FILE.test(t)) return { kind: "file" };
   const isQ = QUESTION.test(t) || /\?\s*$/.test(t);
   if (MAKEISH.test(t) && !isQ) return { kind: "make", text: t };
@@ -541,6 +545,7 @@ async function act(res, text, ctx) {
   if (res.kind === "launch") return launch(ctx);
   if (res.kind === "do") return doIt(res, ctx);
   if (res.kind === "tour") return leave(() => hooks.startTour?.());
+  if (res.kind === "shelf") return leave(() => window.brepscript?.openShelf?.(res.page));
   if (res.kind === "file") return ctx.stay ? hooks.pickFile?.() : leave(() => hooks.pickFile?.());
   // out on screen, he stays and points; from settings, the card gets out of the way first
   if (res.kind === "spot") return ctx.stay ? walkTo(res.spot) : leave(() => walkTo(res.spot));
@@ -1027,6 +1032,8 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
   boat.addEventListener("pointercancel", endDrag);
 
   bubble.addEventListener("click", (e) => {
+    const sh = e.target.closest("[data-shelf]");
+    if (sh) { window.brepscript?.openShelf?.(sh.dataset.shelf); return; }
     const b = e.target.closest("[data-more]");
     if (b) { const sp = spot(b.dataset.more); if (sp?.more) say(sp.more); relayout(); }
   });

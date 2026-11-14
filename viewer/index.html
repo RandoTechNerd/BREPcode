@@ -22292,6 +22292,63 @@ let SIMPLIFY_TARGET = 10000;
       }
       return hit;
     }
+    // brepcode.com/models, /access (or /accessibility) and /lab (folders
+    // bouncing to ?shelf=<page>): the shelves, drawn over the app by shelf.js
+    // while the kernel loads. The flag stays on the address while the shelf is
+    // up (a reload shows it again) and comes off when a model is picked or the
+    // shelf is closed.
+    const SHELF_PAGES = { models: "models", access: "access", accessibility: "access", lab: "lab" };
+    function shelfRequested() {
+      for (const L of hostLocations()) {
+        const m = /[?&]shelf=([a-z]+)/i.exec(L.search) || /^#shelf=([a-z]+)$/i.exec(L.hash);
+        if (m && SHELF_PAGES[m[1].toLowerCase()]) return SHELF_PAGES[m[1].toLowerCase()];
+      }
+      return null;
+    }
+    function shelfAddress(page) {
+      for (const L of hostLocations()) {
+        try {
+          const u = new URL(L.href);
+          if (page) u.searchParams.set("shelf", page); else u.searchParams.delete("shelf");
+          if (/^#shelf=/i.test(u.hash)) u.hash = "";
+          (L === location ? window : window.parent).history.replaceState(null, "", u.pathname + u.search + u.hash);
+        } catch { /* cross-origin frame */ }
+      }
+    }
+    // A shelf pick: a catalog design goes on the plate with its sliders; a
+    // generator opens its own window, the way its Toolbox row does.
+    async function openShelfModel(id) {
+      if (id === "g-cutter") return window.brepscript.openCutterDoor?.();
+      if (id === "g-squeezer") return openSqueezer();
+      if (id === "g-makeup") return openMakeupTray();
+      if (id === "g-tuberack") return openToolApp("tuberack");
+      if (id === "g-funnel") return openToolApp("funnel");
+      const [cat, schema] = await Promise.all([import("../src/catalog/index.js"), import("../src/catalog/schema.js")]);
+      const fam = cat.familyById(id);
+      if (!fam) return;
+      // they came for a thing, not for code: the design goes on the plate and
+      // its sliders come forward (where there is room), not the editor
+      quietEditor = true;
+      if (modeSwitch.mode !== "code") modeSwitch.setMode("code");
+      code.value = schema.familyCode(fam, schema.resolveParams(fam, {}).values);
+      pushHistory();
+      modelName = fam.title.slice(0, 60); ownName(modelName); paintName();
+      const built = rebuild();
+      if (roomForHomes() && !paramsCard.classList.contains("open")) { toggleCard(paramsCard, paramsBtn, true); }
+      await built;
+      refreshParams(true);
+    }
+    async function openShelf(page = "models") {
+      let S;
+      try { S = await import("./shelf.js"); } catch (e) { console.warn("shelf did not load", e); return; }
+      shelfAddress(page);
+      S.showShelf(page, {
+        open: async (id) => { shelfAddress(null); await openShelfModel(id); },
+        close: () => shelfAddress(null),
+        setPage: (p) => shelfAddress(p),
+      });
+    }
+    window.brepscript.openShelf = (page) => openShelf(SHELF_PAGES[page] || "models");
     // The editor normally comes forward when the chat builds something. Not
     // for someone who came in through the quick door or an ?ask= link: they
     // asked for a thing, not for code, and the sliders and the chat are the
@@ -30278,6 +30335,9 @@ ${SC.describeSelectionContext(anchor)}` : "");
     } else if (!urlCarriesModel() && seedStarterRequested()) {
       // brepcode.com/seedstarter: the seed starter, built, with its chooser
       openSeedStarter();
+    } else if (!urlCarriesModel() && shelfRequested()) {
+      // brepcode.com/models, /access, /lab: the shelf is the front door
+      openShelf(shelfRequested());
     } else if (!urlCarriesModel() && makeRequested()) {
       // The quick door: at once, not after the welcome card's 700 ms. It is
       // the first thing this visitor sees, and on brepcode.com/make the host

@@ -1,0 +1,846 @@
+// The shelves: brepcode.com/models (every design), /access (accessibility
+// generators and parts) and /lab (lab generators and parts), drawn over the
+// app while the kernel loads (started by ?shelf=models|access|lab, see
+// index.html). A web of category balls round Breppy: hover one and its models
+// fly out round it; hover a model and that little ball grows into its card,
+// with the model drawn big in white on the background; click a card (or a
+// model) and Breppy flushes it through to the plate. Click a category ball and
+// it turns into a stacked list with the ball waiting at the side. On a phone
+// (no hover) a tap on a ball goes straight to its list.
+//
+// The line drawings are the designs' own edges (tools/shelf-art.mjs), fetched
+// per category only when a ball opens. Breppy changes pose for the area the
+// pointer is in (each ball owns the space nearest it), through an in-between
+// move when the kind of pose changes (he dives before the periscope, speeds off
+// before he flies or drives).
+//
+// hooks: { open(id) -> Promise, close(), setPage(key) }  id is a catalog family
+// id or one of the generator ids below (g-...).
+
+import { FAMILIES, CATEGORIES } from "../src/catalog/index.js";
+
+const GEN = [
+  { id: "g-cutter", title: "Cookie cutter studio", summary: "any shape or photo into a cutter, stamp, stencil or roller.",
+    d: "M50 12L59 34L83 35L64 50L71 74L50 60L29 74L36 50L17 35L41 34Z M50 22L57 38L74 39L61 50L66 66L50 56L34 66L39 50L26 39L43 38Z M17 35L17 43L36 58 M83 35L83 43L64 58 M29 74L29 82L50 68L71 82L71 74" },
+  { id: "g-squeezer", title: "Bottle squeezer", summary: "a lever squeezer sized to any bottle: eye drops, glue, ointment, sauce. Easy on weak or shaky hands.",
+    d: "M46 12L54 12L56 24L44 24Z M42 24L58 24L62 36L62 82Q62 88 56 88L44 88Q38 88 38 82L38 36Z M38 50L18 44L16 52L38 62 M62 50L82 44L84 52L62 62 M18 44Q12 60 22 70L38 72 M82 44Q88 60 78 70L62 72" },
+  { id: "g-tuberack", title: "Tube rack", summary: "organic or classic racks for any tube size, count and spacing.",
+    d: "M10 60L50 40L90 60L50 80Z M10 60L10 68L50 88L90 68L90 60 M50 80L50 88 M30 56a5 2.5 0 1 0 0.1 0 M42 50a5 2.5 0 1 0 0.1 0 M54 44a5 2.5 0 1 0 0.1 0 M42 62a5 2.5 0 1 0 0.1 0 M54 56a5 2.5 0 1 0 0.1 0 M66 50a5 2.5 0 1 0 0.1 0 M54 68a5 2.5 0 1 0 0.1 0 M66 62a5 2.5 0 1 0 0.1 0 M78 56a5 2.5 0 1 0 0.1 0 M37 50L37 18Q42 14 47 18L47 50 M49 44L49 12Q54 8 59 12L59 44 M61 50L61 22Q66 18 71 22L71 50" },
+  { id: "g-funnel", title: "Trash can funnel", summary: "a funnel holder that hooks over a waste can rim, sized to your can and your funnel. Pour hands-free.",
+    d: "M18 46a32 9 0 1 0 64 0a32 9 0 1 0 -64 0 M18 46L24 90L76 90L82 46 M24 90a26 5 0 0 0 52 0 M30 24a20 6 0 1 0 40 0a20 6 0 1 0 -40 0 M30 24L46 52L46 66L54 66L54 52L70 24 M24 40L34 36L34 50L24 54Z M76 40L66 36L66 50L76 54Z M34 43L44 46 M66 43L56 46" },
+  { id: "g-makeup", title: "Makeup tray", summary: "a drawer or desk tray laid out around your own brushes and pots.",
+    d: "M8 52L50 30L92 52L50 74Z M8 52L8 62L50 84L92 62L92 52 M50 74L50 84 M29 41L71 63 M50 30L50 52L29 63 M60 46L82 46 M24 56a6 3 0 1 0 .1 0 M70 58a5 2.5 0 1 0 .1 0" },
+];
+export const GENERATOR_IDS = GEN.map((g) => g.id);
+
+const SHORT = { desk: "Desk", wall: "Wall", storage: "Storage", kitchen: "Kitchen", bathroom: "Bathroom", garage: "Garage", garden: "Garden",
+  electronics: "Electronics", home: "Home repair", fitness: "Fitness", gaming: "Gaming", pets: "Pets", travel: "Travel", kids: "Kids & toys",
+  printer: "3D printer", vehicle: "Car & bike", decor: "Decor", access: "Accessibility" };
+const HUE = { desk: 200, wall: 28, storage: 45, kitchen: 10, bathroom: 188, garage: 220, garden: 120, electronics: 255, home: 35, fitness: 345,
+  gaming: 280, pets: 330, travel: 160, kids: 50, printer: 175, vehicle: 230, decor: 300, access: 268, tools: 172,
+  grip: 268, open: 300, daily: 235, eat: 330, racks: 190, pour: 210, caps: 165, bench: 230, search: 186 };
+// what Breppy turns into in each ball's area
+const POSE = { vehicle: "monster-truck", travel: "seaplane", bathroom: "periscope", storage: "sub-dive", garage: "towtruck", kitchen: "fish-catch",
+  pets: "fish-toss", garden: "paddle", fitness: "flip", kids: "surfboard", gaming: "headset", decor: "love", electronics: "rocket", access: "starry",
+  desk: "thinking", wall: "sly", home: "toot", printer: "determined", tools: "launch",
+  grip: "happy", open: "determined", daily: "wink", eat: "love", racks: "goggles", pour: "goggles", caps: "goggles", bench: "goggles", search: "thinking" };
+const RESTING = { lab: "goggles" };          // on /lab he keeps his safety goggles on
+const KIND = { "monster-truck": "land", towtruck: "land", seaplane: "air", rocket: "air", launch: "air", flip: "air",
+  paddle: "water", "fish-catch": "water", "fish-toss": "water", surfboard: "water", "sub-dive": "under", periscope: "under" };
+
+// constellation icons: polylines in a 100 box, their corners drawn as stars
+const ring = (cx, cy, r, n, a0 = -90) => Array.from({ length: n }, (_, i) => [cx + r * Math.cos((a0 + i * 360 / n) * Math.PI / 180), cy + r * Math.sin((a0 + i * 360 / n) * Math.PI / 180)]);
+const P = (s, closed) => ({ p: typeof s === "string" ? s.trim().split(/\s+/).map((t) => t.split(",").map(Number)) : s, closed });
+const ICON = {
+  tools: [P("50,12 59,36 84,37 64,52 71,77 50,63 29,77 36,52 16,37 41,36", 1)],
+  desk: [P("18,24 82,24 82,62 18,62", 1), P("50,62 50,76"), P("34,80 66,80")],
+  wall: [P("50,14 50,56 45,70 33,72 27,62"), P("42,14 58,14")],
+  storage: [P("28,38 50,27 72,38 50,49", 1), P("28,38 28,64 50,76 72,64 72,38"), P("50,49 50,76")],
+  kitchen: [P("28,32 62,32 60,76 30,76", 1), P("62,42 75,46 74,62 61,66")],
+  bathroom: [P("50,14 66,46 64,64 50,76 36,64 34,46", 1)],
+  garage: [P("26,76 58,44"), P("58,44 56,28 66,22 68,34 78,36 72,46", 1)],
+  garden: [P("24,78 34,46 54,28 80,20 72,48 54,66", 1), P("24,78 62,38")],
+  electronics: [P("58,12 36,50 50,50 42,88 66,42 52,42", 1)],
+  home: [P("24,50 50,26 76,50"), P("31,46 31,78 69,78 69,46"), P("45,78 45,62 55,62 55,78")],
+  fitness: [P("18,40 18,60"), P("27,32 27,68"), P("27,50 73,50"), P("73,32 73,68"), P("82,40 82,60")],
+  gaming: [P("24,40 76,40 84,64 72,70 62,58 38,58 28,70 16,64", 1), P("30,49 40,49"), P("35,44 35,54")],
+  pets: [P("38,58 62,58 68,72 50,80 32,72", 1), P("30,44"), P("42,34"), P("58,34"), P("70,44")],
+  travel: [P("14,74 38,34 52,54 64,40 86,74", 1), P("38,34 42,42")],
+  kids: [P("50,16 70,42 50,70 30,42", 1), P("30,42 70,42"), P("50,16 50,70"), P("50,70 44,80 56,86 50,94")],
+  printer: [P("36,20 64,20 64,44 56,54 44,54 36,44", 1), P("50,54 50,62"), P("22,76 78,76")],
+  vehicle: [P(ring(30, 64, 13, 7), 1), P(ring(72, 64, 13, 7), 1), P("30,64 46,44 64,44 72,64"), P("46,44 52,64 30,64"), P("52,64 64,44")],
+  decor: [P("50,14 70,44 60,44 76,70 24,70 40,44 30,44", 1), P("46,70 46,82 54,82 54,70")],
+  access: [P("50,78 24,52 26,32 40,25 50,36 60,25 74,32 76,52", 1)],
+  grip: [P("30,80 30,46 38,40 38,62"), P("38,40 46,30 46,60"), P("46,30 56,30 56,60"), P("56,32 66,36 66,62 56,80")],
+  open: [P(ring(50, 52, 24, 8), 1), P("50,52 68,34"), P("62,32 70,32 70,40")],
+  daily: [P("34,20 44,26 56,26 66,20 82,34 72,44 68,40 68,80 32,80 32,40 28,44 18,34", 1)],
+  eat: [P("32,16 32,40 38,46 38,84"), P("26,16 26,38"), P("38,16 38,38"), P("64,16 72,28 70,42 64,46 58,42 56,28", 1), P("64,46 64,84")],
+  racks: [P("16,62 84,62"), P("16,72 84,72"), P("30,30 30,72"), P("50,22 50,72"), P("70,30 70,72")],
+  pour: [P("20,26 80,26 56,56 56,82 44,82 44,56", 1)],
+  caps: [P("26,40 74,40 74,72 26,72", 1), P("34,40 34,72"), P("42,40 42,72"), P("50,40 50,72"), P("58,40 58,72"), P("66,40 66,72"), P("40,40 40,28 60,28 60,40")],
+  bench: [P("22,30 62,30 80,50 62,70 22,70", 1), P(ring(34, 50, 5, 5), 1)],
+  search: [P(ring(42, 42, 22, 8), 1), P("58,58 80,80")],
+};
+function conSVG(key) {
+  let lines = "", stars = "";
+  const seen = new Set();
+  for (const { p, closed } of ICON[key] || ICON.tools) {
+    for (let i = 0; i < p.length - (closed ? 0 : 1); i++) { const a = p[i], b = p[(i + 1) % p.length]; lines += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>`; }
+    for (const q of p) { const k = q.map(Math.round).join(); if (seen.has(k)) continue; seen.add(k); stars += `<circle cx="${q[0]}" cy="${q[1]}" r="${2 + (seen.size % 3) * .6}"/>`; }
+  }
+  return `<svg class="con" viewBox="0 0 100 100" aria-hidden="true">${lines}${stars}</svg>`;
+}
+
+// every model the shelves know: the catalog's families and the generators
+const MODELS = new Map();
+for (const f of FAMILIES) MODELS.set(f.id, { id: f.id, cat: f.category, title: f.title, summary: f.summary || "" });
+for (const g of GEN) MODELS.set(g.id, { ...g, gen: true, cat: "tools" });
+
+export const PAGES = {
+  models: { title: "Every model", sub: () => `${MODELS.size} parts, every size a slider`,
+    groups: () => [{ key: "tools", label: "Generators", ids: GENERATOR_IDS },
+      ...Object.keys(CATEGORIES).map((k) => ({ key: k, label: SHORT[k] || CATEGORIES[k], ids: FAMILIES.filter((f) => f.category === k).map((f) => f.id) }))],
+    say: "Hover a ball to open it up. Click one to see the whole list." },
+  access: { title: "Access", sub: () => "tools for easier daily living",
+    groups: () => [
+      { key: "grip", label: "Grip & hold", ids: ["utensil-grip", "cup-handle", "phone-grip", "card-hand-holder", "pull-loop"] },
+      { key: "open", label: "Open & turn", ids: ["jar-opener", "key-turner", "knob-lever"] },
+      { key: "daily", label: "Dress & get around", ids: ["button-hook", "sock-aid", "cane-holder", "page-holder"] },
+      { key: "eat", label: "Meals, meds & bottles", ids: ["plate-guard", "pill-splitter", "g-squeezer"] }],
+    say: "Everything here is sized to a person, not a shelf. Tell me your grip or bottle and I'll fit it." },
+  lab: { title: "Lab", sub: () => "racks, holders and bench helpers",
+    groups: () => [
+      { key: "racks", label: "Racks", ids: ["g-tuberack", "capsule-tube", "swab-jar"] },
+      { key: "pour", label: "Pour & waste", ids: ["g-funnel", "g-squeezer", "drain-strainer"] },
+      { key: "caps", label: "Caps & bottles", ids: ["bottle-rack", "capsule-tube"] },
+      { key: "bench", label: "Bench & labels", ids: ["label-holder", "stackable-bin", "drawer-divider", "cable-tag"] }],
+    say: "Racks and holders sized to your own tubes. The trash can funnel is in Pour & waste." },
+};
+
+const CSS = `
+/* over every window, the loading card and the corner cube (155000); under the case builder sheet (160000) and the update bar */
+#bcshelf { position: fixed; inset: 0; z-index: 156000; color: #e9eefb; font: 14px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; overflow: hidden;
+  background: radial-gradient(60vmax 50vmax at 18% 20%, rgba(60,200,189,.16), transparent 60%), radial-gradient(55vmax 45vmax at 85% 80%, rgba(155,123,255,.18), transparent 60%),
+    linear-gradient(180deg, #101a2e, #070b16); transition: opacity .35s; --teal: #3cc8bd; --dim: #8ea0c0; }
+#bcshelf.bye { opacity: 0; pointer-events: none; }
+#bcshelf * { box-sizing: border-box; }
+#bcshelf .sh-glit { position: absolute; inset: 0; pointer-events: none; opacity: .55; }
+/* a model picked: the background drops back so the card and its drawing stand out */
+#bcshelf .sh-dim { position: absolute; inset: 0; pointer-events: none; background: #02040a; opacity: 0; transition: opacity .35s; }
+#bcshelf.focus .sh-dim { opacity: .45; }
+#bcshelf .sh-top { position: absolute; top: 0; left: 0; right: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 18px; padding: 10px 20px; z-index: 50; }
+#bcshelf .sh-logo { font-weight: 800; font-size: 19px; white-space: nowrap; }
+#bcshelf .sh-logo b { background: linear-gradient(90deg, #3cc8bd, #9b7bff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+#bcshelf .sh-tabs { display: flex; gap: 4px; padding: 4px; border-radius: 999px; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.08); }
+#bcshelf .sh-tabs button { color: var(--dim); background: none; border: 0; padding: 6px 14px; border-radius: 999px; font: 600 13px system-ui, sans-serif; white-space: nowrap; cursor: pointer; }
+#bcshelf .sh-tabs button:hover { color: #fff; }
+#bcshelf .sh-tabs button[aria-current="page"] { color: #0b1220; background: linear-gradient(90deg, #3cc8bd, #8fe9df); }
+#bcshelf .sh-tabs .u { opacity: .6; font-weight: 500; margin-left: 4px; }
+#bcshelf .sh-search { margin-left: auto; display: flex; align-items: center; gap: 8px; width: min(340px, 40vw); padding: 8px 14px; border-radius: 999px;
+  background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.12); }
+#bcshelf .sh-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; color: #e9eefb; font: inherit; }
+#bcshelf .sh-search input::placeholder { color: #8ea0c0; }
+#bcshelf .sh-x { flex: none; width: 36px; height: 36px; border-radius: 50%; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.06); color: #e9eefb;
+  font-size: 20px; line-height: 1; cursor: pointer; }
+#bcshelf .sh-x:hover { background: rgba(255,255,255,.14); }
+#bcshelf :focus-visible { outline: 2px solid #8fe9df; outline-offset: 3px; }
+#bcshelf .sh-stage { position: absolute; left: 0; right: 0; bottom: 0; top: 58px; transform-origin: 50% 50%; }
+#bcshelf.narrow .sh-stage { overflow-y: auto; overflow-x: hidden; }
+#bcshelf .sh-big { position: absolute; left: 0; top: 0; pointer-events: none; opacity: 0; transition: opacity .4s; overflow: visible; }
+#bcshelf .sh-big.on { opacity: 1; }
+#bcshelf .sh-big .v { stroke: rgba(255,255,255,.62); stroke-width: 1.3; fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+#bcshelf .sh-big .h { stroke: rgba(255,255,255,.2); stroke-width: .7; fill: none; vector-effect: non-scaling-stroke; filter: url(#sh-fuzz-big); }
+#bcshelf .sh-threads { position: absolute; left: 0; top: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; transition: opacity .3s; }
+#bcshelf .sh-threads line, #bcshelf .sh-threads path { stroke: rgba(180,200,255,.16); stroke-width: 1; fill: none; transition: opacity .35s, stroke .35s; }
+#bcshelf .sh-threads .hot { stroke: rgba(255,255,255,.42); }
+#bcshelf.narrow .sh-threads { display: none; }
+
+#bcshelf .ball { position: absolute; left: 0; top: 0; border-radius: 50%; cursor: pointer; transition: transform .5s cubic-bezier(.3,1.25,.5,1), opacity .35s, filter .35s;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.25), inset -10px -14px 30px rgba(0,0,0,.35), 0 10px 40px rgba(0,0,0,.45); }
+#bcshelf .ball::after { content: ""; position: absolute; left: 18%; top: 12%; width: 34%; height: 24%; border-radius: 50%;
+  background: radial-gradient(closest-side, rgba(255,255,255,.55), transparent); filter: blur(1px); pointer-events: none; }
+#bcshelf .ball .con { position: absolute; left: 22%; top: 22%; width: 56%; height: 56%; opacity: .42; transition: opacity .35s .1s; overflow: visible; pointer-events: none; }
+#bcshelf .ball .con line { stroke: rgba(255,255,255,.75); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
+#bcshelf .ball .con circle { fill: #fff; }
+#bcshelf .ball.open .con circle, #bcshelf .ball.listed .con circle { filter: drop-shadow(0 0 3px #fff); }
+#bcshelf .ball.open .con, #bcshelf .ball.listed .con, #bcshelf .ball:focus-visible .con { opacity: 1; }
+#bcshelf .ball .lbl { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 8px); width: 130px; font-weight: 650; font-size: 13px; text-align: center; line-height: 1.2;
+  text-shadow: 0 1px 6px rgba(0,0,0,.8); pointer-events: none; transition: opacity .3s; }
+#bcshelf .ball .lbl small { display: block; font-weight: 500; color: var(--dim); font-size: 11.5px; }
+#bcshelf .ball .back { position: absolute; left: 50%; top: 100%; transform: translate(-50%, 6px); white-space: nowrap; font: 600 10px system-ui, sans-serif; color: #8fe9df;
+  background: none; border: 0; padding: 4px 6px; border-radius: 8px; cursor: pointer; opacity: 0; transition: opacity .3s; pointer-events: none; }
+#bcshelf .ball.listed .back { opacity: 1; pointer-events: auto; }
+#bcshelf .ball .back:hover { background: rgba(255,255,255,.1); color: #fff; }
+#bcshelf .sh-back { position: absolute; left: 14px; top: 10px; z-index: 30; display: flex; align-items: center; gap: 6px; padding: 7px 12px 7px 9px; border-radius: 999px;
+  border: 1px solid rgba(255,255,255,.18); background: rgba(16,21,34,.85); color: #e9eefb; font: 600 13px system-ui, sans-serif; cursor: pointer;
+  opacity: 0; pointer-events: none; transform: translateX(-8px); transition: opacity .25s, transform .25s; }
+#bcshelf .sh-back.on { opacity: 1; pointer-events: auto; transform: none; }
+#bcshelf .sh-back:hover { background: rgba(40,52,78,.95); }
+#bcshelf .sh-back svg { flex: none; }
+#bcshelf .ball.dim { opacity: .14; filter: saturate(.4); }
+#bcshelf .ball.dim.away { opacity: .035; }
+#bcshelf .ball.gone { opacity: 0; pointer-events: none; }
+#bcshelf .ball.open .lbl, #bcshelf .ball.listed .lbl { opacity: 0; }
+#bcshelf .ball.match { box-shadow: inset 0 0 0 2px #fff, 0 0 0 6px rgba(255,255,255,.12), 0 0 40px rgba(255,255,255,.35); }
+
+#bcshelf .hub { position: absolute; left: 0; top: 0; transform: translate(-50%, -50%); text-align: center; pointer-events: none; transition: opacity .35s; width: 300px; }
+#bcshelf .hub.gone { opacity: 0; }
+#bcshelf .hub .bw { height: 116px; display: flex; align-items: flex-end; justify-content: center; transform-origin: 50% 100%; transition: transform .25s ease-out, opacity .3s; }
+#bcshelf .hub .bw.flip img { scale: -1 1; }
+#bcshelf .hub .bw img { transition: scale .25s; max-height: 116px; max-width: 240px; filter: drop-shadow(0 8px 16px rgba(0,0,0,.5)); animation: sh-alive 3.4s ease-in-out infinite; transform-origin: 50% 90%; }
+#bcshelf .hub .bw img.pop { animation: sh-pop .38s cubic-bezier(.3,1.6,.5,1), sh-alive 3.4s ease-in-out .38s infinite; }
+@keyframes sh-alive { 0%, 100% { transform: translateY(0) rotate(0) scale(1, 1); } 22% { transform: translateY(-7px) rotate(-3deg) scale(.98, 1.03); }
+  48% { transform: translateY(-2px) rotate(2deg) scale(1.02, .98); } 72% { transform: translateY(-8px) rotate(-1deg) scale(.99, 1.02); } }
+@keyframes sh-pop { 0% { transform: scale(.6) rotate(-8deg); } 100% { transform: scale(1) rotate(0); } }
+#bcshelf .hub .t { font-weight: 800; font-size: 22px; margin-top: 2px; }
+#bcshelf .hub .s { color: var(--dim); font-size: 13px; }
+#bcshelf .hub .bub { position: relative; margin: 12px auto 0; width: max-content; max-width: 260px; background: #f3f7ff; color: #0b1220; padding: 7px 12px;
+  border-radius: 12px; font-size: 12.5px; font-weight: 600; }
+#bcshelf .hub .bub::before { content: ""; position: absolute; left: 50%; top: -6px; margin-left: -6px; border: 6px solid transparent; border-top: 0; border-bottom-color: #f3f7ff; }
+#bcshelf.narrow .hub .bw { height: 84px; } #bcshelf.narrow .hub .bw img { max-height: 84px; }
+
+#bcshelf .node { position: absolute; left: 0; top: 0; width: 0; height: 0; transition: transform .5s cubic-bezier(.25,1.3,.45,1), opacity .3s; opacity: 0; pointer-events: none; }
+#bcshelf .node.on { opacity: 1; }
+#bcshelf .node.on .nc { pointer-events: auto; }
+#bcshelf .node .nb { position: absolute; left: 0; top: 0; transition: transform .18s ease-out; }
+#bcshelf .node .nc { position: absolute; left: -27px; top: -27px; width: 54px; height: 54px; border-radius: 27px; cursor: pointer; overflow: hidden; border: 0; padding: 0; color: inherit; font: inherit; text-align: left;
+  transition: left .42s cubic-bezier(.3,1.15,.5,1), top .42s cubic-bezier(.3,1.15,.5,1), width .42s cubic-bezier(.3,1.15,.5,1), height .42s cubic-bezier(.3,1.15,.5,1), border-radius .42s, box-shadow .2s;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.35), 0 6px 18px rgba(0,0,0,.45); }
+#bcshelf .node .th { position: absolute; left: 8px; top: 8px; width: 38px; height: 38px; transition: all .42s cubic-bezier(.3,1.15,.5,1); overflow: visible; }
+#bcshelf .th .v { stroke: #fff; stroke-width: 2.1; fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+#bcshelf .th .h { stroke: rgba(255,255,255,.4); stroke-width: .7; fill: none; vector-effect: non-scaling-stroke; filter: url(#sh-fuzz); opacity: 0; transition: opacity .3s .2s; }
+#bcshelf .th .g { stroke: rgba(255,255,255,.13); stroke-width: .6; fill: none; vector-effect: non-scaling-stroke; opacity: 0; transition: opacity .3s .2s; }
+#bcshelf .node .nl { position: absolute; left: 0; top: calc(27px * var(--s, 1) + 3px); transform: translateX(-50%); width: 104px; text-align: center; font-size: 11px; line-height: 1.15; font-weight: 600; color: #dfe7f7;
+  text-shadow: 0 1px 4px rgba(0,0,0,.95), 0 0 8px rgba(0,0,0,.8); pointer-events: none; transition: opacity .2s; }
+#bcshelf .node .nl[data-side="up"] { top: calc(-27px * var(--s, 1) - 3px); transform: translate(-50%, -100%); }
+#bcshelf .node .nl[data-side="right"] { left: calc(27px * var(--s, 1) + 4px); top: 0; transform: translateY(-50%); text-align: left; width: 96px; }
+#bcshelf .node .nl[data-side="left"] { left: calc(-27px * var(--s, 1) - 4px); top: 0; transform: translate(-100%, -50%); text-align: right; width: 96px; }
+#bcshelf .node.gen .nc::before { content: ""; position: absolute; inset: 3px; border-radius: inherit; border: 1.5px dashed rgba(255,255,255,.55); transition: opacity .2s; pointer-events: none; }
+#bcshelf .node.rest .nl { opacity: 0; }
+#bcshelf .node.rest .nc { pointer-events: none; }
+#bcshelf .node.back { opacity: .55; }
+#bcshelf .node.on.dimn { opacity: .08 !important; }
+#bcshelf .node.gone { opacity: 0 !important; }
+#bcshelf .node .ci { position: absolute; left: 0; right: 0; bottom: 0; height: 136px; padding: 12px 16px; background: #0e1526; opacity: 0; transition: opacity .2s; pointer-events: none; }
+#bcshelf .node .ci b { display: block; margin: 0 0 3px; font-size: 16px; }
+#bcshelf .node .ci span.p { display: block; margin: 0 0 9px; color: #aab7d1; font-size: 12.5px; line-height: 1.35; }
+#bcshelf .node .ci .go { display: inline-flex; padding: 6px 13px; border-radius: 999px; font-weight: 700; font-size: 12.5px; color: #0b1220; background: linear-gradient(90deg, #3cc8bd, #8fe9df); }
+#bcshelf .node .tag { position: absolute; right: 12px; top: 10px; padding: 2px 9px; border-radius: 999px; font-size: 11px; font-weight: 700; color: #fff;
+  background: rgba(0,0,0,.25); border: 1px solid rgba(255,255,255,.4); opacity: 0; transition: opacity .2s; }
+#bcshelf .node.sel { z-index: 20; }
+#bcshelf .node.sel .nc { left: -145px; top: -175px; width: 290px; height: 350px; border-radius: 18px; box-shadow: 0 24px 60px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.18); }
+#bcshelf .node.sel .nc::before { opacity: 0; }
+#bcshelf .node.sel .th { left: 20px; top: 14px; width: 250px; height: 196px; }
+#bcshelf .node.sel .th .v { stroke-width: 1.2; filter: drop-shadow(0 0 2px rgba(255,255,255,.5)); }
+#bcshelf .node.sel .th .h, #bcshelf .node.sel .th .g, #bcshelf .node.sel .tag { opacity: 1; }
+#bcshelf .node.sel .ci { opacity: 1; transition: opacity .25s .22s; }
+#bcshelf .node.sel .nl { opacity: 0; }
+
+#bcshelf .sh-list { position: absolute; top: 18px; bottom: 18px; width: min(560px, 52vw); overflow: auto; padding: 4px 10px 20px 4px; opacity: 0; pointer-events: none; transition: opacity .3s;
+  scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.2) transparent; }
+#bcshelf .sh-list.on { opacity: 1; pointer-events: auto; }
+#bcshelf .sh-list h2 { margin: 6px 0 2px; font-size: 24px; }
+#bcshelf .sh-list .lc { color: var(--dim); margin-bottom: 12px; font-size: 13px; }
+#bcshelf .row { display: flex; width: 100%; align-items: center; gap: 14px; padding: 9px 14px 9px 9px; margin-bottom: 7px; border-radius: 16px; cursor: pointer; color: inherit; font: inherit; text-align: left;
+  background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.07); transform: translateX(-30px); opacity: 0; transition: transform .45s cubic-bezier(.3,1.25,.5,1), opacity .3s, background .15s; }
+#bcshelf .sh-list.on .row { transform: none; opacity: 1; }
+#bcshelf .row:hover, #bcshelf .row.hover, #bcshelf .row:focus-visible { background: rgba(255,255,255,.1); border-color: rgba(255,255,255,.22); }
+#bcshelf .row .rt { flex: none; width: 48px; height: 48px; border-radius: 50%; position: relative; box-shadow: inset 0 0 0 1px rgba(255,255,255,.35); }
+#bcshelf .row .rt svg { position: absolute; inset: 7px; width: 34px; height: 34px; }
+#bcshelf .row .rt path { stroke: #fff; stroke-width: 1.9; fill: none; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
+#bcshelf .row b { display: block; font-size: 14.5px; }
+#bcshelf .row .rs { color: #aab7d1; font-size: 12.5px; line-height: 1.3; display: block; }
+#bcshelf .row .op { margin-left: auto; flex: none; color: #3cc8bd; font-weight: 700; font-size: 12.5px; opacity: 0; transition: opacity .15s; }
+#bcshelf .row:hover .op, #bcshelf .row.hover .op, #bcshelf .row:focus-visible .op { opacity: 1; }
+#bcshelf .sh-empty { color: var(--dim); padding: 12px 4px; }
+
+#bcshelf .sh-flush { position: absolute; inset: 0; z-index: 90; pointer-events: none; display: grid; place-items: center; opacity: 0; transition: opacity .25s; }
+#bcshelf .sh-flush.on { opacity: 1; pointer-events: auto; background: radial-gradient(circle at 50% 50%, rgba(7,11,22,.2), rgba(7,11,22,.85) 70%); }
+#bcshelf .sh-flush .wp { position: absolute; width: min(520px, 90vw); height: min(520px, 90vw); left: 50%; top: 50%; transform: translate(-50%, -50%); }
+#bcshelf .sh-flush .wp g { animation: sh-spin 1.1s linear infinite; transform-origin: 0 0; }
+#bcshelf .sh-flush .wp path { fill: none; stroke: rgba(160,235,228,.75); stroke-width: 3; stroke-linecap: round; }
+#bcshelf .sh-flush .wp circle { fill: #050912; }
+#bcshelf .sh-flush img { position: relative; height: 140px; max-width: 70vw; object-fit: contain; transition: transform 1s cubic-bezier(.6,0,.8,.4), opacity 1s; }
+#bcshelf .sh-flush.down img { transform: scale(.05) rotate(540deg); opacity: 0; }
+#bcshelf .sh-flush .ft { position: absolute; left: 0; right: 0; top: calc(50% + 140px); padding: 0 20px; text-align: center; font-weight: 700; font-size: 18px; text-shadow: 0 2px 10px #000; }
+@keyframes sh-spin { to { transform: rotate(360deg); } }
+#bcshelf .sh-stage.suck { transition: transform 1s cubic-bezier(.6,0,.8,.4), opacity .9s, filter .9s; transform: rotate(160deg) scale(.08); opacity: 0; filter: blur(2px); }
+#bcshelf .sh-count { position: absolute; right: 20px; bottom: 14px; color: var(--dim); font-size: 12px; z-index: 40; pointer-events: none; }
+#bcshelf.narrow .sh-count { display: none; }
+@media (prefers-reduced-motion: reduce) { #bcshelf .hub .bw img, #bcshelf .sh-flush .wp g { animation: none; } #bcshelf * { transition-duration: .01s !important; } }
+@media (max-width: 760px) { #bcshelf .sh-tabs .u { display: none; } #bcshelf .sh-top { padding: 8px 12px; gap: 8px 10px; }
+  #bcshelf .sh-logo { font-size: 16px; } #bcshelf .sh-search { order: 5; width: 100%; margin-left: 0; } #bcshelf .sh-x { margin-left: auto; } }
+`;
+
+const pal = (h) => [0, 1, 2, 3, 4].map((i) => `hsl(${(h + i * 26) % 360} ${62 + i * 7}% ${44 + i * 7}%)`);
+const grad = (h, deg = 135) => `linear-gradient(${deg}deg, ${pal(h).join(", ")})`;
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+const capFirst = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const NS = "http://www.w3.org/2000/svg";
+let GRID = ""; for (let i = 10; i < 100; i += 10) GRID += `M${i} 0L${i} 100M0 ${i}L100 ${i}`;
+
+// line art, one file per category, fetched once
+const artCache = new Map();
+function loadArt(cat) {
+  if (cat === "tools") return Promise.resolve({});
+  if (!artCache.has(cat)) artCache.set(cat, fetch(`shelf/art/${cat}.json`).then((r) => (r.ok ? r.json() : {})).catch(() => ({})));
+  return artCache.get(cat);
+}
+async function artFor(ids) {
+  const cats = [...new Set(ids.map((id) => MODELS.get(id)?.cat).filter(Boolean))];
+  const files = await Promise.all(cats.map(loadArt));
+  for (const [i, cat] of cats.entries()) for (const id of ids) {
+    const m = MODELS.get(id);
+    if (m && m.cat === cat && files[i][id] && !m.d) Object.assign(m, files[i][id]);
+  }
+}
+
+let current = null;
+export function closeShelf() { current?.destroy(); current = null; }
+export function isOpen() { return !!current; }
+
+export function showShelf(pageKey, hooks = {}) {
+  if (!PAGES[pageKey]) pageKey = "models";
+  if (current) { current.setPage(pageKey); return current; }
+  if (!document.getElementById("shelf-css")) {
+    const st = document.createElement("style"); st.id = "shelf-css"; st.textContent = CSS; document.head.appendChild(st);
+  }
+  current = build(pageKey, hooks);
+  return current;
+}
+
+function build(pageKey, hooks) {
+  const root = document.createElement("div");
+  root.id = "bcshelf";
+  root.setAttribute("role", "dialog");
+  root.setAttribute("aria-modal", "true");
+  root.innerHTML = `<canvas class="sh-glit" aria-hidden="true"></canvas><div class="sh-dim" aria-hidden="true"></div>
+    <svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+      <filter id="sh-fuzz" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.45"/></filter>
+      <filter id="sh-fuzz-big" x="-5%" y="-5%" width="110%" height="110%"><feGaussianBlur stdDeviation="0.3"/></filter></defs></svg>
+    <div class="sh-top">
+      <div class="sh-logo">BREP<b>code</b></div>
+      <div class="sh-tabs" role="tablist" aria-label="Shelves">
+        <button type="button" data-p="models">All models<span class="u">/models</span></button>
+        <button type="button" data-p="access">Access<span class="u">/access</span></button>
+        <button type="button" data-p="lab">Lab<span class="u">/lab</span></button>
+      </div>
+      <label class="sh-search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
+        <input type="search" placeholder="Search ${MODELS.size} models" autocomplete="off" aria-label="Search the models (Enter lists them)"></label>
+      <button type="button" class="sh-x" title="Close (Esc)" aria-label="Close the shelf and go to BREPcode">&times;</button>
+    </div>
+    <div class="sh-stage"><button type="button" class="sh-back" aria-label="Back to all the categories"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg><span>All</span></button><svg class="sh-big" viewBox="0 0 100 100" aria-hidden="true"></svg><svg class="sh-threads" aria-hidden="true"></svg><div class="sh-list" role="list"></div></div>
+    <div class="sh-flush" aria-live="polite"><svg class="wp" viewBox="-100 -100 200 200" aria-hidden="true"></svg><img alt=""><div class="ft"></div></div>
+    <div class="sh-count"></div>`;
+  document.body.appendChild(root);
+  const $ = (s) => root.querySelector(s);
+  const top = $(".sh-top"), stage = $(".sh-stage"), threads = $(".sh-threads"), big = $(".sh-big"), list = $(".sh-list"), q = $(".sh-search input");
+  const fl = $(".sh-flush"), flImg = fl.querySelector("img");
+  const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const narrow = () => innerWidth < 760 || matchMedia("(hover: none)").matches;
+  const W = () => stage.clientWidth, H = () => stage.clientHeight;
+  const timers = new Set();
+  const later = (fn, ms) => { const t = setTimeout(() => { timers.delete(t); fn(); }, ms); timers.add(t); return t; };
+
+  let page, pageKeyNow, balls = [], hub, bw, bimg, state = "web", open = null, sel = null, listed = null, closeT = 0;
+  let mouse = { x: -1e4, y: -1e4 }, vel = { x: 0, y: 0 }, raf = 0, orbit = false, spacer = null;
+  let poseNow = null, poseWant = null, poseT = 0, stepT = 0, blinkT = 0;
+
+  // ---------------------------------------------------------------- page
+  function setPage(key) {
+    pageKeyNow = key; page = PAGES[key];
+    for (const b of root.querySelectorAll(".sh-tabs button")) b.setAttribute("aria-current", b.dataset.p === key ? "page" : "false");
+    hooks.setPage?.(key);
+    // clear the old web
+    state = "web"; open = null; sel = null; listed = null;
+    for (const b of balls) { b.el.remove(); b.nodes.forEach((nd) => nd.el.remove()); }
+    hub?.remove(); spacer?.remove();
+    threads.innerHTML = ""; list.classList.remove("on", "solo"); root.querySelector(".sh-back").classList.remove("on"); list.innerHTML = ""; big.classList.remove("on"); threads.style.opacity = "";
+    orbit = key !== "models";
+    hub = document.createElement("div");
+    hub.className = "hub";
+    hub.innerHTML = `<div class="bw"><img alt=""></div><div class="t">${esc(page.title)}</div><div class="s">${esc(page.sub())}</div><div class="bub" aria-live="polite"></div>`;
+    stage.appendChild(hub);
+    bw = hub.querySelector(".bw"); bimg = hub.querySelector("img");
+    spacer = document.createElement("div"); spacer.style.cssText = "position:absolute;left:0;top:0;width:1px;height:1px;pointer-events:none"; stage.appendChild(spacer);
+    balls = page.groups().map(makeBall);
+    const ids = new Set(balls.flatMap((b) => b.g.ids));
+    $(".sh-count").textContent = key === "models" ? `${FAMILIES.length} catalog models + ${GEN.length} generators` : `${ids.size} models`;
+    poseNow = null; poseWant = null;
+    pose(null, true); say(narrow() ? "Tap a ball to see its models." : page.say);
+    place();
+    if (orbit && !narrow()) artFor([...ids]).then(() => balls.forEach((b) => b.nodes.forEach(paintNode)));
+  }
+
+  function makeBall(g) {
+    const n = Math.max(g.ids.length, 1);
+    const r = narrow() ? 34 : pageKeyNow === "models" ? 22 + Math.sqrt(n) * 7.5 : 40 + Math.sqrt(n) * 10;
+    const el = document.createElement("div");
+    el.className = "ball";
+    el.tabIndex = 0;
+    el.setAttribute("role", "button");
+    el.setAttribute("aria-label", `${g.label}: ${g.ids.length} models. Opens the list.`);
+    el.style.width = el.style.height = `${2 * r}px`;
+    el.style.margin = `${-r}px 0 0 ${-r}px`;
+    const h = HUE[g.key] ?? 200, p = pal(h);
+    el.style.background = `radial-gradient(circle at 32% 28%, ${p[3]}, ${p[0]} 55%, hsl(${h} 60% 22%))`;
+    el.innerHTML = conSVG(g.key) + `<div class="lbl">${esc(g.label)}<small>${g.ids.length} ${g.ids.length === 1 ? "model" : "models"}</small></div><button type="button" class="back" tabindex="-1">&larr; back to all</button>`;
+    stage.appendChild(el);
+    const line = document.createElementNS(NS, "path"); threads.appendChild(line);
+    const b = { g, r, el, line, x: 0, y: 0, nodes: [] };
+    el.addEventListener("pointerenter", (e) => { if (state === "web" && e.pointerType === "mouse" && !narrow()) openBloom(b); });
+    el.addEventListener("click", (e) => {
+      if (e.target.closest(".back") || (state === "list" && listed === b)) closeList();
+      else openList(b);
+    });
+    el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); el.click(); } });
+    return b;
+  }
+
+  // ---------------------------------------------------------------- layout
+  function place() {
+    const w = W(), h = H();
+    root.classList.toggle("narrow", narrow());
+    stage.style.top = `${top.offsetHeight}px`;
+    if (narrow()) return placeGrid();
+    const cx = w / 2, cy = h / 2 + 4;
+    hub.style.left = `${cx}px`; hub.style.top = `${cy}px`;
+    spacer.style.height = "1px";
+    const N = balls.length, rx = Math.min(w * 0.4, w / 2 - 90), ry = Math.min(h * 0.38, h / 2 - 70);
+    balls.forEach((b, i) => {
+      const a = -Math.PI / 2 + (i / N) * Math.PI * 2, k = pageKeyNow === "models" ? (i % 2 ? 0.66 : 1) : 0.9;
+      b.x = cx + Math.cos(a) * rx * k; b.y = cy + Math.sin(a) * ry * k;
+    });
+    for (let it = 0; it < 300; it++) {
+      for (const b of balls) for (const c of balls) {
+        if (b === c) continue;
+        const dx = c.x - b.x, dy = c.y - b.y, d = Math.hypot(dx, dy) || 1, need = b.r + c.r + 50;
+        if (d < need) { const p = (need - d) / 2 / d; b.x -= dx * p; b.y -= dy * p; c.x += dx * p; c.y += dy * p; }
+      }
+      for (const b of balls) {
+        const dx = b.x - cx, dy = b.y - cy, d = Math.hypot(dx, dy) || 1, need = 125 + b.r + 30;
+        if (d < need) { b.x = cx + dx / d * need; b.y = cy + dy / d * need; }
+        b.x = Math.min(Math.max(b.x, b.r + 70), w - b.r - 70); b.y = Math.min(Math.max(b.y, b.r + 14), h - b.r - 48);
+      }
+    }
+    balls.forEach((b) => {
+      if (b !== listed) b.el.style.transform = `translate(${b.x}px, ${b.y}px)`;
+      const mx = (cx + b.x) / 2 + (b.y - cy) * 0.12, my = (cy + b.y) / 2 - (b.x - cx) * 0.12;
+      b.line.setAttribute("d", `M${cx} ${cy}Q${mx} ${my} ${b.x} ${b.y}`);
+    });
+    threads.querySelectorAll(".web").forEach((e) => e.remove());
+    if (pageKeyNow === "models") balls.forEach((b, i) => {
+      const c = balls[(i + 1) % N], l = document.createElementNS(NS, "line");
+      l.setAttribute("class", "web"); l.setAttribute("x1", b.x); l.setAttribute("y1", b.y); l.setAttribute("x2", c.x); l.setAttribute("y2", c.y);
+      l.style.opacity = state === "web" ? .6 : .12; threads.prepend(l);
+    });
+    if (orbit && state === "web") balls.forEach(rest);
+    if (open) { spread(open); clearRoom(open); layoutNodes(); }
+    if (state === "list") placeList();
+  }
+  // a phone: Breppy at the top, the balls in a scrolling grid under him
+  function placeGrid() {
+    const w = W(), cols = Math.max(2, Math.floor((w - 16) / 112)), cw = (w - 16) / cols, ch = 132, y0 = 230;
+    hub.style.left = `${w / 2}px`; hub.style.top = "110px";
+    balls.forEach((b, i) => {
+      b.x = 8 + cw * (i % cols + 0.5); b.y = y0 + ch * Math.floor(i / cols) + b.r;
+      if (b !== listed) b.el.style.transform = `translate(${b.x}px, ${b.y}px)`;
+      b.nodes.forEach((nd) => nd.el.classList.remove("on"));
+    });
+    spacer.style.height = `${y0 + ch * Math.ceil(balls.length / cols) + 20}px`;
+    if (state === "list") placeList();
+  }
+
+  // ---------------------------------------------------------------- models
+  function mkNode(b, id) {
+    const m = MODELS.get(id), el = document.createElement("div");
+    el.className = "node" + (m.gen ? " gen" : "");
+    el.innerHTML = `<div class="nb"><button type="button" class="nc" style="background:${grad(HUE[b.g.key] ?? 200, 145)}" aria-label="${esc(m.title)}: ${esc(m.summary)} Opens it in BREPcode.">
+        <svg class="th" viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet" aria-hidden="true"><path class="g" d="${GRID}"/><path class="h"/><path class="v"/></svg>
+        <span class="tag">${m.gen ? "Generator" : esc(SHORT[m.cat] || "")}</span>
+        <span class="ci"><b>${esc(m.title)}</b><span class="p">${esc(capFirst(m.summary))}</span><span class="go">Open in BREPcode &rarr;</span></span>
+      </button></div><span class="nl">${esc(m.title)}</span>`;
+    const nc = el.querySelector(".nc");
+    nc.addEventListener("click", () => flush(m, nc));
+    nc.addEventListener("focus", () => { if (open === b && sel?.m !== m) { const nd = b.nodes.find((x) => x.m === m); if (nd) select(nd); } });
+    stage.appendChild(el);
+    const t = document.createElementNS(NS, "line"); t.setAttribute("class", "hot"); t.style.opacity = 0; threads.appendChild(t);
+    const nd = { el, nb: el.querySelector(".nb"), t, m, x: b.x, y: b.y, s: 1 };
+    paintNode(nd);
+    return nd;
+  }
+  function paintNode(nd) {
+    const m = nd.m; if (!m.d) return;
+    nd.el.querySelector(".th .v").setAttribute("d", m.d);
+    nd.el.querySelector(".th .h").setAttribute("d", m.h || "");
+  }
+  function rest(b) {
+    if (!b.nodes.length) b.nodes = b.g.ids.map((id) => mkNode(b, id));
+    const n = b.nodes.length, R = b.r + 30;
+    b.nodes.forEach((nd, k) => {
+      const a = n === 1 ? -Math.PI * 0.3 : -Math.PI * 1.08 + (k / (n - 1)) * Math.PI * 1.16;
+      nd.el.style.transform = `translate(${b.x + Math.cos(a) * R}px, ${b.y + Math.sin(a) * R}px)`;
+      nd.nb.style.transform = "scale(.62)"; nd.el.style.setProperty("--s", ".62");
+      nd.el.classList.add("on", "rest"); nd.el.classList.remove("sel", "back"); nd.t.style.opacity = 0;
+    });
+  }
+  function spread(b) {
+    if (!b.nodes.length) b.nodes = b.g.ids.map((id) => mkNode(b, id));
+    const n = b.nodes.length, w = W(), h = H();
+    const pos = []; let rg = 0, left = n;
+    const cap0 = n <= 16 ? n : 14;
+    while (left > 0) { const c = rg ? cap0 + 8 * rg : cap0, k = Math.min(c, left); pos.push(...Array.from({ length: k }, (_, j) => [rg, j, k])); left -= k; rg++; }
+    const sc = Math.min(1.25, 40 / b.r + .55), visR = b.r * sc;
+    const R0 = Math.max(visR + 82, Math.min(n, cap0) * 108 / (2 * Math.PI)), step = 96;
+    const ext = R0 + (rg - 1) * step + 34, mx = ext + 125;      // + the names beside the side ones
+    const cx = Math.min(Math.max(b.x, mx), w - mx), cy = Math.min(Math.max(b.y, ext + 4), h - ext - 26);
+    Object.assign(b, { cx, cy, ext });
+    b.el.style.transform = `translate(${cx}px, ${cy}px) scale(${sc})`;
+    b.nodes.forEach((nd, k) => {
+      const [r1, j, cnt] = pos[k], a = -Math.PI / 2 + (j + (r1 % 2) * 0.5) / cnt * Math.PI * 2, R = R0 + r1 * step;
+      nd.bx = cx + Math.cos(a) * R; nd.by = cy + Math.sin(a) * R; nd.k = k;
+      // the name sits on the outside: above the top ones, beside the side ones, below the rest
+      const cs = Math.cos(a), sn = Math.sin(a);
+      nd.el.querySelector(".nl").dataset.side = sn < -0.6 ? "up" : cs > 0.45 ? "right" : cs < -0.45 ? "left" : "down";
+    });
+  }
+  // the card flies out just past the bloom, on the side facing the middle, level with its model
+  function cardSpot(b) {
+    if (!sel) return { x: 0, y: 0 };
+    const w = W(), h = H(), left = b.cx > w / 2;
+    const x = Math.min(Math.max(b.cx + (left ? -1 : 1) * (b.ext + 275), 160), w - 160);   // clear of the names beside the side models
+    return { x, y: Math.min(Math.max(sel.by, 186), h - 186), left };
+  }
+  // pull-back round the card, models growing as the pointer nears them, the card shrinking as it leaves
+  function layoutNodes(fromMove) {
+    const b = open; if (!b) return;
+    const { x: cardX, y: cardY } = cardSpot(b);
+    for (const nd of b.nodes) {
+      let x = nd.bx, y = nd.by, s = 1;
+      if (nd === sel) {
+        x = cardX; y = cardY;
+        const dx = Math.max(Math.abs(mouse.x - x) - 145, 0), dy = Math.max(Math.abs(mouse.y - y) - 175, 0);
+        s = mouse.x < -1e3 ? 1 : 1 - 0.24 * clamp01(Math.hypot(dx, dy) / 150);
+      } else {
+        if (sel) {
+          const ox = x - cardX, oy = y - cardY, d = Math.hypot(ox, oy) || 1, push = 120 * clamp01(1 - d / 330);
+          const rx = x - b.cx, ry = y - b.cy, rd = Math.hypot(rx, ry) || 1;
+          x += ox / d * push + rx / rd * 16; y += oy / d * push + ry / rd * 16;
+          s = .8;
+        }
+        s *= 1 + 0.55 * clamp01(1 - Math.hypot(mouse.x - x, mouse.y - y) / 140);
+      }
+      nd.x = x; nd.y = y; nd.s = s;
+      nd.el.style.transitionDelay = fromMove ? "0ms" : `${nd.k * 14}ms`;
+      nd.el.style.transform = `translate(${x}px, ${y}px)`;
+      nd.nb.style.transform = `scale(${s.toFixed(3)})`;
+      nd.el.style.setProperty("--s", s.toFixed(3));        // the name moves out as the circle grows; its text stays one size
+      nd.el.classList.add("on"); nd.el.classList.remove("rest", "gone", "dimn");
+      nd.el.classList.toggle("sel", nd === sel);
+      nd.el.classList.toggle("back", !!sel && nd !== sel);
+      nd.t.setAttribute("x1", b.cx); nd.t.setAttribute("y1", b.cy); nd.t.setAttribute("x2", x); nd.t.setAttribute("y2", y);
+      nd.t.style.opacity = nd === sel ? 0 : sel ? .35 : 1;
+    }
+  }
+  function openBloom(b) {
+    if (open === b) return;
+    clearTimeout(closeT);
+    if (open) closeBloom(true);
+    state = "bloom"; open = b; sel = null;
+    b.el.classList.add("open");
+    balls.forEach((o) => { if (o !== b) { o.el.classList.add("dim"); o.nodes.forEach((nd) => nd.el.classList.add("dimn")); } });
+    threads.querySelectorAll(".web").forEach((e) => (e.style.opacity = .04));
+    balls.forEach((o) => (o.line.style.opacity = o === b ? 1 : .15));
+    b.line.classList.add("hot");
+    if (!orbit && !b.nodes.length) {
+      b.nodes = b.g.ids.map((id) => mkNode(b, id));
+      b.nodes.forEach((nd) => { nd.el.style.transform = `translate(${b.x}px, ${b.y}px)`; nd.nb.style.transform = "scale(.2)"; });
+      void stage.offsetWidth;
+    }
+    artFor(b.g.ids).then(() => b.nodes.forEach(paintNode));
+    spread(b); clearRoom(b); layoutNodes();
+    hubDim(true, Math.hypot(b.cx - W() / 2, b.cy - H() / 2) < b.ext + 150);
+    pose(POSE[b.g.key]);
+    say(`${b.g.label}: ${b.g.ids.length} to pick from. Click the ball for the full list.`);
+  }
+  // category balls in the way of the bloom or the card shrink and nearly vanish;
+  // nothing is shuffled, so nothing piles up. The rest just dim.
+  function clearRoom(b) {
+    for (const o of balls) {
+      if (o === b) continue;
+      let inWay = Math.hypot(o.x - b.cx, o.y - b.cy) < b.ext + o.r + 30;
+      if (sel) { const c = cardSpot(b); inWay ||= Math.abs(o.x - c.x) < 145 + o.r + 16 && Math.abs(o.y - c.y) < 175 + o.r + 16; }
+      o.el.classList.toggle("away", inWay);
+      o.el.style.transform = `translate(${o.x}px, ${o.y}px) scale(${inWay ? .55 : 1})`;
+      if (orbit) o.nodes.forEach((nd) => nd.el.classList.add("gone"));
+    }
+  }
+  function closeBloom(quick) {
+    if (!open) return;
+    const b = open; open = null; sel = null; state = "web";
+    root.classList.remove("focus");
+    b.el.classList.remove("open"); b.line.classList.remove("hot");
+    balls.forEach((o) => { o.el.classList.remove("dim", "away"); o.el.style.transform = `translate(${o.x}px, ${o.y}px)`; o.nodes.forEach((nd) => nd.el.classList.remove("dimn", "gone")); o.line.style.opacity = ""; });
+    threads.querySelectorAll(".web").forEach((e) => (e.style.opacity = .6));
+    if (orbit) rest(b);
+    else b.nodes.forEach((nd) => { nd.el.style.transitionDelay = "0ms"; nd.el.style.transform = `translate(${b.x}px, ${b.y}px)`; nd.nb.style.transform = "scale(.2)"; nd.el.classList.remove("on", "sel", "back"); nd.t.style.opacity = 0; });
+    showArt(null); hubDim(false);
+    if (!quick) { pose(null); say(page.say); }
+  }
+  function select(nd) {
+    if (sel === nd) return;
+    root.classList.add("focus");
+    sel = nd; layoutNodes(true); clearRoom(open);
+    const c = cardSpot(open), w = W();
+    if (Math.abs(c.x - w / 2) < 310 && Math.abs(c.y - (H() / 2 - 20)) < 290) hubDim(true, true);
+    if (c.left) showArt(nd.m, (c.x - 160) / 2, c.x - 170); else showArt(nd.m, (c.x + 160 + w) / 2, w - c.x - 170);
+    say(`${nd.m.title}. Click the card to open it in BREPcode.`);
+  }
+  function showArt(m, cx, room) {
+    if (!m || !m.d || narrow()) { big.classList.remove("on"); return; }
+    const w = W(), h = H(), size = Math.min(room || w * 0.46, w * 0.46, h * 0.78);
+    if (size < 140) { big.classList.remove("on"); return; }
+    Object.assign(big.style, { width: `${size}px`, height: `${size}px`, left: `${cx - size / 2}px`, top: `${(h - size) / 2 + stage.scrollTop}px` });
+    big.innerHTML = `<path class="h" d="${m.h || ""}"/><path class="v" pathLength="1" d="${m.d}"/>`;
+    big.classList.add("on");
+    if (!reduced()) big.querySelector(".v").animate([{ strokeDasharray: "1 1", strokeDashoffset: 1 }, { strokeDasharray: "1 1", strokeDashoffset: 0 }], { duration: 900, easing: "ease-out" });
+  }
+
+  // ---------------------------------------------------------------- list
+  // b: the ball that turned into the list; null for search results
+  async function openList(b, group = b?.g) {
+    if (open) { const o = open; o.nodes.forEach((nd) => { nd.el.classList.remove("on", "sel", "back"); nd.t.style.opacity = 0; }); o.el.classList.remove("open"); o.line.classList.remove("hot"); }
+    if (listed && listed !== b) { listed.el.classList.remove("listed"); listed.ls = 0; }
+    open = null; sel = null; state = "list"; listed = b;
+    root.classList.remove("focus");
+    balls.forEach((o) => { o.el.classList.toggle("gone", o !== b); o.el.classList.remove("dim", "open", "away"); o.nodes.forEach((nd) => { nd.el.classList.add("gone"); nd.el.classList.remove("on"); }); });
+    b?.el.classList.add("listed");
+    threads.style.opacity = 0; hub.classList.add("gone");
+    list.classList.toggle("solo", !b);
+    const h = HUE[group.key] ?? 200;
+    const rows = group.ids.map((id, i) => {
+      const m = MODELS.get(id);
+      return `<button type="button" class="row" role="listitem" data-id="${esc(id)}" style="transition-delay:${Math.min(i, 14) * 35}ms">
+        <span class="rt" style="background:${grad(h, 145)}"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="${m.d || ""}"/></svg></span>
+        <span><b>${esc(m.title)}${m.gen ? " &middot; generator" : ""}</b><span class="rs">${esc(capFirst(m.summary))}</span></span><span class="op" aria-hidden="true">Open &rarr;</span></button>`;
+    }).join("");
+    root.querySelector(".sh-back span").textContent = pageKeyNow === "models" ? "All models" : `All of ${page.title}`;
+    root.querySelector(".sh-back").classList.add("on");
+    list.innerHTML = `<h2>${esc(group.label)}</h2>`
+      + `<div class="lc">${group.ids.length} ${group.ids.length === 1 ? "model" : "models"}. ${narrow() ? "Tap one to open it." : "Hover one to see it, click to open it."}</div>`
+      + (rows || `<div class="sh-empty">Nothing by that name yet. Try a shorter word, or close this and describe it to the chat.</div>`);
+    list.querySelectorAll(".row").forEach((r) => {
+      const m = MODELS.get(r.dataset.id);
+      const look = () => { list.querySelectorAll(".row.hover").forEach((x) => x.classList.remove("hover")); r.classList.add("hover"); showArt(m, artX(), artRoom()); };
+      r.addEventListener("pointerenter", (e) => { if (e.pointerType === "mouse") look(); });
+      r.addEventListener("focus", look);
+      r.addEventListener("click", () => flush(m, r.querySelector(".rt")));
+    });
+    placeList();
+    requestAnimationFrame(() => list.classList.add("on"));
+    showArt(null); hubDim(false);
+    say(""); pose(POSE[group.key]);
+    await artFor(group.ids);
+    if (state !== "list") return;
+    list.querySelectorAll(".row").forEach((r) => { const m = MODELS.get(r.dataset.id); if (m.d) r.querySelector(".rt path").setAttribute("d", m.d); });
+    list.querySelector(".row")?.focus({ preventScroll: true });
+  }
+  const artRoom = () => innerWidth - list.getBoundingClientRect().right - 40;
+  const artX = () => { const r = list.getBoundingClientRect(); return (r.right + innerWidth) / 2; };
+  function placeList() {
+    const w = W(), h = H(), b = listed;
+    stage.scrollTop = 0;
+    if (narrow()) {
+      list.style.left = "12px"; list.style.width = `${w - 24}px`; list.style.top = "56px";
+      if (b) b.el.style.transform = `translate(${w - 52}px, 52px) scale(.8)`;
+      spacer.style.height = "1px";
+      return;
+    }
+    list.style.top = ""; list.style.width = "";
+    if (!b) { list.style.left = `${Math.max(24, w * 0.12)}px`; return; }
+    b.lx = Math.max(110, w * 0.1); b.ly = h / 2;
+    list.style.left = `${b.lx + 120}px`;
+    b.el.style.transform = `translate(${b.lx}px, ${b.ly}px) scale(${b.ls || 1.4})`;
+  }
+  function closeList() {
+    if (state !== "list") return;
+    const b = listed;
+    state = "web"; listed = null;
+    list.classList.remove("on", "solo");
+    root.querySelector(".sh-back").classList.remove("on");
+    balls.forEach((o) => { o.el.classList.remove("gone", "listed"); o.nodes.forEach((nd) => nd.el.classList.remove("dimn", "gone")); });
+    threads.style.opacity = ""; hub.classList.remove("gone");
+    if (b) { b.ls = 0; b.el.style.transform = `translate(${b.x}px, ${b.y}px)`; }
+    showArt(null); pose(null); say(narrow() ? "Tap a ball to see its models." : page.say);
+    place();
+    b?.el.focus({ preventScroll: true });
+  }
+
+  // ---------------------------------------------------------------- Breppy
+  const kindOf = (p) => KIND[p] || "face";
+  function between(from, to) {
+    const a = kindOf(from), b = kindOf(to);
+    if (a === b) return null;
+    if (b === "under") return to === "sub-dive" ? null : "sub-dive";
+    if (a === "under") return "fast";
+    if (b === "air" || b === "land") return "fast";
+    return null;
+  }
+  const srcOf = (p) => (p === "hello" || p === "wink" || p === "happy" || p === "laugh" ? `breppy/${p}.webp` : `breppy/poses/${p}.webp`);
+  for (const p of new Set([...Object.values(POSE), "fast", "sub-dive", "happy", "goggles"])) { const im = new Image(); im.src = srcOf(p); }
+  function show(p) {
+    poseNow = p; bimg.src = srcOf(p);
+    bimg.classList.remove("pop"); void bimg.offsetWidth; if (!reduced()) bimg.classList.add("pop");
+  }
+  // a pose must hold for a moment before he changes (no flicker on a border),
+  // then he goes through an in-between move if the kind changes
+  function pose(name, now) {
+    const want = name || RESTING[pageKeyNow] || "hello";
+    if (want === poseWant) return;
+    poseWant = want; clearTimeout(poseT); clearTimeout(stepT);
+    const go = () => {
+      if (poseWant !== want || poseNow === want) return;
+      const mid = !reduced() && poseNow && between(poseNow, want);
+      if (mid) { show(mid); stepT = later(() => { if (poseWant === want) show(want); }, 280); } else show(want);
+    };
+    if (now || reduced()) go(); else poseT = later(go, 130);
+  }
+  function hubDim(on, under) { bw.style.opacity = on ? (under ? .12 : .45) : 1; hub.style.opacity = under ? "0" : ""; }
+  function say(t) { const b = hub.querySelector(".bub"); b.textContent = t; b.style.visibility = t ? "visible" : "hidden"; }
+  const blink = setInterval(() => {
+    if (poseNow !== "hello" || reduced()) return;
+    bimg.src = srcOf("wink"); clearTimeout(blinkT); blinkT = later(() => { if (poseNow === "hello") bimg.src = srcOf("hello"); }, 260);
+  }, 3600);
+  // each ball owns the space nearest it (looking a short way ahead of a moving
+  // pointer); right by Breppy he is himself and pleased to see you
+  function area() {
+    const hx = W() / 2, hy = H() / 2 - 40;
+    if (Math.hypot(mouse.x - hx, mouse.y - hy) < 120) return "near";
+    const vs = Math.hypot(vel.x, vel.y), k = vs ? Math.min(60, vs * 3) / vs : 0;
+    const px = mouse.x + vel.x * k, py = mouse.y + vel.y * k;
+    let best = null, bd = Infinity;
+    for (const b of balls) { const d = Math.hypot(b.x - px, b.y - py) - b.r * .5; if (d < bd) { bd = d; best = b; } }
+    return best;
+  }
+
+  // ---------------------------------------------------------------- pointer
+  function onMove(e) {
+    if (e.pointerType !== "mouse" || narrow()) return;
+    const r = stage.getBoundingClientRect(), last = mouse;
+    mouse = { x: e.clientX - r.left, y: e.clientY - r.top + stage.scrollTop };
+    if (last.x > -1e3) { vel.x = vel.x * .7 + (mouse.x - last.x) * .3; vel.y = vel.y * .7 + (mouse.y - last.y) * .3; }
+    if (!raf) raf = requestAnimationFrame(tick);
+  }
+  function onLeave() { mouse = { x: -1e4, y: -1e4 }; if (state === "bloom") closeT = later(() => closeBloom(), 300); }
+  stage.addEventListener("pointermove", onMove);
+  stage.addEventListener("pointerleave", onLeave);
+  function tick() {
+    raf = 0;
+    if (!current) return;
+    const w = W(), h = H(), hx = w / 2, hy = h / 2 - 40, dh = Math.hypot(mouse.x - hx, mouse.y - hy), off = mouse.x < -1e3;
+    // Breppy grows as you come near, leans toward the pointer and faces the way it moves
+    const sc = off ? .9 : 0.82 + 0.6 * clamp01(1 - dh / 420);
+    const lx = off ? 0 : Math.max(-26, Math.min(26, (mouse.x - hx) * .05)), ly = off ? 0 : Math.max(-12, Math.min(12, (mouse.y - hy) * .03));
+    bw.style.transform = `translate(${lx.toFixed(1)}px, ${ly.toFixed(1)}px) rotate(${(lx * .35).toFixed(1)}deg) scale(${sc.toFixed(3)})`;
+    if (Math.abs(vel.x) > 1.5) bw.classList.toggle("flip", vel.x < 0);
+    if (state === "web" && !off) { const a = area(); pose(a === "near" ? (RESTING[pageKeyNow] || "happy") : POSE[a.g.key]); }
+    if (state === "bloom" && open) {
+      const b = open;
+      let near = null, nd0 = Infinity;
+      for (const nd of b.nodes) { if (nd === sel) continue; const d = Math.hypot(mouse.x - nd.x, mouse.y - nd.y); if (d < nd0) { nd0 = d; near = nd; } }
+      const inCard = sel && Math.abs(mouse.x - sel.x) < 150 * sel.s && Math.abs(mouse.y - sel.y) < 180 * sel.s;
+      if (near && nd0 < 30 * near.s && !inCard) select(near);
+      layoutNodes(true);
+      clearTimeout(closeT);
+      if (Math.hypot(mouse.x - b.cx, mouse.y - b.cy) > b.ext + 40 && !inCard) closeT = later(() => closeBloom(), 320);
+    }
+    if (state === "list" && listed) {
+      const d = Math.hypot(mouse.x - listed.lx, mouse.y - listed.ly);
+      listed.ls = 1.25 + 0.65 * clamp01(1 - d / 260);
+      listed.el.style.transform = `translate(${listed.lx}px, ${listed.ly}px) scale(${listed.ls.toFixed(3)})`;
+    }
+  }
+
+  // ---------------------------------------------------------------- flush into BREPcode
+  let arms = "";
+  for (let arm = 0; arm < 3; arm++) {
+    let d = "";
+    for (let t = 0; t <= 1.0001; t += 0.02) { const a = arm * 2.094 + t * 9.5, r = 12 + t * 84; d += `${t ? "L" : "M"}${(Math.cos(a) * r).toFixed(1)} ${(Math.sin(a) * r).toFixed(1)}`; }
+    arms += `<path d="${d}" opacity="${0.5 + arm * 0.2}"/>`;
+  }
+  fl.querySelector(".wp").innerHTML = `<g>${arms}</g><circle r="14"/>`;
+  let flushing = false;
+  async function flush(m, from) {
+    if (flushing) return;
+    flushing = true;
+    const r = from.getBoundingClientRect(), sr = stage.getBoundingClientRect();
+    stage.style.transformOrigin = `${r.left + r.width / 2 - sr.left}px ${r.top + r.height / 2 - sr.top + stage.scrollTop}px`;
+    fl.querySelector(".ft").textContent = `Flushing ${m.title} through to BREPcode...`;
+    flImg.src = srcOf("whirl-caught");
+    fl.classList.add("on");
+    // the model starts loading behind the whirlpool; the shelf goes when both are done
+    const opening = Promise.resolve().then(() => hooks.open?.(m.id)).catch((e) => { console.warn("shelf: open failed", e); });
+    if (!reduced()) {
+      stage.classList.add("suck");
+      later(() => { flImg.src = srcOf("whirl-down"); fl.classList.add("down"); }, 650);
+      await new Promise((res) => later(res, 1300));
+    }
+    await opening;
+    destroy();
+  }
+
+  // ---------------------------------------------------------------- search, keys, glitter
+  q.addEventListener("input", () => {
+    const s = q.value.trim().toLowerCase();
+    const hit = (id) => { const m = MODELS.get(id); return (m.title + " " + m.summary).toLowerCase().includes(s); };
+    balls.forEach((b) => { const h = s && b.g.ids.some(hit); b.el.classList.toggle("match", !!h); b.el.classList.toggle("dim", !!s && !h); });
+    const n = [...new Set(balls.flatMap((b) => b.g.ids))].filter(hit).length;
+    if (state === "web") say(s ? `${n} ${n === 1 ? "model matches" : "models match"} "${q.value.trim()}". Press Enter to list them.` : (narrow() ? "Tap a ball to see its models." : page.say));
+  });
+  q.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter") return;
+    const s = q.value.trim().toLowerCase();
+    if (!s) return;
+    const ids = [...new Set(balls.flatMap((b) => b.g.ids))].filter((id) => { const m = MODELS.get(id); return (m.title + " " + m.summary).toLowerCase().includes(s); });
+    openList(null, { key: "search", label: `"${q.value.trim()}"`, ids });
+  });
+  for (const b of root.querySelectorAll(".sh-tabs button")) b.addEventListener("click", () => { if (b.dataset.p !== pageKeyNow) setPage(b.dataset.p); });
+  $(".sh-x").addEventListener("click", () => { destroy(); hooks.close?.(); });
+  $(".sh-back").addEventListener("click", () => closeList());
+  function onKey(e) {
+    if (e.key !== "Escape" || flushing) return;
+    if (state === "list") closeList();
+    else if (state === "bloom") closeBloom();
+    else { destroy(); hooks.close?.(); }
+  }
+  addEventListener("keydown", onKey);
+  const cv = $(".sh-glit"), g2 = cv.getContext("2d");
+  function glitter() {
+    cv.width = innerWidth; cv.height = innerHeight;
+    let s = 7; const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 260; i++) {
+      const x = rnd() * cv.width, y = rnd() * cv.height, r = rnd() * 1.3 + .2;
+      g2.fillStyle = rnd() > .5 ? "rgba(127,227,216,.8)" : "rgba(190,170,255,.8)"; g2.globalAlpha = rnd() * .7 + .1; g2.beginPath(); g2.arc(x, y, r, 0, 7); g2.fill();
+    }
+  }
+  let resizeT = 0;
+  function onResize() { clearTimeout(resizeT); resizeT = later(() => { glitter(); place(); }, 80); }
+  addEventListener("resize", onResize);
+
+  function destroy() {
+    if (current?.root !== root) return;
+    current = null;
+    removeEventListener("keydown", onKey); removeEventListener("resize", onResize);
+    clearInterval(blink); for (const t of timers) clearTimeout(t); timers.clear(); cancelAnimationFrame(raf);
+    root.classList.add("bye");
+    setTimeout(() => root.remove(), reduced() ? 0 : 380);
+  }
+
+  glitter();
+  setPage(pageKey);
+  later(() => (narrow() ? q : balls[0]?.el)?.focus({ preventScroll: true }), 50);
+  // test hooks for the browser checks
+  const api = { root, setPage, destroy, get state() { return state; }, get balls() { return balls; }, openBloom, openList, closeList, select, place, mouseAt: (x, y) => { mouse = { x, y }; tick(); } };
+  return api;
+}

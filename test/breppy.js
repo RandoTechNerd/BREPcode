@@ -30,6 +30,9 @@ const cases = [
   ["can you make me a eye dropper for a bigger bottle", "do:squeezer"],
   ["make it red", "do:color"],
   ["I want a red phone stand", "make"],
+  ["show me all the models", "shelf"],
+  ["the accessibility stuff", "shelf"],
+  ["lab generators", "shelf"],
   ["", "none"],
 ];
 
@@ -61,5 +64,9 @@ chk("make the grid white", { act: "grid", color: "#ffffff" });
 chk("hide the grid", { act: "grid", show: false });
 chk("make the background light blue", { act: "bg", color: "#8ec9ff" });
 chk("change the background", { act: "bg", color: null });
-console.log(bad ? `${bad} failed` : `all ${cases.length + 11} ok`);
+chk("show me all the models", { kind: "shelf", page: "models" });
+chk("the accessibility stuff", { kind: "shelf", page: "access" });
+chk("lab generators", { kind: "shelf", page: "lab" });
+chk("a phone stand for my desk", { kind: "make" });
+console.log(bad ? `${bad} failed` : `all ${cases.length + 15} ok`);
 process.exit(bad ? 1 : 0);
