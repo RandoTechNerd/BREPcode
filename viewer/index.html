@@ -8509,6 +8509,13 @@
       axesBox.addEventListener("change", applyGrid);
       styleSel.addEventListener("change", applyGrid);
       window.brepscriptApplyGrid = applyGrid;
+      // Breppy changes the grid when asked ("make the grid white", "hide the grid")
+      window.brepscript = window.brepscript || {};
+      window.brepscript.setGrid = ({ color, show } = {}) => {
+        if (color) { gridColor = color; rebuildGrid(); paintGridColor(); }
+        if (typeof show === "boolean") showBox.checked = show;
+        applyGrid();
+      };
       applyGrid();
       // applyTheme() builds a fresh GridHelper, which starts visible — reapply
       // the preference whenever that happens, or switching theme silently turns
@@ -8554,6 +8561,12 @@
       if (key === "color") noteColourOverride();
       applyMaterial(); saveMat();          // applyMaterial reflects the widgets
     }
+
+    // Breppy sets the background or the model's colour when asked, the same
+    // way a swatch click does (so it is saved and shown in Material)
+    window.brepscript = window.brepscript || {};
+    window.brepscript.setLook = (key, c) => { if ((key === "bg" || key === "color") && /^#[0-9a-f]{6}$/i.test(c)) pickSwatch(key, c); };
+    window.brepscript.getLook = (key) => mat[key];
 
     function renderSwatches(wrap, base, key) {
       const host = $(wrap);
@@ -22579,6 +22592,8 @@ let SIMPLIFY_TARGET = 10000;
       // opened again: the app sends its squeezer over again
       if (reopen) frame.contentWindow?.postMessage(squeezerHost(), "*");
     }
+    window.brepscript = window.brepscript || {};
+    window.brepscript.openSqueezer = openSqueezer;     // Breppy opens it when asked
     // The squeezer on THIS plate: the app posts the collar and both arms (turned
     // up by its Fold slider) as binary STLs, and here they become an assembly,
     // so BREPcode's own explode, Parts list, export and Send to plate apply.

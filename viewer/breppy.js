@@ -133,6 +133,59 @@ export const FAQ = [
 const QUESTION = /^(how|what|why|where|when|who|which|can|could|does|do|is|are|will|should|would)\b/i;
 const MAKEISH = /^(i\s*(want|need|would like|'d like)|make|build|design|create|print|model|generate|give me|can you make|could you make|please make)\b/i;
 const TOUR = /\b(tour|show me around|walk me through|guide me|where is everything|overview)\b/i;
+// ---- things he can just DO on the site, no Assistant needed
+export const COLORS = {
+  "light grey": "#d9dde4", "light gray": "#d9dde4", "dark grey": "#3a3f48", "dark gray": "#3a3f48",
+  "sky blue": "#8ec9ff", "light blue": "#8ec9ff", "dark blue": "#0b1d4a", "navy": "#0b1d4a",
+  white: "#ffffff", black: "#000000", grey: "#8a919c", gray: "#8a919c", dark: "#0b0f16", light: "#eef2f8",
+  blue: "#1c66e5", red: "#d62a2a", green: "#2fa84f", lime: "#7fd321", yellow: "#f4c417", orange: "#ff6a13",
+  pink: "#ff6fb5", purple: "#7d4ff0", violet: "#7d4ff0", teal: "#1fc3a0", cream: "#f3ead7", brown: "#7a4e2a",
+  gold: "#d8a630", silver: "#c0c6cf",
+};
+export function findColor(t) {
+  const hex = /#([0-9a-f]{6}|[0-9a-f]{3})\b/i.exec(t);
+  if (hex) { const h = hex[1]; return "#" + (h.length === 3 ? h.split("").map((c) => c + c).join("") : h).toLowerCase(); }
+  const low = ` ${String(t).toLowerCase()} `;
+  for (const name of Object.keys(COLORS).sort((a, b) => b.length - a.length)) {
+    if (low.includes(` ${name} `) || low.includes(` ${name}.`) || low.includes(` ${name}!`)) return COLORS[name];
+  }
+  return null;
+}
+const colorName = (hex) => Object.keys(COLORS).find((k) => COLORS[k] === hex && !k.includes(" ")) || hex;
+const CUTTERISH = /\b(cookie ?cutters?|cutters?|stamps?|stencils?|rollers?|rolling pin)\b/i;
+const SQUEEZERISH = /\b(eye ?drops?|eye ?dropp?ers?|droppers?|squeezers?|drop bottle)\b/i;
+const FILLER = new Set(["make", "me", "a", "an", "the", "actually", "it", "into", "now", "please", "can", "you", "i", "want", "need", "would", "like", "us", "one", "some", "cookie", "new", "instead", "just"]);
+
+/** A request he can carry out on the spot, or null. Pure (test/breppy.js). */
+export function doRoute(t) {
+  const text = String(t || "").trim();
+  if (SQUEEZERISH.test(text)) {
+    const ml = /(\d+(?:\.\d+)?)\s*ml\b/i.exec(text);
+    const size = ml ? parseFloat(ml[1]) : /\b(big(?:ger)?|larger|large|huge)\b/i.test(text) ? "bigger" : /\b(small(?:er)?|tiny|mini)\b/i.test(text) ? "smaller" : null;
+    return { act: "squeezer", size };
+  }
+  if (CUTTERISH.test(text)) {
+    const k = /\b(rollers?|rolling pin)\b/i.test(text) ? "roller" : /\bstencils?\b/i.test(text) ? "stencil" : /\bstamps?\b/i.test(text) ? "stamp" : "cutter";
+    // the shape: the words just before "cookie cutter" / "cutter" / "stamp"...
+    const m = /([a-z][a-z' -]{0,40}?)\s*(?:cookie ?cutters?|cutters?|stamps?|stencils?|rollers?)\b/i.exec(text);
+    const words = (m ? m[1] : "").toLowerCase().split(/\s+/).filter((w) => w && !FILLER.has(w));
+    const shape = words.slice(-2).join(" ") || null;
+    return { act: "cutter", mode: k, shape };
+  }
+  if (/\b(background|backdrop)\b/i.test(text)) return { act: "bg", color: findColor(text) };
+  if (/\bgrid\b/i.test(text)) {
+    const hide = /\b(hide|off|remove|no|without|get rid)\b/i.test(text);
+    const show = !hide && /\b(show|on|back|bring)\b/i.test(text);
+    return { act: "grid", color: findColor(text), show: hide ? false : show ? true : undefined };
+  }
+  if (/^(?:please\s+)?(?:can you\s+)?(?:make|turn|paint|colou?r|change)\s+(?:it|the model|the part|this|that|my model|my part)\b/i.test(text)
+    || /\bchange the colou?r\b/i.test(text)) {
+    const c = findColor(text);
+    if (c) return { act: "color", color: c };
+  }
+  return null;
+}
+
 const LAUNCH = /^(launch|blast ?off|rocket|to space|to the moon|3,? ?2,? ?1|lift ?off)!*$/i;
 const FILE = /\b(upload|import|open (an |my )?(stl|3mf|obj|file)|drop (an |my )?stl|my stl|fix (an |my )?stl)\b/i;
 
@@ -145,6 +198,8 @@ export function route(text) {
   if (!t) return { kind: "none" };
   const w = words(t);
   if (LAUNCH.test(t)) return { kind: "launch" };
+  const d = doRoute(t);
+  if (d) return { kind: "do", ...d };
   if (TOUR.test(t)) return { kind: "tour" };
   if (FILE.test(t)) return { kind: "file" };
   const isQ = QUESTION.test(t) || /\?\s*$/.test(t);
@@ -478,6 +533,7 @@ async function act(res, text, ctx) {
     return;
   }
   if (res.kind === "launch") return launch(ctx);
+  if (res.kind === "do") return doIt(res, ctx);
   if (res.kind === "tour") return leave(() => hooks.startTour?.());
   if (res.kind === "file") return ctx.stay ? hooks.pickFile?.() : leave(() => hooks.pickFile?.());
   // out on screen, he stays and points; from settings, the card gets out of the way first
@@ -498,6 +554,97 @@ async function act(res, text, ctx) {
     }
     await flyWords(res.text, from, $("chat-btn"));
     return leave(() => (hooks.ask ? hooks.ask(res.text) : hooks.openChat?.()), found ? 500 : 0);
+  }
+}
+
+// ---- doing it: straight to the result, through the app's own controls
+const B = () => window.brepscript || {};
+const waitFor = async (fn, ms = 8000) => {
+  const t0 = performance.now();
+  for (;;) {
+    const v = fn();
+    if (v) return v;
+    if (performance.now() - t0 > ms) return null;
+    await sleep(120);
+  }
+};
+const lum = (hex) => { const n = parseInt(String(hex).slice(1), 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
+let lastCutter = null;      // so "actually make it a roller" keeps the star
+async function doIt(res, ctx) {
+  const say = (html) => { const b = document.querySelector(".bp-mini .bp-say"); if (b) b.innerHTML = html; ctx.relayout?.(); };
+  const done = (html, faceName = "wink") => { say(html); ctx.face?.(faceName, 1800); setTimeout(() => ctx.relayout?.(), 700); };
+  try {
+    if (res.act === "bg") {
+      if (!B().setLook) throw new Error("no look hook");
+      const c = res.color || (lum(B().getLook?.("bg") || "#0b0f16") > 0.5 ? "#0b0f16" : "#ffffff");
+      B().setLook("bg", c);
+      return done(`Background is now <b>${esc(colorName(c))}</b>.${res.color ? "" : " Say a colour to pick another."}`);
+    }
+    if (res.act === "color") {
+      B().setLook("color", res.color);
+      return done(`Your model is now <b>${esc(colorName(res.color))}</b>.`);
+    }
+    if (res.act === "grid") {
+      if (!B().setGrid) throw new Error("no grid hook");
+      B().setGrid({ color: res.color || undefined, show: res.show === undefined ? (res.color ? true : undefined) : res.show });
+      return done(res.show === false ? "Grid hidden." : res.color ? `The grid is <b>${esc(colorName(res.color))}</b> now.` : "Grid's on.");
+    }
+    if (res.act === "cutter") {
+      if (!B().openCutterDoor) throw new Error("no cutter hook");
+      await B().openCutterDoor();
+      const body = await waitFor(() => document.querySelector("#cutter-body.ck, #cutter-body .ck"));
+      if (!body) throw new Error("cutter did not open");
+      const shape = res.shape || lastCutter;
+      if (shape) {
+        const want = shape.toLowerCase();
+        const cards = () => [...body.querySelectorAll(".ck-card[data-key]")].filter((c) => !c.classList.contains("ck-own"));
+        let card = cards().find((c) => c.querySelector("b")?.textContent.trim().toLowerCase() === want);
+        if (!card) {
+          // not on the shelf: search for it, and take the first thing found
+          const q = body.querySelector(".ck-q");
+          if (q) {
+            const before = new Set(cards());
+            q.value = shape; q.dispatchEvent(new Event("input", { bubbles: true }));
+            q.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+            card = await waitFor(() => cards().find((c) => !before.has(c)), 9000);
+          }
+        }
+        card?.click();
+        if (card) lastCutter = shape;
+      }
+      if (res.mode) {
+        await sleep(150);
+        body.querySelector(`.ck-kinds [data-kind="${res.mode}"]`)?.click();
+      }
+      const what = { cutter: "cookie cutter", stamp: "cutter and stamp", stencil: "stencil", roller: "rolling stamp" }[res.mode] || "cookie cutter";
+      return done(shape ? `A <b>${esc(shape)}</b> ${what}, coming up.` : `Made it a <b>${what}</b>.`, "laugh");
+    }
+    if (res.act === "squeezer") {
+      if (!B().openSqueezer) throw new Error("no squeezer hook");
+      B().openSqueezer();
+      const sel = await waitFor(() => document.getElementById("squeezer-frame")?.contentDocument?.getElementById("bottle-preset"), 15000);
+      let label = "";
+      if (sel && res.size) {
+        // the presets, with their bottle sizes, from the app's own list
+        const opts = [...sel.options].map((o) => ({ v: o.value, t: o.textContent, ml: parseFloat(/(\d+(?:\.\d+)?)\s*mL/i.exec(o.textContent)?.[1]) })).filter((o) => o.ml);
+        opts.sort((a, b) => a.ml - b.ml);
+        // the example bottle names no size; it is about a 7 mL one
+        const cur = opts.find((o) => o.v === sel.value) || { ml: 7 };
+        let pick = null;
+        if (typeof res.size === "number") pick = opts.reduce((a, b) => (Math.abs(b.ml - res.size) < Math.abs(a.ml - res.size) ? b : a));
+        else if (res.size === "bigger") pick = opts.find((o) => o.ml > cur.ml) || opts[opts.length - 1];
+        else if (res.size === "smaller") pick = [...opts].reverse().find((o) => o.ml < cur.ml) || opts[0];
+        if (pick) {
+          sel.value = pick.v;
+          sel.dispatchEvent(new Event("change", { bubbles: true }));
+          label = `${pick.ml} mL`;
+        }
+      }
+      return done(label ? `Eye drop squeezer for a <b>${esc(label)}</b> bottle. Measure yours and fine-tune the sizes.` : "Here's the eye drop squeezer. Pick your bottle at the top.", "laugh");
+    }
+  } catch {
+    // whatever went wrong, the Assistant can still try
+    return act({ kind: "make", text: ctx.from?.value || "" }, ctx.from?.value || "", ctx);
   }
 }
 
@@ -1054,6 +1201,7 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
     e.preventDefault();
     const q = input.value.trim();
     if (!q) { input.focus(); return; }
+    clearTimeout(nextLine);          // his welcome line must not talk over the answer
     act(route(q), q, ctx);
   });
 }
