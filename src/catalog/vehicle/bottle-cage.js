@@ -78,8 +78,8 @@ const plan = path2d(at(ro, phi),
 const faceC = Math.min(edgeR / 3, wall / 6, 0.8);
 const ease = (solid, d) => d >= 0.25 ? chamfer({ d, edges: "bottom" }, chamfer({ d, edges: "top" }, solid)) : solid;
 const zc = height / 2;
-// the windows are cut into the plain extrusion before its rims are chamfered
-// (through the finished sleeve they cost seconds); the bolt slots after
+// the windows and bolt slots are cut together in one pass once the floor is
+// on: cutters that do not touch each other cost least in a single difference
 const wins = [], cuts = [], csk = [];
 // a tall diamond through each side wall, kept clear of the lips, one short
 // cutter per wall
@@ -98,16 +98,16 @@ if (strap) {
   for (const z of [zc - spacing / 2, zc + spacing / 2]) {
     // a short upright slot for each bolt, with a counterbore inside so the bottle rides over the head
     // (a stadium drawn in x-z, stood so it runs back along -y)
-    // (a cone there costs two seconds on this curved wall; a stadium recess does not)
+    // (a cone there costs two seconds on this curved wall; a stadium recess does
+    // not, and drawn with straight sides it tessellates a third as much as arcs)
+    const ends = (sr, zc0, sgn) => Array.from({ length: 7 }, (_, i) => [sgn * sr * Math.cos(Math.PI * i / 6), zc0 + sgn * sr * Math.sin(Math.PI * i / 6)]);
     const stad = (sr, h) => translate([0, -R + 1, 0], rotate([90, 0, 0], linearExtrude({ h },
-      path2d([sr, z - 2], [sr, z + 2], arcTo([-sr, z + 2], { center: [0, z + 2] }), [-sr, z - 2], arcTo([sr, z - 2], { center: [0, z - 2] })))));
+      polygon([...ends(sr, z + 2, 1), ...ends(sr, z - 2, -1)]))));
     cuts.push(stad(2.75, pt + wall + 2));
     csk.push(stad(5.2, 3.45));   // starts a millimetre inside the sleeve
   }
 }
-let prism = linearExtrude({ h: height }, plan);
-if (wins.length) prism = difference(prism, ...wins);
-const sleeve = ease(prism, faceC);
+const sleeve = ease(linearExtrude({ h: height }, plan), faceC);
 // the floor the bottle stands on: the back of the disc, a little past half,
 // its edge buried in the sleeve wall and its top rim broken
 const Rf = R + wall / 2, yf = R * 0.3, xf = Math.sqrt(Rf * Rf - yf * yf);
@@ -115,7 +115,7 @@ const floorP = linearExtrude({ h: floor }, path2d([-xf, yf], arcTo([xf, yf], { c
 const floorC = Math.min(edgeR / 3, floor / 4, 0.8);
 const base = floorC >= 0.25 ? chamfer({ d: floorC, edges: "top" }, floorP) : floorP;
 let cage = union(sleeve, base);
-if (cuts.length) cage = difference(cage, ...cuts);
+if (cuts.length || wins.length) cage = difference(cage, ...wins, ...cuts);
 // the counterbores overlap their slots, so they go in a second pass
 return csk.length ? difference(cage, ...csk) : cage;
 `,
