@@ -4,6 +4,16 @@
 // its truck. It prints lying on its back: every peg is a fin standing up
 // off the plate, leaning at its angle (no steeper than 50 degrees from the
 // plate, so nothing hangs), which on the wall tilts it up to keep things on.
+// The pegs have round noses and bevelled side rims; the plate
+// has true arc corners and chamfered rims.
+// The pegs have round noses and bevelled side rims; the plate
+// has true arc corners and chamfered rims.
+// The pegs have round noses and bevelled side rims; the plate
+// has true arc corners and chamfered rims.
+// The pegs have round noses and bevelled side rims; the plate
+// has true arc corners and chamfered rims.
+// The pegs have round noses and bevelled side rims; the plate
+// has true arc corners and chamfered rims.
 
 export default {
   id: "sports-wall-rack",
@@ -29,6 +39,7 @@ export default {
     pegW: { default: 10, min: 6, max: 24, unit: "mm", label: "peg depth at the plate", say: ["peg"] },
     plateH: { default: 45, min: 30, max: 120, unit: "mm", label: "plate height", say: ["plate", "tall", "high"] },
     plateT: { default: 5, min: 3, max: 10, unit: "mm", label: "plate thickness", say: ["plate"] },
+    edgeR: { default: 2, min: 0, max: 4, unit: "mm", label: "peg edge rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["medal hanger", "race medal hanger", "medal holder", "medal rack", "medal display hanger"], title: "Medal hanger", keywords: ["medal", "medals", "race"] },
@@ -48,26 +59,53 @@ export default {
     { names: ["boxing glove hanger", "boxing gloves hook"], title: "Boxing glove hanger", params: { pegs: 2, gap: 60, pegL: 60, pegT: 14, pegW: 18, plateH: 60 } },
   ],
   body: `
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+
 const pitch = gap + pegT;
 const len = (pegs - 1) * pitch + pegT + 36;               // plate length along the wall, room for a screw at each end
 const H = Math.max(plateH, pegW + 30);
 const r = Math.min(6, H / 4);
-// the plate: a rounded rectangle lying flat (x along the wall, y up the wall)
-const arc = (cx, cy, a0, n = 6) => Array.from({ length: n + 1 }, (_, i) => {
-  const t = a0 + Math.PI / 2 * i / n;
-  return [cx + r * Math.cos(t), cy + r * Math.sin(t)];
-});
-const outline = [...arc(len / 2 - r, r, -Math.PI / 2), ...arc(len / 2 - r, H - r, 0), ...arc(-len / 2 + r, H - r, Math.PI / 2), ...arc(-len / 2 + r, r, Math.PI)];
-// screws near the top, countersunk on the face
+// the plate: a rounded rectangle lying flat (x along the wall, y up the wall),
+// its face rim and its bed edge chamfered
+const outline = path2d(
+  [-len / 2 + r, 0], [len / 2 - r, 0], arcTo([len / 2, r], { r }),
+  [len / 2, H - r], arcTo([len / 2 - r, H], { r }),
+  [-len / 2 + r, H], arcTo([-len / 2, H - r], { r }),
+  [-len / 2, r], arcTo([-len / 2 + r, 0], { r }));
+const topC = Math.min(edgeR * 0.5, plateT / 4, 1), bedC = Math.min(0.5, plateT / 6);
+const flat = chamfer({ d: bedC, edges: "bottom" }, linearExtrude({ h: plateT }, outline));
+const blank = topC >= 0.3 ? chamfer({ d: topC, edges: "top" }, flat) : flat;
+// screws near the top, countersunk on the face: the cones first, then the bores
 const sx = len / 2 - 8, sy = H - 10;                      // 10 mm clear of the end pegs
-const screwCut = (x) => [translate([x, sy, -1], cylinder({ r: 2.3, h: plateT + 2, $fn: 16 })), translate([x, sy, plateT - 2.3], cylinder({ r1: 2.3, r2: 4.7, h: 2.31, $fn: 16 }))];
-const holes = [...screwCut(-sx), ...screwCut(sx)];
-const plate = difference(linearExtrude({ h: plateT }, polygon(outline)), ...holes);
-// a peg: a parallelogram fin in the y-z plane, leaning up the wall at its angle, pegT thick along x
+const sunk = difference(blank, ...[-sx, sx].map((x) => translate([x, sy, plateT - 2.3], cylinder({ r1: 2.3, r2: 4.7, h: 2.31 }))));
+const plate = difference(sunk, ...[-sx, sx].map((x) => translate([x, sy, -1], cylinder({ r: 2.3, h: plateT + 2 }))));
+// a peg: a fin in the y-z plane, leaning up the wall at its angle, pegT thick along x.
+// Its tip is a full round nose and both side rims are bevelled, so a ribbon
+// or strap never meets a square edge.
 const a = tilt * Math.PI / 180;
 const y0 = plateT + 3;                                    // the pegs start just above the bottom edge
-const fin = polygon([[y0, plateT - 0.5], [y0 + pegW, plateT - 0.5], [y0 + pegW + pegL * Math.cos(a), plateT + pegL * Math.sin(a)], [y0 + pegL * Math.cos(a), plateT + pegL * Math.sin(a)]]);
-const peg = rotate([90, 90, 0], linearExtrude({ h: pegT }, fin));
+const h = pegW * Math.sin(a) / 2;                         // half the fin's thickness, square to its length
+const rf = Math.min(edgeR * 0.75, pegT * 0.25, h * 0.4);  // the bevel on the side rims
+const zb = plateT - Math.min(plateT - 0.8, rf + 0.6);     // the fin's root, sunk into the plate
+const k = (plateT - zb) / Math.tan(a);
+const u = [Math.cos(a), Math.sin(a)], mid = [y0 + pegW / 2 + (pegL - h) * u[0], plateT + (pegL - h) * u[1]];
+const fin = edgeR > 0
+  ? path2d([y0 - k, zb], [y0 + pegW - k, zb], [mid[0] + h * u[1], mid[1] - h * u[0]], arcTo([mid[0] - h * u[1], mid[1] + h * u[0]], { center: mid }))
+  : polygon([[y0 - k, zb], [y0 + pegW - k, zb], [y0 + pegW + pegL * u[0], plateT + pegL * u[1]], [y0 + pegL * u[0], plateT + pegL * u[1]]]);
+const raw = linearExtrude({ h: pegT }, fin);
+const peg = rotate([90, 90, 0], rf >= 0.3 ? chamfer({ d: rf, edges: "bottom" }, chamfer({ d: rf, edges: "top" }, raw)) : raw);
 const all = Array.from({ length: pegs }, (_, i) => translate([-((pegs - 1) * pitch + pegT) / 2 + i * pitch, 0, 0], peg));
 return union(plate, ...all);
 `,

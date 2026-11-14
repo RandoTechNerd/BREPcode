@@ -1,7 +1,8 @@
-// A yoga block, or a wedge. The block is one hull of rounded corners with
+// A yoga block, or a wedge. The block is a box with true round corners and
 // a 45 degree chamfer round the top and bottom edges; the wedge is a ramp
-// profile stretched across its width. Both print as they are used, on
-// their flat bottom, and want little infill: they are big.
+// profile with a rounded back edge and nose, stretched across its width,
+// its side rims broken. Both print as they are used, on their flat bottom,
+// and want little infill: they are big.
 
 export default {
   id: "yoga-block",
@@ -22,7 +23,7 @@ export default {
     length: { default: 229, min: 100, max: 250, unit: "mm", label: "length", say: ["long", "length"], more: ["longer"], less: ["shorter"] },
     width: { default: 152, min: 60, max: 200, unit: "mm", label: "width", say: ["wide", "width"], more: ["wider"], less: ["narrower"] },
     height: { default: 76, min: 20, max: 150, unit: "mm", label: "height (blocks)", say: ["tall", "thick", "high", "height"], more: ["taller", "thicker"], less: ["thinner", "lower"] },
-    cornerR: { default: 12, min: 2, max: 40, unit: "mm", label: "corner radius", say: ["corner", "round"] },
+    cornerR: { default: 12, min: 2, max: 40, unit: "mm", label: "corner radius", say: ["corner", "round"], more: ["rounder", "softer"], less: ["sharper"], role: "round" },
     bevel: { default: 4, min: 0, max: 12, unit: "mm", label: "edge chamfer", say: ["chamfer", "bevel", "edge"] },
     shape: { default: "block", unit: "choice", choices: ["block", "wedge"], label: "block or wedge",
       words: { wedge: ["wedge", "slant", "ramp", "incline"], block: ["block", "brick"] } },
@@ -39,21 +40,40 @@ export default {
     { names: ["mini yoga block", "travel yoga block", "kids yoga block"], title: "Mini yoga block", params: { length: 150, width: 100, height: 50, cornerR: 10 } },
   ],
   body: `
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+
 if (shape === "wedge") {
-  // a ramp profile, from a 4 mm nose up to the back, stretched across the width
+  // a ramp profile, from a 4 mm nose up to the back, stretched across the width:
+  // the high back edge and the nose are rounded, the bed edges chamfered and
+  // both side faces have their rims broken
   const back = 4 + length * Math.tan(angle * Math.PI / 180);
-  return translate([-length / 2, width / 2, 0], rotate([90, 0, 0], linearExtrude({ h: width }, polygon([[0, 0], [length, 0], [length, back], [0, 4]]))));
+  const bedC = Math.min(0.6, bevel);
+  const ramp = soft([
+    [bedC, 0, 0], [length - bedC, 0, 0], [length, bedC, 0],
+    [length, back, Math.min(cornerR, back * 0.4)], [0, 4, Math.min(cornerR, 1.5)], [0, bedC, 0],
+  ], 0);
+  const slab = linearExtrude({ h: width }, ramp);
+  const sideC = Math.min(bevel, 0.8);
+  const eased = sideC >= 0.3 ? chamfer({ d: sideC, edges: "bottom" }, chamfer({ d: sideC, edges: "top" }, slab)) : slab;
+  return translate([-length / 2, width / 2, 0], rotate([90, 0, 0], eased));
 }
 const rr = Math.max(1, Math.min(cornerR, width / 2 - 1, length / 2 - 1));
 const c = Math.max(0, Math.min(bevel, height / 3, rr - 0.6));
-// the four corner discs of a rounded rectangle, standing from z, h tall
-const corners = (w, d, r, z, h) => [[r, r], [w - r, r], [r, d - r], [w - r, d - r]].map(([x, y]) =>
-  translate([x - w / 2, y - d / 2, z], cylinder({ r, h, $fn: 32 })));
-if (c <= 0) return hull(...corners(length, width, rr, 0, height));
-return hull(
-  ...corners(length - 2 * c, width - 2 * c, rr - c, 0, 0.5),
-  ...corners(length, width, rr, c, height - 2 * c),
-  ...corners(length - 2 * c, width - 2 * c, rr - c, height - 0.5, 0.5),
-);
+// a box with true round corners, then a 45 degree chamfer round the top and bottom edges
+const box = fillet({ r: rr, edges: "z" }, translate([-length / 2, -width / 2, 0], cube([length, width, height])));
+if (c < 0.2) return box;
+return chamfer({ d: c, edges: "bottom" }, chamfer({ d: c, edges: "top" }, box));
 `,
 };

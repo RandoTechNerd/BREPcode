@@ -1,7 +1,8 @@
-// A display stand for a ball: a lathed pedestal whose top is a ring the
-// ball sits in, a dish inside it to keep clear of the ball, flaring out to
-// the ring at 52 degrees so it prints upright with nothing hanging. Sized
-// from the ball's real diameter; several in a row share one base bar.
+// A display stand for a ball: a lathed pedestal whose top is a rolled ring
+// the ball sits in, a dish inside it to keep clear of the ball, flaring out
+// to the ring at 52 degrees so it prints upright with nothing hanging. The
+// foot is chamfered at the bed and the waist sweeps in and out in true arcs.
+// Sized from the ball's real diameter; several in a row share one base bar.
 
 export default {
   id: "ball-stand",
@@ -29,6 +30,7 @@ export default {
     wall: { default: 3, min: 1.6, max: 8, unit: "mm", label: "ring thickness", say: ["wall", "thick"] },
     seat: { default: 0.5, min: 0.3, max: 0.7, unit: "ratio", label: "ring size, as a share of the ball", say: ["seat", "ring"] },
     count: { default: 1, min: 1, max: 6, unit: "count", label: "how many balls in a row", say: ["ball", "balls"] },
+    edgeR: { default: 2, min: 0, max: 4, unit: "mm", label: "rim and edge rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["golf ball display stand", "golf ball stand", "golf ball holder"], title: "Golf ball stand", spec: "golf-ball" },
@@ -47,6 +49,20 @@ export default {
     { names: ["lacrosse ball stand", "lacrosse ball display"], title: "Lacrosse ball stand", spec: "lacrosse-ball" },
   ],
   body: `
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+
 const Rb = ballD / 2;
 const rs = Rb * seat;                                     // the ring the ball sits on
 const sag = Rb - Math.sqrt(Rb * Rb - rs * rs);            // how far the ball dips below the ring
@@ -56,14 +72,23 @@ const k = Math.tan(52 * Math.PI / 180);
 const flare = (ro - rw) * k;                              // the flare up to the ring
 const baseR = Math.max(ro * 1.05, rw + 10), baseT = 4;
 const H = Math.max(height, baseT + (baseR - rw) + flare + 2);
-const dish = Math.min(H - 2, sag + 2);                    // a cone inside the ring, clear of the ball
-const one = revolve(360, polygon([
-  [0, 0], [baseR, 0], [baseR, baseT], [rw, baseT + baseR - rw], [rw, H - flare], [ro, H], [rs, H], [0, H - dish],
-]));
+const e = Math.min(edgeR, wall / 2);                      // the rolled rim
+const dish = Math.min(H - 2, sag + 2 + e);                // a dish inside the ring, clear of the ball
+const rf = Math.max(rs * 0.25, rs - dish * 0.8);          // its floor; the side drops away faster than the ball does
+const c = Math.min(0.8, baseT / 4);                       // bed chamfer
+const sweep = Math.min(edgeR * 4, (baseR - rw) * 0.8);    // the waist's curves
+// one lathed section: chamfered foot, eased base, a swept waist, the flare and a rolled rim
+const one = revolve(360, soft([
+  [0, 0, 0], [baseR - c, 0, 0], [baseR, c, 0], [baseR, baseT, Math.min(edgeR, baseT * 0.4)],
+  [rw, baseT + baseR - rw, sweep], [rw, H - flare, sweep],
+  [ro, H, e], [rs, H, e], [rf, H - dish, Math.min(edgeR * 2, rf * 0.5)], [0, H - dish, 0],
+], 0));
 if (count <= 1) return one;
 const pitch = Math.max(ballD + 4, 2 * baseR + 2);
 const span = (count - 1) * pitch;
-const bar = translate([-span / 2, -baseR * 0.6, 0], cube([span, baseR * 1.2, baseT]));
+// the bar that joins a row: chamfered on the bed, a little lower than the feet
+const bw = baseR * 1.2, bt = baseT - 0.6;
+const bar = chamfer({ d: c, edges: "bottom" }, translate([-span / 2, -bw / 2, 0], cube([span, bw, bt])));
 return union(bar, ...Array.from({ length: count }, (_, i) => translate([-span / 2 + i * pitch, 0, 0], one)));
 `,
 };
