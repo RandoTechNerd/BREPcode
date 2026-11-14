@@ -1,7 +1,9 @@
 // A double clip that parks a cane (or a crutch) on something round and
 // upright: a walker or rollator frame, a wheelchair tube, a bed rail or a
 // table leg. Two C-shaped clips back to back, each with a mouth narrower
-// than its tube so it snaps on. One flat shape, printed lying down.
+// than its tube so it snaps on. One flat outline drawn in true arcs: the
+// jaw tips end in full round noses that lead the tube in, the web meets
+// each clip in a welded fillet, and both flat faces are chamfered.
 
 export default {
   id: "cane-holder",
@@ -25,6 +27,7 @@ export default {
     wall: { default: 3.5, min: 2.4, max: 6, unit: "mm", label: "clip wall", say: ["wall", "thick"], more: ["stiffer", "stronger"] },
     web: { default: 6, min: 2, max: 30, unit: "mm", label: "space between the clips", say: ["apart", "space", "web"] },
     mouth: { default: 0.75, min: 0.5, max: 0.9, unit: "ratio", label: "clip mouth as a share of the tube", say: ["mouth", "opening"] },
+    edgeR: { default: 2, min: 0, max: 4, unit: "mm", label: "edge rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["walker cane holder", "cane holder for walker", "rollator cane holder", "cane holder for rollator"], title: "Walker cane holder",
@@ -37,17 +40,37 @@ export default {
   ],
   body: `
 // lying flat: the cane's clip on the left, the frame's on the right, mouths facing out
-const ra = caneD / 2 + wall, rb = tubeD / 2 + wall;
-const xa = -(ra + web / 2), xb = rb + web / 2;
-const bw = Math.min(ra, rb) * 1.2;               // the web joining the two clips
-const solid = union(translate([xa, 0, 0], cylinder({ r: ra, h: height, $fn: 48 })), translate([xb, 0, 0], cylinder({ r: rb, h: height, $fn: 48 })),
-  translate([xa, -bw / 2, 0], cube([xb - xa, bw, height])));
-// each bore, and a mouth narrower than its tube so the clip snaps on
-const ma = caneD * mouth, mb = tubeD * mouth;
-return difference(solid,
-  translate([xa, 0, -1], cylinder({ r: caneD / 2, h: height + 2, $fn: 48 })),
-  translate([xb, 0, -1], cylinder({ r: tubeD / 2, h: height + 2, $fn: 48 })),
-  translate([xa - ra - 1, -ma / 2, -1], cube([ra + 1 - caneD * 0.15, ma, height + 2])),
-  translate([xb + tubeD * 0.15, -mb / 2, -1], cube([rb + 1 - tubeD * 0.15, mb, height + 2])));
+const ia = caneD / 2, ib = tubeD / 2;            // the bores
+const Ra = ia + wall, Rb = ib + wall;
+const xa = -(Ra + web / 2), xb = Rb + web / 2;
+const h = Math.min(Ra, Rb) * 0.6;                // half the web joining the two clips
+const noses = edgeR > 0;
+// the mouth's half angle: round noses leave a gap of mouth * diameter between them
+const mouthHalf = (ri, D) => Math.asin(Math.min(0.95, noses ? (D * mouth + wall) / (2 * ri + wall) : D * mouth / (2 * ri)));
+const ta = mouthHalf(ia, caneD), tb = mouthHalf(ib, tubeD);
+// a welded fillet where the web's edge meets each clip, shrunk until both fit
+let f = Math.min(edgeR, web / 2 + 1);
+const cxA = (ff) => xa + Math.sqrt((Ra + ff) * (Ra + ff) - (h + ff) * (h + ff));
+const cxB = (ff) => xb - Math.sqrt((Rb + ff) * (Rb + ff) - (h + ff) * (h + ff));
+while (f > 0.3 && cxA(f) > cxB(f) - 1) f *= 0.7;
+if (f <= 0.3) f = 0;
+const A = [xa, 0], B = [xb, 0];
+const P = (c, r, a) => [c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)];
+const onA = (sy) => [xa + Ra * (cxA(f) - xa) / (Ra + f), sy * Ra * (h + f) / (Ra + f)];
+const onB = (sy) => [xb + Rb * (cxB(f) - xb) / (Rb + f), sy * Rb * (h + f) / (Rb + f)];
+const weld = (to, c) => (f > 0 ? [arcTo(to, { center: c })] : []);
+const noseTo = (c, from, to) => (noses ? [arcTo(to, { center: [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2], cw: true })] : [to]);
+const outline = path2d(
+  [cxA(f), h], [cxB(f), h], ...weld(onB(1), [cxB(f), h + f]),
+  arcTo(P(B, Rb, tb), { center: B, cw: true }), ...noseTo(B, P(B, Rb, tb), P(B, ib, tb)),
+  arcTo(P(B, ib, -tb), { center: B }), ...noseTo(B, P(B, ib, -tb), P(B, Rb, -tb)),
+  arcTo(onB(-1), { center: B, cw: true }), ...weld([cxB(f), -h], [cxB(f), -h - f]),
+  [cxA(f), -h], ...weld(onA(-1), [cxA(f), -h - f]),
+  arcTo(P(A, Ra, Math.PI + ta), { center: A, cw: true }), ...noseTo(A, P(A, Ra, Math.PI + ta), P(A, ia, Math.PI + ta)),
+  arcTo(P(A, ia, Math.PI - ta), { center: A }), ...noseTo(A, P(A, ia, Math.PI - ta), P(A, Ra, Math.PI - ta)),
+  arcTo(onA(1), { center: A, cw: true }), ...weld([cxA(f), h], [cxA(f), h + f]));
+const slab = linearExtrude({ h: height }, outline);
+const sideC = Math.min(edgeR / 3, wall / 6, 0.8, f > 0 ? f / 2 : 0.8);
+return sideC >= 0.2 ? chamfer({ d: sideC, edges: "bottom" }, chamfer({ d: sideC, edges: "top" }, slab)) : slab;
 `,
 };

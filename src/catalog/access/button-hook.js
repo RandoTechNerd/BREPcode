@@ -1,8 +1,10 @@
 // A button hook: a fat handle with a thin wire loop on the end that goes
 // through the buttonhole, catches the button and pulls it back through, and
 // (optionally) a small hook on the other end for a zip pull. Printed flat:
-// the handle is thick and the loop is thin, so it is two flat shapes joined
-// where the loop runs into the handle.
+// the handle is thick and the loop is thin, so it is flat shapes joined where
+// the loop runs into the handle. The handle is a stadium with a generously
+// rounded top and a chamfered bed edge; the loop and the zip ring have every
+// face broken so no edge catches thread or skin.
 
 export default {
   id: "button-hook",
@@ -26,6 +28,7 @@ export default {
     wireT: { default: 2.6, min: 1.8, max: 4, unit: "mm", label: "loop wire thickness", say: ["wire"], more: ["stronger"] },
     zip: { default: "yes", unit: "choice", choices: ["no", "yes"], label: "zip hook on the other end",
       words: { no: ["no zip hook", "without zip hook", "without zipper hook", "no zipper hook", "button only"], yes: ["zip hook", "zipper hook", "zipper", "zip"] } },
+    edgeR: { default: 4, min: 0, max: 8, unit: "mm", label: "handle rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["long button hook", "long handled button hook", "button hook with long handle"], title: "Long button hook", params: { handleL: 180 } },
@@ -36,22 +39,38 @@ export default {
   ],
   body: `
 // lying flat: x runs from the zip-hook end to the loop's tip, y across
+// a teardrop outline: circle R1 at x1 and circle R2 at x2 (x2 > x1) joined by tangents
+const drop = (x1, R1, x2, R2) => {
+  const s = (R1 - R2) / (x2 - x1), k = Math.sqrt(1 - s * s);
+  return path2d([x1 + R1 * s, -R1 * k], [x2 + R2 * s, -R2 * k], arcTo([x2 + R2 * s, R2 * k], { center: [x2, 0] }),
+    [x1 + R1 * s, R1 * k], arcTo([x1 + R1 * s, -R1 * k], { center: [x1, 0] }));
+};
+// both flat faces of a thin flat piece broken by d
+const broken = (solid, d) => d >= 0.2 ? chamfer({ d, edges: "bottom" }, chamfer({ d, edges: "top" }, solid)) : solid;
 const r = gripW / 2;
-const grip = hull(translate([r, 0, 0], cylinder({ r, h: gripT, $fn: 40 })), translate([handleL - r, 0, 0], cylinder({ r, h: gripT, $fn: 40 })));
+// the handle: a stadium, its top rounded for the palm, its bed edge chamfered
+const bedC = Math.min(1.2, edgeR * 0.3, gripT * 0.12);
+const topR = Math.min(edgeR, gripT * 0.45, r * 0.8);
+let grip = linearExtrude({ h: gripT }, drop(r, r, handleL - r, r));
+if (bedC >= 0.2) grip = chamfer({ d: bedC, edges: "bottom" }, grip);
+if (topR >= 0.3) grip = fillet({ r: topR, edges: "top" }, grip);
 // the loop: a teardrop of wire running back into the end of the handle
 const tipX = handleL + loopL - loopW / 2;
-const outer = hull(translate([handleL - r, 0, 0], cylinder({ r: Math.min(r, loopW / 2), h: wireT, $fn: 24 })),
-  translate([tipX, 0, 0], cylinder({ r: loopW / 2, h: wireT, $fn: 40 })));
-const eye = hull(translate([handleL + 3, 0, -1], cylinder({ r: 0.8, h: wireT + 2, $fn: 12 })),
-  translate([tipX, 0, -1], cylinder({ r: loopW / 2 - wireT, h: wireT + 2, $fn: 40 })));
-const parts = [grip, difference(outer, eye)];
+const wireC = Math.min(edgeR / 3, wireT / 6, 0.8);
+const eye = translate([0, 0, -1], linearExtrude({ h: wireT + 2 }, drop(handleL + 3, 0.8, tipX, loopW / 2 - wireT)));
+const loop = broken(difference(linearExtrude({ h: wireT }, drop(handleL - r, Math.min(r, loopW / 2), tipX, loopW / 2)), eye), wireC);
+const parts = [grip, loop];
 if (zip === "yes") {
-  // a small open ring off the far end of the handle, for a zip pull
-  const zr = 7, zt = Math.min(4, gripT);
-  parts.push(difference(
-    hull(translate([2, 0, 0], cylinder({ r: zr * 0.6, h: zt, $fn: 24 })), translate([-zr + 1, 0, 0], cylinder({ r: zr, h: zt, $fn: 32 }))),
-    translate([-zr + 1, 0, -1], cylinder({ r: zr - 2.6, h: zt + 2, $fn: 32 })),
-    translate([-zr + 1, -zr - 1, -1], cube([2.4, zr + 1, zt + 2]))));
+  // a small open ring off the far end of the handle, for a zip pull: a C with
+  // round noses at its mouth, on a short neck that runs into the handle
+  const zr = 7, zt = Math.min(4, gripT), Ri = zr - 2.6, cx = -(Ri + 0.6);
+  const P = (rr, a) => [cx + rr * Math.cos(a), rr * Math.sin(a)];
+  const rm = (Ri + zr) / 2, a0 = -Math.PI / 2 - 0.3, th = Math.asin((2.4 + 2.6) / (2 * rm));
+  const cring = path2d(P(zr, a0 + th), arcTo(P(zr, a0 - th), { center: [cx, 0] }), arcTo(P(Ri, a0 - th), { center: P(rm, a0 - th) }),
+    arcTo(P(Ri, a0 + th), { center: [cx, 0], cw: true }), arcTo(P(zr, a0 + th), { center: P(rm, a0 + th) }));
+  const nw = Math.min(5, gripW * 0.3);
+  const neck = linearExtrude({ h: zt }, polygon([[cx + Ri + 1, -nw / 2], [r * 0.7, -nw / 2], [r * 0.7, nw / 2], [cx + Ri + 1, nw / 2]]));
+  parts.push(broken(union(linearExtrude({ h: zt }, cring), neck), Math.min(edgeR / 3, zt / 6, 0.5)));
 }
 return translate([-(handleL + loopL) / 2, 0, 0], union(...parts));
 `,

@@ -1,7 +1,8 @@
 // A big finger loop that makes something small easy to pull: a zip's tiny
-// tab, a plug in a socket, a fan's pull chain. One flat rounded shape with a
+// tab, a plug in a socket, a fan's pull chain. One flat teardrop with a
 // finger hole and, at the other end, either a small hole for a split ring or
-// cord, or a snap-on clip for a power cord just behind the plug.
+// cord, or a snap-on clip for a power cord just behind the plug. The top rim
+// and the finger hole are rounded over together; the bed edges chamfered.
 
 export default {
   id: "pull-loop",
@@ -26,6 +27,7 @@ export default {
     holeD: { default: 4, min: 2, max: 12, unit: "mm", label: "ring hole or cord diameter", say: ["cord", "cable", "chain", "ring"] },
     tabL: { default: 14, min: 6, max: 40, unit: "mm", label: "tab length", say: ["tab", "long", "length"] },
     thick: { default: 4, min: 2, max: 10, unit: "mm", label: "thickness", say: ["thick", "thickness"], more: ["thicker", "sturdier"] },
+    edgeR: { default: 2, min: 0, max: 4, unit: "mm", label: "edge rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["plug puller", "plug pull handle", "power cord puller", "plug pull ring", "outlet plug puller", "plug grip", "cord pull handle"],
@@ -41,11 +43,18 @@ export default {
 const Ro = loopD / 2 + band;
 const tw = holeD + 2 * Math.max(3, band);        // tab width
 const tx = Ro + tabL;                            // the tab's attachment centre
-const outer = hull(cylinder({ r: Ro, h: thick, $fn: 48 }), translate([tx, 0, 0], cylinder({ r: tw / 2, h: thick, $fn: 32 })));
-const cuts = [translate([0, 0, -1], cylinder({ r: loopD / 2, h: thick + 2, $fn: 48 })),
-  translate([tx, 0, -1], cylinder({ r: holeD / 2 + (attach === "clip" ? 0.1 : 0.2), h: thick + 2, $fn: 24 }))];
-// a cord clip: a mouth narrower than the cord, so it snaps on
-if (attach === "clip") cuts.push(translate([tx, -holeD * 0.36, -1], cube([tw, holeD * 0.72, thick + 2])));
-return translate([-tx / 2, 0, 0], difference(outer, ...cuts));
+// circle Ro at the origin and the tab's circle joined by tangents
+const s = (Ro - tw / 2) / tx, k = Math.sqrt(1 - s * s);
+const outline = path2d([Ro * s, -Ro * k], [tx + tw / 2 * s, -tw / 2 * k], arcTo([tx + tw / 2 * s, tw / 2 * k], { center: [tx, 0] }),
+  [Ro * s, Ro * k], arcTo([Ro * s, -Ro * k], { center: [0, 0] }));
+let part = difference(linearExtrude({ h: thick }, outline), translate([0, 0, -1], cylinder({ r: loopD / 2, h: thick + 2 })));
+const bedC = Math.min(0.6, edgeR / 3, thick / 6);
+const topR = Math.min(edgeR, thick * 0.45, band * 0.4);
+if (bedC >= 0.2) part = chamfer({ d: bedC, edges: "bottom" }, part);
+if (topR >= 0.3) part = fillet({ r: topR, edges: "top" }, part);
+// the ring hole, or a cord clip: a mouth narrower than the cord, so it snaps on
+part = difference(part, translate([tx, 0, -1], cylinder({ r: holeD / 2 + (attach === "clip" ? 0.1 : 0.2), h: thick + 2 })));
+if (attach === "clip") part = difference(part, translate([tx, -holeD * 0.36, -1], cube([tw, holeD * 0.72, thick + 2])));
+return translate([-tx / 2, 0, 0], part);
 `,
 };

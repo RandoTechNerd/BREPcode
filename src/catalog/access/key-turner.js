@@ -1,7 +1,10 @@
 // A key turner: a big flat paddle that clamps the head of a key, so turning
 // it takes a whole-hand twist instead of a pinch. Two identical halves, each
 // with a shallow pocket for half the key's thickness; two bolts either side
-// of the key head squeeze them together. Both print flat, pocket up.
+// of the key head squeeze them together. Both print flat, pocket up. The
+// outline has big round corners; the outer (bed) face of each half has a
+// wide chamfer and the inner face a round, so the clamped pair reads as one
+// paddle with a soft edge all round.
 
 export default {
   id: "key-turner",
@@ -24,6 +27,7 @@ export default {
     gripW: { default: 55, min: 30, max: 100, unit: "mm", label: "handle width", say: ["wide", "width"], more: ["wider"] },
     halfT: { default: 5, min: 3, max: 10, unit: "mm", label: "thickness of each half", say: ["half", "plate"] },
     boltD: { default: 3.4, min: 2.5, max: 5.5, unit: "mm", label: "bolt hole diameter", say: ["bolt", "screw"] },
+    edgeR: { default: 3, min: 0, max: 5, unit: "mm", label: "edge rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["house key turner", "door key turner", "front door key holder"], title: "House key turner" },
@@ -34,17 +38,33 @@ export default {
   ],
   body: `
 // one half, lying flat: x runs from the key's tip end along the handle, y across
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
 const m = boltD / 2 + 3;                         // room for a bolt beside the key head
 const W0 = keyW + 2 * (2 * m);                   // width at the key end
 const L = keyL + gripL;
-const r = Math.min(14, gripW / 4);
+const r = Math.min(14, gripW / 4);               // the far end's big corners
+const rk = Math.min(r, 2 * m - 1, 5);            // the key end's corners
+const bedC = Math.min(edgeR / 2, halfT * 0.3);
+const topR = Math.min(edgeR / 2, halfT * 0.4);
 const half = () => {
-  const plate = hull(
-    translate([0, -W0 / 2, 0], cube([1, W0, halfT])),
-    ...[-1, 1].map((s) => translate([L - r, s * (gripW / 2 - r), 0], cylinder({ r, h: halfT, $fn: 32 }))));
+  let plate = linearExtrude({ h: halfT }, soft([[0, -W0 / 2, rk], [L, -gripW / 2, r], [L, gripW / 2, r], [0, W0 / 2, rk]], r));
+  if (bedC >= 0.2) plate = chamfer({ d: bedC, edges: "bottom" }, plate);
+  if (topR >= 0.3) plate = fillet({ r: topR, edges: "top" }, plate);
   const pocket = translate([-1, -(keyW + 0.8) / 2, halfT - keyT / 2 - 0.2], cube([keyL + 1, keyW + 0.8, keyT]));
-  const holes = [-1, 1].map((s) => translate([keyL * 0.55, s * (keyW / 2 + 0.4 + m), -1], cylinder({ r: boltD / 2, h: halfT + 2, $fn: 20 })));
-  const hang = translate([L - r, 0, -1], cylinder({ r: Math.min(4, r / 2), h: halfT + 2, $fn: 20 }));
+  const holes = [-1, 1].map((s) => translate([keyL * 0.55, s * (keyW / 2 + 0.4 + m), -1], cylinder({ r: boltD / 2, h: halfT + 2 })));
+  const hang = translate([L - r, 0, -1], cylinder({ r: Math.min(4, r / 2), h: halfT + 2 }));
   return difference(plate, pocket, ...holes, hang);
 };
 const pitch = Math.max(W0, gripW) + 8;

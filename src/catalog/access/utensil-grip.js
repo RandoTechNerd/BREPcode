@@ -1,7 +1,10 @@
 // A built-up handle: a fat, softly ridged grip with a hole straight through
 // it that a spoon, fork, pen, toothbrush or brush handle pushes into. A turned
-// profile printed standing on end; the ridges are gentle enough that no part
-// of the outside leans out more than about 20 degrees.
+// profile printed standing on end, drawn in true curves: each ridge is a pair
+// of smooth bezier swells, the top end is rounded over, the bed end
+// chamfered, and a round hole has a lead-in at both ends. The ridges are
+// gentle enough that no part of the outside leans out more than about 20
+// degrees. A flat handle's slot is cut through after turning.
 
 export default {
   id: "utensil-grip",
@@ -24,6 +27,7 @@ export default {
     form: { default: "flat", unit: "choice", choices: ["flat", "round"], label: "hole shape",
       words: { round: ["round hole", "round", "pen", "pencil", "brush", "crochet", "stylus"], flat: ["flat", "spoon", "fork", "knife", "toothbrush", "razor"] } },
     ridges: { default: 4, min: 0, max: 8, unit: "count", label: "finger ridges", say: ["ridge", "finger", "groove"] },
+    edgeR: { default: 3, min: 0, max: 6, unit: "mm", label: "end rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["large grip pen holder", "pen grip for arthritis", "chunky pen grip", "pen grip", "fat pen grip", "big pen grip",
@@ -44,18 +48,34 @@ export default {
   body: `
 const R = gripD / 2;
 const hw = Math.min(holeW, gripD - 6), ht = Math.min(holeT, hw);
-const amp = ridges > 0 ? Math.min(1.5, R * 0.08) : 0;
-// the outline turned about the axis: gentle finger ridges, eased in at both ends
-const radius = (z) => {
-  const ease = Math.min(1, z / 4, (length - z) / 4);
-  return R - amp + amp * Math.cos(2 * Math.PI * ridges * z / length) - (1 - Math.max(0, ease)) * 1.6;
-};
-const prof = [[0, 0], ...Array.from({ length: 49 }, (_, i) => [radius(length * i / 48), length * i / 48]), [0, length]];
-const body = revolve({ $fn: 64 }, polygon(prof));
-// the hole: a round bore, or a rounded slot for a flat handle
-const hole = form === "round"
-  ? cylinder({ r: hw / 2 + 0.15, h: length + 2, $fn: 32 })
-  : hull(...[-1, 1].map((s) => translate([s * (hw - ht) / 2, 0, 0], cylinder({ r: ht / 2 + 0.15, h: length + 2, $fn: 20 }))));
-return difference(body, translate([0, 0, -1], hole));
+const amp = ridges > 0 ? Math.min(1.5, R * 0.08, 0.06 * length / ridges) : 0;   // swells no steeper than about 20 degrees
+const roundHole = form === "round";
+// the bore turned with the outside: a round hole's own size, or a thin core the slot cuts away
+const ri = roundHole ? hw / 2 + 0.15 : Math.max(0.8, (ht / 2 + 0.15) * 0.6);
+const cb = Math.min(1.2, (R - ri) / 4);          // the bed chamfer
+const rt = Math.min(edgeR, R * 0.3, (R - ri) * 0.6, length / 6);   // the top end rounded over
+const ci = roundHole ? Math.min(0.8, ri * 0.3) : 0;  // a lead-in on a round hole
+// the outside, bottom to top: crest, trough, crest... each half ridge one smooth swell
+const side = [];
+if (ridges > 0) {
+  const n = 2 * ridges, dz = length / n;
+  for (let j = 1; j <= n; j++) {
+    const z0 = j === 1 ? cb : (j - 1) * dz, z1 = j === n ? length - rt : j * dz;
+    const r0 = j % 2 ? R : R - 2 * amp, r1 = j % 2 ? R - 2 * amp : R;
+    const k = (z1 - z0) * 0.36;
+    side.push(bezierTo([r0, z0 + k], [r1, z1 - k], [r1, z1]));
+  }
+} else side.push([R, length - rt]);
+const top = rt > 0.3 ? [arcTo([R - rt, length], { r: rt })] : [];
+const inner = ci > 0.2 ? [[ri + ci, length], [ri, length - ci], [ri, ci], [ri + ci, 0]] : [[ri, length], [ri, 0]];
+const prof = path2d([ri + ci, 0], [R - cb, 0], [R, cb], ...side, ...top, ...inner);
+const body = revolve(360, prof);
+if (roundHole) return body;
+// a rounded slot for a flat handle
+const sr = ht / 2 + 0.15, sx = (hw - ht) / 2;
+const slotShape = sx > 0.1
+  ? path2d([-sx, -sr], [sx, -sr], arcTo([sx, sr], { center: [sx, 0] }), [-sx, sr], arcTo([-sx, -sr], { center: [-sx, 0] }))
+  : circle2d({ r: sr });
+return difference(body, translate([0, 0, -1], linearExtrude({ h: length + 2 }, slotShape)));
 `,
 };

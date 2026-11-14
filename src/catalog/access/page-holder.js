@@ -1,6 +1,7 @@
 // A thumb page holder: a flat bar with a thumb hole in the middle. Put a
 // thumb through it at the book's spine and the two wings hold both pages
-// open, so a book can be read with one hand. One flat shape.
+// open, so a book can be read with one hand. One flat stadium; the top rim
+// and the thumb hole are rounded over in one go, the bed edges chamfered.
 
 export default {
   id: "page-holder",
@@ -20,6 +21,7 @@ export default {
     wingW: { default: 30, min: 18, max: 50, unit: "mm", label: "wing depth", say: ["wing"] },
     thumbD: { default: 22, min: 14, max: 32, unit: "mm", label: "thumb hole", say: ["thumb", "hole"], more: ["bigger"], less: ["smaller"] },
     thick: { default: 3.5, min: 2, max: 8, unit: "mm", label: "thickness", say: ["thick", "thickness"], more: ["thicker", "sturdier"] },
+    edgeR: { default: 2, min: 0, max: 4, unit: "mm", label: "edge rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["large page holder", "hardcover page holder", "big book page holder", "textbook page holder"], title: "Large page holder",
@@ -31,8 +33,15 @@ export default {
   body: `
 // lying flat: the wings run along x
 const w = Math.max(wingW, thumbD + 8);           // keeps at least 4 mm round the thumb
-const half = Math.max(span / 2, w / 2 + 2);
-const bar = hull(...[-1, 1].map((s) => translate([s * (half - w / 2), 0, 0], cylinder({ r: w / 2, h: thick, $fn: 40 }))));
-return difference(bar, translate([0, 0, -1], cylinder({ r: thumbD / 2, h: thick + 2, $fn: 40 })));
+const R = w / 2, half = Math.max(span / 2, R + 2);
+const bar = linearExtrude({ h: thick }, path2d([-(half - R), -R], [half - R, -R], arcTo([half - R, R], { center: [half - R, 0] }),
+  [-(half - R), R], arcTo([-(half - R), -R], { center: [-(half - R), 0] })));
+let part = difference(bar, translate([0, 0, -1], cylinder({ r: thumbD / 2, h: thick + 2 })));
+// the bed edges get a small chamfer, the top (the thumb and the pages) a full round
+const bedC = Math.min(0.6, edgeR / 3, thick / 6);
+const topR = Math.min(edgeR, thick * 0.45, (w - thumbD) / 4);
+if (bedC >= 0.2) part = chamfer({ d: bedC, edges: "bottom" }, part);
+if (topR >= 0.3) part = fillet({ r: topR, edges: "top" }, part);
+return part;
 `,
 };
