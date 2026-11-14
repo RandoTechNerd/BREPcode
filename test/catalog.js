@@ -224,8 +224,10 @@ if (!CAT) {
   say2("a storage box");
   const box = ps("storage-box");
   const r0 = readValues(box, c2).cornerR;
+  // the box's own body may round with fillet(): what must not appear is one MORE (a wrap round the model)
+  const wraps = (src) => (src.match(/fillet\(/g) || []).length, w0 = wraps(c2);
   say2("round the edges");
-  check("a design with a rounding dial turns that up instead", readValues(box, c2).cornerR > r0 && !/fillet\(/.test(c2), `${r0} -> ${readValues(box, c2).cornerR}`);
+  check("a design with a rounding dial turns that up instead", readValues(box, c2).cornerR > r0 && wraps(c2) === w0, `${r0} -> ${readValues(box, c2).cornerR}, fillet( ${w0} -> ${wraps(c2)}`);
   const sw = say2("I want a phone stand 90 mm wide");
   check("a new thing of another kind replaces the open one", catalogOf(c2)?.id === "phone-stand" && readValues(stand, c2).width === 90, sw.reply);
   const fresh = respond("make me a purple phone stand", {}, "", null);
