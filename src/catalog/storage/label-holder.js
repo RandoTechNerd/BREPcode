@@ -29,6 +29,7 @@ export default {
       words: { tape: ["tape", "adhesive", "sticky", "stick on", "flat back", "glue"], rim: ["rim", "bin", "wire", "crate", "tote", "basket"], shelf: ["shelf", "shelves", "board", "clamp"] } },
     edgeT: { default: 3, min: 1, max: 40, unit: "mm", label: "thickness of the rim or shelf it fits", say: ["rim", "edge", "shelf", "shelves", "board", "wall"] },
     reach: { default: 10, min: 4, max: 30, unit: "mm", label: "how far the hook or clamp reaches", say: ["reach", "hook", "drop"] },
+    edgeR: { default: 0.64, min: 0, max: 1.5, unit: "mm", label: "corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["bin label holder", "bin label clip", "bin label", "storage bin label holder"], title: "Bin label holder", params: { mount: "rim", edgeT: 2.5 } },
@@ -62,7 +63,7 @@ const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
   if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
   return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
 }));
-const er = wall * 0.4;                               // outside corners and tips are rounded
+const er = Math.min(edgeR, wall * 0.45);                               // outside corners and tips are rounded
 // the label channel, top lip round to bottom lip: its inside corners stay sharp so the label fits
 const channel = [[0, H], [0, H - wall - lipO], [lipT, H - wall - lipO, 0], [lipT, H - wall, 0],
   [bx, H - wall, 0], [bx, wall, 0], [lipT, wall, 0], [lipT, wall + lipO, 0], [0, wall + lipO], [0, 0]];
@@ -80,7 +81,7 @@ if (mount === "shelf") {
   // the back plate stops at the lower arm, or carries on down to it
   back = yb > 0.3 ? [[bk, 0], [bk, yb, 0], ...arm] : yb < -0.3 ? [[bx, 0, 0], [bx, yb], ...arm] : [[bk + reach, 0], ...arm.slice(1)];
 }
-const endC = Math.min(0.4, wall / 4);                // both ends chamfered: one is on the bed
+const endC = Math.min(0.4, wall / 4, er > 0.2 ? er * 0.8 : 0.4);                // both ends chamfered: one is on the bed
 const rail = linearExtrude({ h: labelW }, soft([...channel, ...back], er));
 return translate([0, -lo, 0], chamfer({ d: endC, edges: "bottom" }, chamfer({ d: endC, edges: "top" }, rail)));
 `,

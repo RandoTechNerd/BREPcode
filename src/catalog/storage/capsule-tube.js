@@ -30,6 +30,7 @@ export default {
     wall: { default: 1.6, min: 1.2, max: 4, unit: "mm", label: "wall thickness", say: ["wall", "thick"] },
     capL: { default: 15, min: 5, max: 40, unit: "mm", label: "cap length", say: ["cap", "lid"] },
     fit: { default: 0.25, min: 0.1, max: 0.6, unit: "mm", label: "cap clearance per side", say: ["fit", "clearance", "loose", "tight"] },
+    edgeR: { default: 0.8, min: 0, max: 2, unit: "mm", label: "rim rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["quarter tube", "quarter holder", "quarter roll holder"], title: "Quarter tube", spec: "coin-us-quarter", params: { innerL: 72 } },
@@ -70,14 +71,16 @@ const hasCollar = zc - collarH - step > baseC + 2;
 // underside, rolled rim, and a rounded inside floor corner so nothing hides there
 const section = [[0, 0, 0], [R - baseC, 0, 0], [R, baseC, baseC],
   ...(hasCollar ? [[R, zc - collarH - step, step], [R + step, zc - collarH, step / 2], [R + step, zc, step / 2], [R, zc, 0]] : []),
-  [R, T, wall * 0.5], [ri, T, wall * 0.5], [ri, floor, Math.min(2, ri * 0.4)], [0, floor, 0]];
+  [R, T, Math.min(edgeR, wall * 0.5)], [ri, T, Math.min(edgeR, wall * 0.5)], [ri, floor, Math.min(2, ri * 0.4)], [0, floor, 0]];
 const vessel = revolve(360, soft(section, 0));
 // the cap is eight-sided so the tube does not roll off the desk; its flats sit
 // flush with the collar. Printed closed end down: chamfered there, rounded at the rim.
 const capR = capOut / Math.cos(Math.PI / 8);
 const prism = chamfer({ d: Math.min(1, floor * 0.6), edges: "bottom" },
   fillet({ r: Math.max(0.5, capOut * 0.2), edges: "z" }, rotate([0, 0, 22.5], cylinder({ r: capR, h: capL + floor, $fn: 8 }))));
-const cap = fillet({ r: wall * 0.35, edges: "top" }, difference(prism, translate([0, 0, floor], cylinder({ r: capIn, h: capL + 1, $fn: 64 }))));
+const cup = difference(prism, translate([0, 0, floor], cylinder({ r: capIn, h: capL + 1, $fn: 64 })));
+const capRim = Math.min(edgeR * 0.7, wall * 0.35);
+const cap = capRim >= 0.3 ? fillet({ r: capRim, edges: "top" }, cup) : cup;
 return group(translate([-capOut - 3, 0, 0], vessel), translate([capR + 3, 0, 0], cap));
 `,
 };

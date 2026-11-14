@@ -51,6 +51,7 @@ export default {
     count: { default: 0, min: 0, max: 120, unit: "count", label: "pockets wanted (0 = across x rows; a number sets the grid)", say: ["battery", "batteries", "cell", "cells", "pocket", "pockets"] },
     hold: { default: 0.55, min: 0.3, max: 0.9, unit: "ratio", label: "share of each battery held in the block", say: ["hold", "deep"] },
     fit: { default: 0.5, min: 0.2, max: 1.2, unit: "mm", label: "pocket clearance", say: ["fit", "clearance", "loose"] },
+    edgeR: { default: 0.7, min: 0, max: 3, unit: "mm", label: "top edge rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["aa battery holder", "aa battery organizer", "aa battery storage", "double a battery holder"], title: "AA battery holder", spec: "battery-aa", params: { cols: 6, rows: 4 } },
@@ -79,8 +80,9 @@ const nY = count > 0 ? Math.min(10, Math.ceil(count / nX)) : rows;
 const W = nX * px + rib, D = nY * py + rib, H = depth + floor;
 const r = Math.min(4, W / 2 - 0.5, D / 2 - 0.5);
 // an exact rounded block: bed edge chamfered, top edge rounded over
-const block = fillet({ r: rib * 0.4, edges: "top" }, chamfer({ d: Math.min(0.6, floor / 3), edges: "bottom" },
-  translate([-W / 2, -D / 2, 0], fillet({ r, edges: "z" }, cube([W, D, H])))));
+const topR = Math.min(edgeR, rib * 0.9, r * 0.9, H * 0.3);
+const base = chamfer({ d: Math.min(0.6, floor / 3), edges: "bottom" }, translate([-W / 2, -D / 2, 0], fillet({ r, edges: "z" }, cube([W, D, H]))));
+const block = topR >= 0.3 ? fillet({ r: topR, edges: "top" }, base) : base;
 // every pocket mouth is opened out a little, so a battery finds its way in
 const lead = rib * 0.25, over = rib * 0.15;
 // a flat pocket is one prism: its section across the thickness, flared at the

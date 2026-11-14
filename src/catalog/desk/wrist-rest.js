@@ -30,6 +30,7 @@ export default {
     height: { default: 20, min: 8, max: 45, unit: "mm", label: "height at the crown", say: ["tall", "high", "height", "thick"], more: ["taller", "higher", "thicker"], less: ["lower", "thinner", "flatter"] },
     edgeH: { default: 6, min: 2, max: 20, unit: "mm", label: "height at the front and back edges", say: ["edge"] },
     pieces: { default: 2, min: 1, max: 4, unit: "count", label: "pieces", say: ["piece", "part", "section"] },
+    edgeR: { default: 0.6, min: 0, max: 3, unit: "mm", label: "bevel where it meets the desk (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["tkl wrist rest", "tenkeyless wrist rest", "tkl palm rest"], title: "TKL wrist rest", spec: "keyboard-tkl" },
@@ -48,7 +49,7 @@ export default {
 const R = depth / 2;
 const side = Math.min(edgeH * 0.6, height * 0.7);     // the front and back stand upright this far
 const pull = (8 * height - 2 * side) / 6;             // puts the top of the curve at \`height\`
-const bedC = Math.min(0.6, side / 3);                 // a chamfer where it meets the bed
+const bedC = Math.min(edgeR, side / 3);                 // a chamfer where it meets the bed
 const section = path2d([bedC, 0], [depth - bedC, 0], [depth, bedC], [depth, side], bezierTo([depth, pull], [0, pull], [0, side]), [0, bedC]);
 // the outer half of that section, for turning into a round end
 const halfSection = path2d([0, 0], [R - bedC, 0], [R, bedC], [R, side], bezierTo([R, (side + pull) / 2], [R / 2, (side + 3 * pull) / 4], [0, height]));

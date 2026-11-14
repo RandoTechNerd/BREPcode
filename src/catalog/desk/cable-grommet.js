@@ -32,6 +32,7 @@ export default {
     notchW: { default: 22, min: 0, max: 50, unit: "mm", label: "cable notch width (0 = none)", say: ["notch", "opening", "cable", "slot"] },
     cap: { default: "yes", unit: "choice", choices: ["no", "yes"], label: "cap",
       words: { no: ["no cap", "without cap", "without a cap", "open", "sleeve only", "ring only"], yes: ["with cap", "cap", "cover", "lid"] } },
+    edgeR: { default: 1.4, min: 0, max: 3, unit: "mm", label: "rim bevel (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["2 inch desk grommet", "2 inch grommet", "50mm grommet", "2 inch cable grommet"], title: "2 inch desk grommet", spec: "grommet-51" },
@@ -47,7 +48,7 @@ export default {
 const ro = holeD / 2 - 0.3;                      // slips into the hole
 const ri = ro - wall;
 const rf = holeD / 2 + flangeW;
-const rimC = Math.min(flangeT * 0.45, flangeW * 0.5);   // the bevel round the rim that shows
+const rimC = Math.min(edgeR, flangeT * 0.45, flangeW * 0.5);   // the bevel round the rim that shows
 const boreC = Math.min(1, wall * 0.4, flangeT * 0.4);   // and round the bore, where cables rub
 const e = Math.min(1, flangeT / 3);              // the flange's desk-side edge is rounded
 const lead = Math.min(0.8, wall * 0.3);          // lead-in on the sleeve's far end
@@ -60,7 +61,7 @@ if (cap !== "yes") return ring;
 // the cap: a disc over the flange, and a short collar that drops into the sleeve
 const capT = Math.max(2, flangeT * 0.8);
 const co = ri - 0.4, cw = Math.min(1.6, co / 3), ch = Math.min(8, deskT);
-const capC = Math.min(capT * 0.45, flangeW * 0.5);
+const capC = Math.min(edgeR, capT * 0.45, flangeW * 0.5);
 const nw = Math.min(notchW, 1.6 * co);
 const edgeX = Math.sqrt(rf * rf - nw * nw / 4);  // where the notch's sides meet the rim
 const nx = Math.min(co * 0.2 + nw / 2, edgeX - 2 - 2 * capC);   // centre of the notch's round end
@@ -68,7 +69,7 @@ const disc = nw > 0
   ? linearExtrude({ h: capT }, path2d([edgeX, nw / 2], arcTo([edgeX, -nw / 2], { center: [0, 0] }),
       [nx, -nw / 2], arcTo([nx, nw / 2], { center: [nx, 0], cw: true })))
   : cylinder({ r: rf, h: capT });
-const plate = chamfer({ d: capC, edges: "bottom" }, disc);
+const plate = capC >= 0.2 ? chamfer({ d: capC, edges: "bottom" }, disc) : disc;
 const sleeve = revolve(360, path2d([co - cw, capT - 0.5], [co, capT - 0.5], [co, capT + ch - lead], [co - lead, capT + ch], [co - cw, capT + ch]));
 const collar = nw > 0
   ? difference(sleeve, translate([0, 0, -1], linearExtrude({ h: capT + ch + 2 }, path2d([nx, nw / 2], arcTo([nx, -nw / 2], { center: [nx, 0] }), [rf + 1, -nw / 2], [rf + 1, nw / 2]))))
