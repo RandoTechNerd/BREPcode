@@ -70,7 +70,8 @@ export const SPOTS = [
   { id: "mode-switch", name: "Code / Design", tip: "Switch to Design to sketch and push faces with the mouse. Same model, written back as code.",
     more: DESIGN_MORE,
     words: ["design mode", "sketch", "draw", "push pull", "push and pull", "design"] },
-  { id: "tools-btn", name: "Toolbox", tip: "Drill, support fins, texture, QR codes, stretch, thicken: tools that change the model.", via: "open-btn",
+  { id: "tools-btn", name: "Toolbox", tip: "Drill, support fins, texture, QR codes, stretch, thicken: tools that change the model, and lots of pre-made models and parts.", via: "open-btn",
+    more: "<b>Tools for a part</b>: drill a hole, measure, support fins, FizzCore bubble infill, surface texture, photo emboss, place an image, QR and DataMatrix codes, and a tool insert from a photo. <b>Ready-made</b>: the parts shelf (hinges, snaps, vents, standoffs and every shared model), a Gridfinity grid, the case builder, the makeup tray, the cookie cutter, the Lab (tube rack, funnel holder) and Accessible models (eye drop squeezer, jar opener, key turner and more).",
     words: ["toolbox", "tools", "drill", "fins", "texture", "knurl", "qr", "stretch", "thicken"] },
   { id: "neg-btn", name: "Cut-out outlines", tip: "The dashed box shows every hole and cut-out (the subtracted shapes) as a dashed ghost inside the part. Click a ghost to select that hole.", via: "open-btn",
     words: ["dashed", "dashed box", "negative", "holes", "cut out", "cutout", "subtracted", "ghost"] },
@@ -260,7 +261,13 @@ function style() {
   .bp-mini .bp-answer { max-height: 38vh; overflow-y: auto; overscroll-behavior: contain; }
   .bp-mini .bp-boat { touch-action: none; cursor: grab; }
   .bp-mini.dragging, .bp-mini.dragging .bp-boat { transition: none !important; cursor: grabbing; }
-  .bp-mark { position: fixed; z-index: 8985; width: 16px; height: 19px; margin: -10px 0 0 -8px; pointer-events: none;
+  /* dragged: he zooms through the water, spray and speed lines behind him */
+  .bp-mini .bp-boat.zoom img { transform: scaleX(var(--bp-dir, 1)) rotate(var(--bp-tilt, 0deg)); transition: transform .12s; }
+  .bp-mini .bp-boat.zoom .bp-wake { left: -20%; right: -20%; height: 18px; opacity: .9; }
+  /* his first look at a window: he comes up in front of it to explain */
+  .bp-mini.bp-front { z-index: 2147483000; }
+  /* inside its control, so it moves with the window and is covered by any window in front */
+  .bp-mark { position: absolute; z-index: 3; right: -6px; top: -8px; width: 16px; height: 19px; pointer-events: none;
     filter: drop-shadow(0 2px 3px rgba(0,0,0,.6)); animation: bp-mark 2.4s ease-in-out infinite; }
   .bp-mark img { width: 100%; height: 100%; object-fit: contain; display: block; }
   @keyframes bp-mark { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
@@ -321,13 +328,12 @@ function style() {
   .bp-ring.pulse { animation: bp-pulse 1.3s ease-out infinite; }
   @keyframes bp-pulse { 0% { box-shadow: 0 0 0 0 rgba(90,200,220,.55); } 100% { box-shadow: 0 0 0 14px rgba(90,200,220,0); } }
   /* whirlpool */
-  .bp-vortex { position: fixed; z-index: 9010; width: 120px; height: 120px; margin: -60px 0 0 -60px; border-radius: 50%; pointer-events: none;
-    background: repeating-conic-gradient(from 0deg, rgba(60,200,189,.0) 0deg, rgba(60,200,189,.55) 18deg, rgba(122,79,216,.0) 40deg),
-                radial-gradient(circle, rgba(10,14,26,.95) 0 12%, rgba(90,134,226,.55) 34%, rgba(60,200,189,.0) 70%);
-    -webkit-mask: radial-gradient(circle, #000 55%, transparent 71%); mask: radial-gradient(circle, #000 55%, transparent 71%);
-    transform: scale(0); animation: bp-spin .7s linear infinite; }
+  /* a simple drawn whirlpool: three spiral arms winding into a dark eye */
+  .bp-vortex { position: fixed; z-index: 2147483001; width: 120px; height: 120px; margin: -60px 0 0 -60px; pointer-events: none;
+    transform: scale(0); animation: bp-spin 1s linear infinite; }
+  .bp-vortex svg { width: 100%; height: 100%; display: block; overflow: visible; }
   @keyframes bp-spin { to { rotate: -360deg; } }
-  .bp-flyer { position: fixed; z-index: 9011; pointer-events: none; width: 210px; height: 244px; margin: -122px 0 0 -105px; }
+  .bp-flyer { position: fixed; z-index: 2147483002; pointer-events: none; width: 210px; height: 244px; margin: -122px 0 0 -105px; }
   .bp-flyer img { width: 100%; height: 100%; object-fit: contain; }
   .bp-word { position: fixed; z-index: 9012; pointer-events: none; padding: 7px 12px; border-radius: 12px; font: 14px system-ui;
     color: #fff; background: linear-gradient(135deg, #7a4fd8, #3cc8bd); box-shadow: 0 10px 30px rgba(0,0,0,.4); max-width: 60vw;
@@ -711,6 +717,21 @@ async function flyWords(text, fromEl, toEl) {
 }
 
 // -------------------------------------------------------------- whirlpool
+// Three Archimedean arms (r grows with the angle), drawn once as SVG paths:
+// water blue to teal, thinner toward the eye, which is a small dark disc.
+function spiralSVG() {
+  const arms = [];
+  const cols = ["#3cc8bd", "#5a86e2", "#9fe7f0"];
+  for (let k = 0; k < 3; k++) {
+    let d = "";
+    for (let i = 0; i <= 60; i++) {
+      const t = i / 60, a = k * (2 * Math.PI / 3) + t * Math.PI * 3.4, r = 5 + 51 * t;
+      d += `${i ? "L" : "M"}${(60 + r * Math.cos(a)).toFixed(1)} ${(60 + r * Math.sin(a)).toFixed(1)}`;
+    }
+    arms.push(`<path d="${d}" fill="none" stroke="${cols[k]}" stroke-width="${5 - k}" stroke-linecap="round" opacity=".9"/>`);
+  }
+  return `<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="56" fill="rgba(40,110,200,.18)"/>${arms.join("")}<circle cx="60" cy="60" r="7" fill="#0b1220"/></svg>`;
+}
 async function whirlpool(boatEl, target = $("chat-btn")) {
   const btn = target;
   const to = visible(btn);
@@ -719,6 +740,7 @@ async function whirlpool(boatEl, target = $("chat-btn")) {
   const cx = to.left + to.width / 2, cy = to.top + to.height / 2;
   const vortex = document.createElement("div");
   vortex.className = "bp-vortex";
+  vortex.innerHTML = spiralSVG();
   vortex.style.left = `${cx}px`; vortex.style.top = `${cy}px`;
   const fly = document.createElement("div");
   fly.className = "bp-flyer";
@@ -959,7 +981,16 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
     if (!drag) return;
     const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
     if (!drag.moved && Math.hypot(dx, dy) < 5) return;
-    if (!drag.moved) { drag.moved = true; box.classList.add("dragging"); boat.classList.remove("bob"); }
+    if (!drag.moved) {
+      drag.moved = true; box.classList.add("dragging"); boat.classList.remove("bob");
+      if (!reduced()) { boatImg.src = img("zoom"); boat.classList.add("zoom"); }
+    }
+    // face the way he is going (the zoom sprite points left) and lean into it
+    const step = e.clientX - (drag.lastX ?? e.clientX);
+    drag.lastX = e.clientX;
+    if (Math.abs(step) > 1) boat.style.setProperty("--bp-dir", step > 0 ? "-1" : "1");
+    boat.style.setProperty("--bp-tilt", `${Math.max(-12, Math.min(12, (e.clientY - (drag.lastY ?? e.clientY)) * 1.5))}deg`);
+    drag.lastY = e.clientY;
     pinned = { x: drag.left + dx, y: drag.top + dy };
     const c = clampTo(pinned.x, pinned.y);
     box.style.left = `${c.x}px`; box.style.top = `${c.y}px`;
@@ -969,6 +1000,9 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
     const was = drag.moved;
     drag = null;
     box.classList.remove("dragging");
+    boat.classList.remove("zoom");
+    boat.style.removeProperty("--bp-dir"); boat.style.removeProperty("--bp-tilt");
+    boatImg.src = img("hello");
     if (was) { if (!reduced()) boat.classList.add("bob"); say("Here's good."); }
     else { toot(); tapped(); }
   };
@@ -1038,18 +1072,27 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
     cap.textContent = `Find the little Breppys (${DISCOVER.length - left()}/${DISCOVER.length}), or ask:`;
     skipBtn.hidden = false;
   };
+  // Each marker lives INSIDE its control (absolutely placed on its corner),
+  // so dragging a window carries its markers along and a window in front
+  // covers them. A control that was not positioned is made relative for the
+  // tour and put back afterwards.
+  const unmark = (el) => {
+    el.querySelector(":scope > .bp-mark")?.remove();
+    if (el.dataset.bpRel) { el.style.position = ""; delete el.dataset.bpRel; }
+  };
   const drawMarks = () => {
-    document.querySelectorAll(".bp-mark").forEach((m) => m.remove());
-    if (!touring) return;
     for (const id of DISCOVER) {
-      if (found.has(id)) continue;
-      const r = visible($(id));
-      if (!r) continue;
-      const mk = document.createElement("div");
+      const el = $(id);
+      if (!el) continue;
+      const has = el.querySelector(":scope > .bp-mark");
+      if (!touring || found.has(id)) { unmark(el); continue; }
+      if (has) { has.querySelector("img").src = img("hello"); continue; }
+      if (getComputedStyle(el).position === "static") { el.style.position = "relative"; el.dataset.bpRel = "1"; }
+      const mk = document.createElement("span");
       mk.className = "bp-mark";
+      mk.setAttribute("aria-hidden", "true");
       mk.innerHTML = `<img src="${img("hello")}" alt="">`;
-      mk.style.left = `${r.right - 3}px`; mk.style.top = `${r.top + 1}px`;
-      document.body.appendChild(mk);
+      el.appendChild(mk);
     }
   };
   const endTour = () => {
@@ -1076,11 +1119,22 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
       import("./tour.js").then((T) => T.celebrate?.({ mascot: (f) => img(f) })).catch(() => {});
     }
   };
-  let moveT = 0;
+  let moveT = 0, frontT = 0;
   const clicked = (e) => {
     if (box.contains(e.target)) return;
     const sp = SPOTS.find((x) => $(x.id)?.contains(e.target));
-    if (sp) { narrate(sp, "click"); foundOne(sp.id); }
+    if (sp) {
+      // the first time a control is opened, he comes up over whatever window
+      // it opens (the export dialog...) to explain it; after that he stays back
+      const first = touring && DISCOVER.includes(sp.id) && !found.has(sp.id);
+      narrate(sp, "click");
+      foundOne(sp.id);
+      if (first) {
+        box.classList.add("bp-front");
+        clearTimeout(frontT);
+        frontT = setTimeout(() => box.classList.remove("bp-front"), 7000);
+      } else box.classList.remove("bp-front");
+    }
     setTimeout(drawMarks, 500);
     // whatever the click opens takes a moment to appear; then get out of its way
     const at = { x: e.clientX, y: e.clientY };
@@ -1135,7 +1189,6 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
     clearTimeout(idleT); clearTimeout(nextLine);
     introSay = null;
     endTour();
-    document.querySelectorAll(".bp-mark").forEach((m) => m.remove());
     document.removeEventListener("keydown", key, true);
     document.removeEventListener("pointerdown", clicked, true);
     removeEventListener("resize", onResize);
