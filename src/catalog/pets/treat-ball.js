@@ -1,12 +1,14 @@
 // A treat ball: a hollow ball with holes in it that kibble falls out of as a
 // dog (or a cat) noses it round the floor. It prints as two identical halves,
-// rim down, plus a short ring that joins them. Each half is a dome with a
-// short straight band at the rim (the ring sits in it) whose INSIDE is a 45
-// degree cone from the band up to the pole: a spherical ceiling would hang in
-// mid-air above 45 degrees, a cone never does, and the pole still comes out a
-// wall thick. The holes are teardrops pointed toward the pole, so their roofs
-// print clean too. The dome is one hull() of turned polygons (gently
-// faceted, 32 sides), because cutting holes out of a true revolve is slow.
+// rim down, plus a short ring that joins them. Each half is one turned
+// section: a true dome with a short straight band at the rim (the ring sits
+// in it) whose INSIDE is a 45 degree cone from the band up to the pole: a
+// spherical ceiling would hang in mid-air above 45 degrees, a cone never
+// does, and the pole still comes out a wall thick. The holes are round and
+// sit in a ring 42 degrees from the pole, drilled straight at the centre, so
+// each bore climbs at 48 degrees and its roof prints clean with no teardrop.
+// Every hole is flared at the surface, so there is no sharp edge to chew on,
+// and the holes shrink if that many would not fit round the ring.
 
 export default {
   id: "treat-ball",
@@ -29,6 +31,7 @@ export default {
     holes: { default: 6, min: 1, max: 16, unit: "count", label: "number of holes (shared between the halves)", say: ["hole", "holes", "opening", "openings"] },
     wall: { default: 3, min: 2, max: 6, unit: "mm", label: "wall thickness", say: ["wall"], more: ["stronger", "tougher", "thicker"], less: ["thinner"] },
     ringFit: { default: 0.3, min: 0.1, max: 0.8, unit: "mm", label: "ring clearance per side (more = looser)", say: ["fit", "tolerance", "ring"], more: ["looser"], less: ["tighter"] },
+    edgeR: { default: 1.2, min: 0, max: 2.5, unit: "mm", label: "how far the hole edges are eased (0 = sharp)", say: ["round", "rounding", "radius", "soft", "flare"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["puppy treat ball", "small dog treat ball", "small treat ball", "mini treat ball"], title: "Small dog treat ball",
@@ -45,49 +48,48 @@ export default {
   body: `
 const r = ballD / 2, t = wall, ri = r - t;
 const band = Math.max(5, Math.min(9, r * 0.14));               // the straight rim the ring sits in
-const S = 32, M = 12;                                           // facets round, latitude rings up the dome
-// a turned S-gon as a thin ring, for hull(): the whole dome is convex, so one
-// hull of every latitude ring IS the dome. 0.2 mm thick, a layer: paper-thin
-// rings left non-manifold slivers at some sizes
-const ring = (rad, z) => translate([0, 0, z], linearExtrude({ h: 0.2 }, polygon(Array.from({ length: S }, (_, i) =>
-  [rad * Math.cos(2 * Math.PI * i / S), rad * Math.sin(2 * Math.PI * i / S)]))));
-const dome = hull(ring(r, 0), ...Array.from({ length: M }, (_, i) => {
-  const a = Math.PI / 2 * i / M;
-  return ring(r * Math.cos(a), band + r * Math.sin(a));
-}), ring(0.6, band + r - 0.2));
-// the cavity: the band's bore, then a 45 degree cone to just under the pole
-const cavity = hull(ring(ri, -0.5), ring(ri, band), ring(1, band + ri - 1));
+const c = Math.min(0.5, t / 5);                                 // bed edges broken; a lead-in for the ring
+// one half, as its wall section turned round: band, dome, and the cone inside
+// (dome and cone both stop at a flat the size of a pinhead: a true pole or
+// apex is a point where every meridian meets, and the kernel can trip on it)
+const pole = Math.min(0.8, r / 40);
+const section = path2d([ri + c, 0], [r - c, 0], [r, 1.3 * c], [r, band],
+  arcTo([pole, band + Math.sqrt(r * r - pole * pole)], { center: [0, band] }), [0, band + Math.sqrt(r * r - pole * pole)],
+  [0, band + ri - pole], [pole, band + ri - pole], [ri, band], [ri, 1.3 * c]);
 
-// teardrop holes, pointed toward the pole, in a ring at 55 degrees from the
-// pole (two rings when there are many); each half gets half of them. The
-// cone cavity is closest to the centre at 45 degrees (0.71 of the bore), so
-// a cutter starts at 0.45 of it to be sure of breaking through into the void
-const rh = Math.min(holeD, ri * 0.9) / 2;
-const tear = (K = 10) => [[-rh * Math.SQRT2, 0], ...Array.from({ length: K + 1 }, (_, i) => {
-  const a = Math.PI * 1.25 + Math.PI * 1.5 * i / K;             // from 225 round the far side to 495 degrees
-  return [rh * Math.cos(a), rh * Math.sin(a)];
-})];
-const cutter = (theta, phi) => translate([0, 0, band], rotate([0, 0, phi], rotate([0, theta, 0],
-  translate([0, 0, ri * 0.45], linearExtrude({ h: r + 4 - ri * 0.45 }, polygon(tear()))))));
-const holesOn = (n, turn) => {
-  const out = [];
-  const twoRings = n > 5;
-  for (let i = 0; i < n; i++) {
-    const theta = twoRings ? (i % 2 ? 68 : 44) : 55;
-    out.push(cutter(theta, turn + 360 * i / n));
-  }
-  return out;
-};
+// round holes in a ring 42 degrees from the pole. The cone inside is closest
+// to the centre at 0.71 of the bore, so a cutter that starts at 0.45 of it is
+// sure to break through into the void
 const nA = Math.ceil(holes / 2), nB = holes - nA;
-const halfA = difference(dome, cavity, ...holesOn(nA, 0));
-const halfB = nB > 0 ? difference(dome, cavity, ...holesOn(nB, 180 / Math.max(1, nB))) : difference(dome, cavity);
+const tilt = 42 * Math.PI / 180;
+const e = Math.min(edgeR, t * 0.6);                             // how deep each hole is flared
+const fitR = nA > 1 ? r * Math.sin(tilt) * Math.sin(Math.PI / nA) - e - 1 : r;
+const rh = Math.max(1.5, Math.min(holeD / 2, ri * 0.45, fitR));
+const u0 = ri * 0.45, u1 = Math.sqrt(r * r - rh * rh) - e, reach = e + r - u1 + 2;
+// a cutter: the bore, then a 45 degree flare that breaks the edge at the surface
+const bit = revolve(360, e > 0.05
+  ? path2d([0, u0], [rh, u0], [rh, u1], [rh + reach, u1 + reach], [0, u1 + reach])
+  : path2d([0, u0], [rh, u0], [rh, r + 2], [0, r + 2]));
+// many holes in one dome get slow, so a dome with 4 or more is turned as two
+// or four equal pieces, each drilled on its own, and those are joined
+const drilled = (n) => {
+  const k = n >= 8 && n % 4 === 0 ? 4 : n >= 4 && n % 2 === 0 ? 2 : 1;
+  const piece = revolve(360 / k, section);
+  if (n < 1) return piece;
+  const cut = difference(piece, ...Array.from({ length: n / k }, (_, i) =>
+    translate([0, 0, band], rotate([0, 0, 360 * (i + 0.5) / n], rotate([0, 42, 0], bit)))));
+  if (k === 1) return cut;
+  const pair = union(cut, rotate([0, 0, 360 / k], cut));
+  return k === 2 ? pair : union(pair, rotate([0, 0, 180], pair));
+};
+const halfA = drilled(nA);
+const halfB = nB === nA ? halfA : drilled(nB);
 
-// the joining ring: a short tube that presses into both bands
-const ro = ri - ringFit, ringT = Math.max(1.6, Math.min(2.4, t * 0.7));
-const joiner = difference(
-  linearExtrude({ h: 2 * band - 2 }, polygon(Array.from({ length: S }, (_, i) => [ro * Math.cos(2 * Math.PI * i / S), ro * Math.sin(2 * Math.PI * i / S)]))),
-  translate([0, 0, -1], linearExtrude({ h: 2 * band }, polygon(Array.from({ length: S }, (_, i) => [(ro - ringT) * Math.cos(2 * Math.PI * i / S), (ro - ringT) * Math.sin(2 * Math.PI * i / S)])))),
-);
+// the joining ring: a short band that presses into both halves, its edges eased
+const ro = ri - ringFit, ringT = Math.max(1.6, Math.min(2.4, t * 0.7)), rin = ro - ringT;
+const hj = 2 * band - 2, cj = Math.min(0.5, ringT / 4);
+const joiner = revolve(360, path2d([rin + cj, 0], [ro - cj, 0], [ro, 1.3 * cj], [ro, hj - cj], [ro - cj, hj],
+  [rin + cj, hj], [rin, hj - cj], [rin, 1.3 * cj]));
 return group(halfA, translate([2 * r + 10, 0, 0], halfB), translate([r + 5, 2 * r + 10, 0], joiner));
 `,
 };

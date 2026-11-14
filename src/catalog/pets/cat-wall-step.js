@@ -1,12 +1,13 @@
 // A wall step for cats to climb on (or, small, a ledge for a gecko or
-// reptile). The step plate is the print bed's first layers, the back plate
-// rises straight up from its rear edge and screws to the wall above the
-// step, and a triangular gusset at each end ties the two together. A front
-// lip and a shallow recess for a carpet pad are both plain vertical walls in
-// this orientation, and the screw holes are small horizontal holes with a
+// reptile). Step, back plate and front lip are one side profile pushed along
+// the wall: the step plate is the print bed's first layers and the back plate
+// rises straight up from its rear edge and screws to the wall above the step.
+// The lip and the back plate have full round tops, the corners where they meet
+// the step are swept fillets, the bed edges are chamfered and both ends are
+// bevelled. A triangular gusset with rounded tips, set in a little from each
+// end, ties step and back together. A shallow round-cornered recess takes a
+// carpet pad, and the screw holes are small horizontal holes with a
 // countersink on the step side, where the screwdriver goes.
-//
-// Built strong by default: an 8 mm step and 6 mm back. A cat lands hard.
 
 export default {
   id: "cat-wall-step",
@@ -34,6 +35,7 @@ export default {
     mount: { default: "screws", unit: "choice", choices: ["screws", "tape", "ties"], label: "screws, a flat back for tape or silicone, or zip-tie slots for cage bars",
       words: { tape: ["tape", "adhesive", "silicone", "glue", "no screws", "suction"], ties: ["zip tie", "zip ties", "cable tie", "cable ties", "cage"], screws: ["screw", "screws"] } },
     screwD: { default: 4.5, min: 3, max: 6, unit: "mm", label: "screw diameter", say: ["screw"] },
+    edgeR: { default: 2, min: 0, max: 4, unit: "mm", label: "edge rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["cat shelf", "cat wall shelf", "cat climbing shelf", "wall shelf for cats", "cat shelf step"], title: "Cat wall shelf",
@@ -55,43 +57,67 @@ export default {
 // x along the wall, y out from it (back plate at y = 0), z up
 const lip = Math.min(lipH, 60);
 const lipT = lip > 0 ? Math.max(4, stepT * 0.6) : 0;
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// step, back plate and lip are ONE side profile in (y, z), pushed along the
+// wall: the lip and the back plate get full round tops, the corners where
+// they meet the step are swept fillets (paws and pads land there), and the
+// two edges on the bed are chamfered
+const cb = Math.min(0.8, stepT / 5);
+const rF = Math.min(2 * edgeR + 1, stepT, lip > 0 ? lip * 0.6 : stepT) * (edgeR > 0 ? 1 : 0);
+const rB = edgeR > 0 ? backT / 2 : 0, rL = edgeR > 0 ? lipT / 2 : 0;
+const front = lip > 0
+  ? [[depth, stepT + lip, rL], [depth - lipT, stepT + lip, rL], [depth - lipT, stepT, rF]]
+  : [[depth, stepT, Math.min(2 * edgeR, stepT * 0.45)]];
+const side = soft([[cb, 0, 0], [depth - cb, 0, 0], [depth, cb, 0], ...front,
+  [backT, stepT, rF], [backT, stepT + backH, rB], [0, stepT + backH, rB], [0, cb, 0]], 0);
+// both ends bevelled too (kept well under the bed chamfer and the thinnest part)
+const dE = Math.min(edgeR / 3, Math.min(backT, stepT, lip > 0 ? lipT : stepT) / 6, cb * 0.6);
+const ended = (p) => dE > 0.05 ? chamfer({ d: dE, edges: "bottom" }, chamfer({ d: dE, edges: "top" }, p)) : p;
+// a profile in (y, z) pushed along x, from x0
+const along = (prof, len, x0) => translate([x0, 0, 0], rotate([90, 90, 0], ended(linearExtrude({ h: len }, prof))));
+// end gussets: triangles in (y, z), set in a little from each end, their
+// tips rounded, sunk into the step and the back plate
 const gT = Math.max(5, backT);                              // gusset thickness
-const gD = Math.max(backT + 5, gusset * depth);             // how far a gusset reaches out
-const gH = Math.max(stepT + 5, backH * 0.9);                // and how high up the back
-const across = (pts, w, x0) => translate([x0, 0, 0], rotate([0, 0, 90], rotate([90, 0, 0], linearExtrude({ h: w }, polygon(pts)))));
-const parts = [
-  cube([length, depth, stepT]),                             // the step
-  cube([length, backT, stepT + backH]),                     // the back plate
-  // end gussets: triangles in (y, z), standing up at each end
-  across([[backT - 0.01, stepT - 0.01], [gD, stepT - 0.01], [backT - 0.01, stepT + gH]], gT, 0),
-  across([[backT - 0.01, stepT - 0.01], [gD, stepT - 0.01], [backT - 0.01, stepT + gH]], gT, length - gT),
-];
-if (lip > 0) parts.push(translate([0, depth - lipT, stepT - 0.01], cube([length, lipT, lip + 0.01])));
-const cuts = [];
-// the carpet pad recess, inside the gussets and the lip
+const gH = Math.min(Math.max(stepT + 5, backH * 0.9), backH - rB);   // how high up the back
+const gD = Math.max(backT + 3, Math.min(Math.max(backT + 5, gusset * depth), depth - lipT - rF - 1));
+const ins = Math.max(1, 2 * dE);
+const tri = soft([[backT - 0.6, stepT - 0.6, 0], [gD, stepT - 0.6, Math.min(3, edgeR * 1.5)], [backT - 0.6, stepT + gH, Math.min(3, edgeR * 1.5)]], 0);
+const parts = [along(side, length, 0), along(tri, gT, ins), along(tri, gT, length - ins - gT)];
+let step = union(...parts);
+// the carpet pad recess, inside the gussets, the lip and the fillets
 const rd = Math.min(recess, stepT - 2.4);
 if (rd > 0.2) {
   const m = 4;
-  const x0 = gT + m, x1 = length - gT - m, y0 = backT + m, y1 = depth - lipT - m;
-  if (x1 - x0 > 10 && y1 - y0 > 10) cuts.push(translate([x0, y0, stepT - rd], cube([x1 - x0, y1 - y0, rd + 1])));
+  const x0 = ins + gT + m, x1 = length - ins - gT - m, y0 = backT + rF + m, y1 = depth - lipT - rF - m;
+  if (x1 - x0 > 10 && y1 - y0 > 10) step = difference(step, translate([0, 0, stepT - rd],
+    linearExtrude({ h: rd + 1 }, soft([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], Math.min(6, (y1 - y0) * 0.3)))));
 }
 // fixings through the back plate, high enough to clear the gussets' feet
 const nH = length > 200 ? 3 : 2;
-const xs = Array.from({ length: nH }, (_, i) => gT + 12 + (length - 2 * gT - 24) * i / (nH - 1));
-const zH = stepT + Math.max(backH * 0.6, Math.min(backH - 8, 15));
+const xs = Array.from({ length: nH }, (_, i) => ins + gT + 12 + (length - 2 * (ins + gT) - 24) * i / (nH - 1));
+const zH = stepT + Math.min(backH - rB - screwD, Math.max(backH * 0.6, Math.min(backH - 8, 15)));
 if (mount === "screws") {
+  // the bores first, then their countersinks on the step side, one pass each
   const k = Math.min(screwD / 2 + 0.5, backT - 1.5);
-  for (const x of xs) {
-    cuts.push(translate([x, -1, zH], rotate([-90, 0, 0], cylinder({ r: screwD / 2, h: backT + 2, $fn: 24 }))));
-    cuts.push(translate([x, backT - k, zH], rotate([-90, 0, 0], cylinder({ r1: screwD / 2, r2: screwD / 2 + k + 0.02, h: k + 0.02, $fn: 24 }))));
-  }
+  step = difference(step, ...xs.map((x) => translate([x, -1, zH], rotate([-90, 0, 0], cylinder({ r: screwD / 2, h: backT + 2 })))));
+  step = difference(step, ...xs.map((x) => translate([x, backT - k, zH], rotate([-90, 0, 0], cylinder({ r1: screwD / 2, r2: screwD / 2 + k + 0.6, h: k + 0.6 })))));
 } else if (mount === "ties") {
-  // pairs of narrow slots: the tie goes out one, round a bar, and back in the other
-  for (const x of xs) for (const dx of [-5, 3]) {
-    cuts.push(translate([x + dx, -1, zH - 3], cube([2.5, backT + 2, 6])));
-  }
+  // pairs of narrow round-ended slots: the tie goes out one, round a bar, and back in the other
+  const slotP = translate([0, backT + 1, 0], rotate([90, 0, 0], linearExtrude({ h: backT + 2 }, soft([[0, -3], [2.5, -3], [2.5, 3], [0, 3]], 1.2))));
+  step = difference(step, ...xs.flatMap((x) => [-5, 3].map((dx) => translate([x + dx, 0, zH], slotP))));
 }
-const step = cuts.length ? difference(union(...parts), ...cuts) : union(...parts);
 return translate([-length / 2, -depth / 2, 0], step);
 `,
 };

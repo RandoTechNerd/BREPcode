@@ -1,10 +1,13 @@
-// A wall rack for leashes, collars and harnesses: a plate with round pegs
-// that angle up from the wall so a loop cannot slide off. It prints lying on
-// the plate's back, with the pegs rising from it leaning no more than 40
+// A wall rack for leashes, collars and harnesses: a rounded plate with round
+// pegs that angle up from the wall so a loop cannot slide off. It prints lying
+// on the plate's back, with the pegs rising from it leaning no more than 40
 // degrees from vertical, so their undersides are walls, not ceilings, and
-// their domed tips are no wider than the pegs. The optional tray above the
-// pegs (poop bags, treats, keys) is an open box whose walls all rise straight
-// off the plate, with a 50 degree lip along its bottom edge.
+// their domed tips are no wider than the pegs. Each peg is one turned section
+// with a flared foot, built once and copied. The plate's back edge is
+// chamfered and its front edge rounded over. The optional tray above the pegs
+// (poop bags, treats, keys) is an open rounded box whose walls all rise
+// straight off the plate, its rim rounded, with a 50 degree lip along its
+// bottom edge.
 
 export default {
   id: "leash-rack",
@@ -34,6 +37,7 @@ export default {
     mount: { default: "screws", unit: "choice", choices: ["screws", "tape"], label: "screw holes, or a flat back for mounting tape",
       words: { tape: ["tape", "mounting tape", "adhesive", "command strip", "no screws", "no holes"], screws: ["screw", "screws", "screwed"] } },
     screwD: { default: 4.5, min: 3, max: 6, unit: "mm", label: "screw diameter", say: ["screw"] },
+    edgeR: { default: 2, min: 0, max: 4, unit: "mm", label: "edge rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["leash hook", "single leash hook", "dog leash hook", "lead hook"], title: "Leash hook",
@@ -61,34 +65,50 @@ const withTray = tray === "tray";
 const trayH = withTray ? Math.max(45, trayD) : 0;          // tray height up the wall
 const Hp = pH + trayH;
 const rc = Math.min(8, Hp / 2 - 0.5, Wp / 2 - 0.5);
-const plate = hull(...[[-1, 0], [1, 0], [-1, 1], [1, 1]].map(([sx, sy]) =>
-  translate([sx * (Wp / 2 - rc), sy ? Hp - rc : rc, 0], cylinder({ r: rc, h: plateT, $fn: 32 }))));
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+// a rounded rectangle from (x0, y0), w by d, h tall
+const slab = (x0, y0, w, d, h, r) => linearExtrude({ h }, soft([[x0, y0], [x0 + w, y0], [x0 + w, y0 + d], [x0, y0 + d]], r));
+// the plate: its back edge (on the bed, against the wall) chamfered, its
+// front edge rounded over where hands and leashes go
+const cP = Math.min(0.8, plateT / 5), fP = Math.min(edgeR, plateT * 0.45, rc * 0.4);
+const plate0 = cP > 0.05 ? chamfer({ d: cP, edges: "bottom" }, slab(-Wp / 2, 0, Wp, Hp, plateT, rc)) : slab(-Wp / 2, 0, Wp, Hp, plateT, rc);
+const plate = fP > 0.2 ? fillet({ r: fP, edges: "top" }, plate0) : plate0;
 const yPeg = pH / 2;
-// a peg: started below the bed, tipped up the wall, flared at its foot and
-// domed at its end; the part below 0.5 mm is trimmed off, so its foot is
-// buried in the plate
+// a peg: one turned section, started below the bed, tipped up the wall,
+// flared at its foot and domed at its end; the part below 0.5 mm is trimmed
+// off, so its foot is buried in the plate. Built once, then copied
 const sink = (rC + plateT) * 2 + 2;
-const pegAt = (x) => translate([x, yPeg, plateT], rotate([-tilt, 0, 0],
-  translate([0, 0, -sink], cylinder({ r, h: pegL + sink, $fn: 40 })),
-  translate([0, 0, -sink], cylinder({ r: rC, h: sink, $fn: 40 })),
-  cylinder({ r1: rC, r2: r, h: 2 * (rC - r) + 0.01, $fn: 40 }),
-  translate([0, 0, pegL], sphere({ r, $fn: 40 }))));
-const pegList = Array.from({ length: pegs }, (_, i) => pegAt((i - (pegs - 1) / 2) * spacing));
 const reach = pegL + r + 2;
-const parts = [plate, intersection(union(...pegList), translate([-Wp, -reach, 0.5], cube([2 * Wp, Hp + 2 * reach, 2 * reach])))];
+const pegProfile = path2d([0, -sink], [rC, -sink], [rC, 0], [r, 2 * (rC - r)], [r, pegL], arcTo([0, pegL + r], { center: [0, pegL] }));
+const onePeg = intersection(translate([0, yPeg, plateT], rotate([-tilt, 0, 0], revolve(360, pegProfile))),
+  translate([-reach, -reach, 0.5], cube([2 * reach, Hp + 2 * reach, 2 * reach])));
+const parts = [plate, union(...Array.from({ length: pegs }, (_, i) => translate([(i - (pegs - 1) / 2) * spacing, 0, 0], onePeg)))];
 const holes = [];
 if (withTray) {
-  // an open box above the pegs, walls straight up off the plate
-  const tw = 2.4;
+  // an open box above the pegs, walls straight up off the plate, its rim
+  // rounded inside and out
+  const tw = 2.4, rT = Math.min(6, trayH * 0.2);
   const Wi = Wp - 12, y1 = pH, y2 = Hp - 4, zt = plateT + trayD;
-  parts.push(difference(
-    translate([-Wi / 2, y1, plateT - 0.01], cube([Wi, y2 - y1, trayD + 0.01])),
-    translate([-Wi / 2 + tw, y1 + tw, plateT], cube([Wi - 2 * tw, y2 - y1 - 2 * tw, trayD + 1])),
-  ));
-  // a lip on the bottom wall's edge, leaning up into the tray at 50 degrees
-  const lipH = Math.min(8, trayH * 0.2), yw = y1 + tw - 0.01;
-  parts.push(translate([-Wi / 2 + tw - 0.01, 0, 0], rotate([0, 0, 90], rotate([90, 0, 0],
-    linearExtrude({ h: Wi - 2 * tw + 0.02 }, polygon([[yw, zt - lipH * 1.2], [yw + lipH, zt], [yw, zt]]))))));
+  const box = difference(slab(-Wi / 2, y1, Wi, y2 - y1, trayD + 0.5, rT),
+    translate([0, 0, 0.9], slab(-Wi / 2 + tw, y1 + tw, Wi - 2 * tw, y2 - y1 - 2 * tw, trayD + 1, Math.max(0.6, rT - tw))));
+  parts.push(translate([0, 0, plateT - 0.5], Math.min(edgeR, tw * 0.42) > 0.2 ? fillet({ r: Math.min(edgeR, tw * 0.42), edges: "top" }, box) : box));
+  // a lip on the bottom wall's edge, leaning up into the tray at 50 degrees,
+  // just under the rounded rim and clear of the rounded corners
+  const lipH = Math.min(8, trayH * 0.2), yw = y1 + tw - 0.5, zl = zt - Math.min(edgeR, tw * 0.42) - 0.5;
+  parts.push(translate([-Wi / 2 + rT, 0, 0], rotate([0, 0, 90], rotate([90, 0, 0],
+    linearExtrude({ h: Wi - 2 * rT }, polygon([[yw, zl - lipH * 1.2], [yw + lipH, zl], [yw, zl]]))))));
   if (mount === "screws") holes.push([-Wi / 4, (y1 + y2) / 2], [Wi / 4, (y1 + y2) / 2]);
 }
 if (mount === "screws") {
@@ -96,11 +116,11 @@ if (mount === "screws") {
   holes.push([-xh, yPeg], [xh, yPeg]);
 }
 const k = Math.min(screwD / 2 + 0.5, plateT - 1.2);           // countersink depth
-const cuts = holes.flatMap(([x, y]) => [
-  translate([x, y, -1], cylinder({ r: screwD / 2, h: plateT + 2, $fn: 24 })),
-  translate([x, y, plateT - k], cylinder({ r1: screwD / 2, r2: screwD / 2 + k + 0.02, h: k + 0.02, $fn: 24 })),
-]);
-const board = cuts.length ? difference(union(...parts), ...cuts) : union(...parts);
+// screw holes: the bores first, then their countersinks, one pass each
+const joined = union(...parts);
+const board = holes.length ? difference(
+  difference(joined, ...holes.map(([x, y]) => translate([x, y, -1], cylinder({ r: screwD / 2, h: plateT + 2 })))),
+  ...holes.map(([x, y]) => translate([x, y, plateT - k], cylinder({ r1: screwD / 2, r2: screwD / 2 + k + 0.6, h: k + 0.6 })))) : joined;
 return translate([0, -Hp / 2, 0], board);
 `,
 };

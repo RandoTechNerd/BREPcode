@@ -1,11 +1,13 @@
 // An open-front shovel scoop for kibble, seed and feed, or with a slotted
 // floor for litter. The bowl is a racetrack (a revolve stretched straight in
-// the middle): a round back, straight sides flaring out as they rise, and the
-// front cut off so it slides under food. The side walls slope down toward the
-// front. Capacity is solved from the shape: the volume of a unit-sized scoop
-// is integrated slice by slice, and every length scales by the cube root.
-// The flat handle lies on the bed; a raised spine along it runs up into the
-// back wall, so the handle is stiff without anything overhanging.
+// the middle): a round back, straight sides flaring out as they rise, a swept
+// inside floor corner, and the front cut off so it slides under food. The side
+// walls slope down toward the front. Capacity is solved from the shape: the
+// volume of a unit-sized scoop is integrated slice by slice, and every length
+// scales by the cube root. The flat handle lies on the bed, its long edges
+// rounded over and its end round; a raised spine along it, with a rounded top
+// and bevelled faces, runs up into the back wall, so the handle is stiff
+// without anything overhanging.
 
 export default {
   id: "pet-food-scoop",
@@ -38,6 +40,7 @@ export default {
       words: { solid: ["solid floor", "no slots", "unslotted"], slotted: ["slotted", "slots", "sifting", "sifter", "sieve", "litter"] } },
     slotW: { default: 6, min: 3, max: 12, unit: "mm", label: "sifting slot width (slotted floor)", say: ["slot", "sift", "gap"] },
     hangHole: { default: 6, min: 0, max: 12, unit: "mm", label: "hanging hole in the handle (0 = none)", say: ["hole", "hang"] },
+    edgeR: { default: 2, min: 0, max: 4, unit: "mm", label: "edge rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["cat food scoop", "cat kibble scoop", "half cup pet food scoop", "cat food scooper"], title: "Cat food scoop (1/2 cup)",
@@ -80,33 +83,59 @@ const H = floor + Hb;
 const Rb = r0 + wall - floor * tanF;                  // outside radius at the bed
 const Rt = r0 + wall + Hb * tanF;                     // and at the top
 
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
 // a racetrack: round end centred on x = 0, straight sides running len along +x
-const track = (pts, len) => translate([len / 2, 0, 0], revolve({ stretch: len }, polygon(pts)));
-// a side profile (x, z) stood up and stretched across y, centred
-const across = (pts, w) => translate([0, w / 2, 0], rotate([90, 0, 0], linearExtrude({ h: w }, polygon(pts))));
+const track = (prof, len) => translate([len / 2, 0, 0], revolve({ stretch: len }, prof));
+// a side profile (x, z) stood up and stretched across y, centred, both faces bevelled
+const across = (prof, w, d = 0) => translate([0, w / 2, 0], rotate([90, 0, 0],
+  d > 0.05 ? chamfer({ d, edges: "bottom" }, chamfer({ d, edges: "top" }, linearExtrude({ h: w }, prof))) : linearExtrude({ h: w }, prof)));
 
-const outer = track([[0, 0], [Rb, 0], [Rt, H], [0, H]], L);
-const cavity = track([[0, floor], [r0, floor], [r0 + (Hb + 2) * tanF, H + 2], [0, H + 2]], L + Rt + 10);
+// the inside floor corner swept so it scoops clean (the outside bed edge stays
+// square: the wall leans out anyway, and a bed chamfer there breaks the union
+// with the handle)
+const cove = Math.min(2.5 * edgeR, Hb * 0.25, r0 * 0.3);
+const outer = track(polygon([[0, 0], [Rb, 0], [Rt, H], [0, H]]), L);
+const cavity = track(soft([[0, floor, 0], [r0, floor, cove], [r0 + (Hb + 2) * tanF, H + 2, 0], [0, H + 2, 0]], 0), L + Rt + 10);
 // cut the front open at x = L and slope the walls down toward it
 const B = Rt + 5;
 const zTop = (x) => H + 0.01 - (Hb - Hf) * x / L;
-const keep = across([[-B, -1], [L, -1], [L, zTop(L)], [-B, zTop(-B)]], 2 * Rt + 4);
+const keep = across(polygon([[-B, -1], [L, -1], [L, zTop(L)], [-B, zTop(-B)]]), 2 * Rt + 4);
 
-// the handle: a flat tongue on the bed running out the back (-x)
+// the handle: a flat tongue on the bed running out the back (-x), a round
+// end, its long edges rounded over on top and chamfered at the bed. It is its
+// section pushed along x, the end trimmed round: a fillet or chamfer all round
+// the tongue outline meets the bowl's own bed chamfer and the union fails
 const w = Math.min(handleW, 2 * Rb - 2);
 const t = Math.min(handleT, H);
 const xt = -(Rb + handleL);                            // centre of the rounded tip
-const parts = [
-  intersection(outer, keep),
-  hull(translate([-Rb + 1, -w / 2, 0], cube([1, w, t])), translate([xt, 0, 0], cylinder({ r: w / 2, h: t, $fn: 40 }))),
-];
+const cH = Math.min(0.6, t / 5), fH = Math.min(edgeR, t * 0.45, w * 0.2);
+const ov = wall / 2;                                   // how far handle and spine sink into the wall
+const cs = soft([[-w / 2 + cH, 0, 0], [w / 2 - cH, 0, 0], [w / 2, cH, 0], [w / 2, t, fH], [-w / 2, t, fH], [-w / 2, cH, 0]], 0);
+const tongue = difference(translate([xt - w / 2 - 1, 0, 0], rotate([90, 90, 0], linearExtrude({ h: -Rb + ov - xt + w / 2 + 1 }, cs))),
+  difference(translate([xt - w, -w, -1], cube([w, 2 * w, t + 2])), translate([xt, 0, -2], cylinder({ r: w / 2, h: t + 4 }))));
+const parts = [intersection(outer, keep), tongue];
 if (grip === "spine") {
-  // a fin standing on the tongue, from high on the back wall down to the tip
+  // a fin standing on the tongue, from high on the back wall down to the tip,
+  // its top rounded and its faces bevelled
   const ribT = Math.min(w * 0.35, Math.max(3, t));
   const ribTop = Math.max(t + 1, H * 0.7);
-  const xOut = -(Rb + ribTop * tanF);
+  const xIn = -(Rb + ribTop * tanF - ov), xOut = xIn - ov - Math.max(4, ribT);
   const xEnd = xt + w / 2 + 1;
-  parts.push(across([[-r0 + 1, 0], [-r0 + 1, ribTop], [xOut, ribTop], [xEnd, t], [xEnd, 0]], ribT));
+  const rR = Math.min(3 * edgeR, ribTop - t);
+  // its inner edge follows the wall's lean, just inside it, so the cavity never cuts it
+  parts.push(across(soft([[-Rb + ov, 0, 0], [xIn, ribTop, 0], [xOut, ribTop, rR], [xEnd, t, rR], [xEnd, 0, 0]], 0), ribT, Math.min(edgeR * 0.4, ribT / 5, 0.8)));
 }
 const cuts = [cavity];
 if (floorType === "slotted") {
@@ -122,7 +151,7 @@ if (floorType === "slotted") {
   }
 }
 const hr = Math.min(hangHole, w - 6) / 2;
-if (hr > 1) cuts.push(translate([xt, 0, -1], cylinder({ r: hr, h: t + 2, $fn: 24 })));
+if (hr > 1) cuts.push(translate([xt, 0, -1], cylinder({ r: hr, h: t + 2 })));
 const scoop = difference(union(...parts), ...cuts);
 return translate([-(L + xt - w / 2) / 2, 0, 0], scoop);
 `,

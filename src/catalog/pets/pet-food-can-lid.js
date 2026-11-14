@@ -1,11 +1,13 @@
 // A lid for an opened can of pet food, so the rest keeps in the fridge. A
 // flat disc covers the rim and a hollow tapered plug presses into the opening:
 // the taper seals any can whose opening falls inside its range, so one lid
-// fits a few sizes. A flat tab on the side lifts it off.
+// fits a few sizes. A round-ended tab on the side lifts it off; disc and tab
+// are one outline with a swept corner where they meet, and both faces of it
+// are bevelled, so there is no sharp edge under a thumb.
 //
 // It prints upside down, disc on the bed, plug rising. The plug narrows as it
-// rises and its hollow inside leans no more than 40 degrees from upright, so
-// nothing overhangs.
+// rises to a rounded lip and its hollow inside leans no more than 40 degrees
+// from upright, so nothing overhangs.
 
 export default {
   id: "pet-food-can-lid",
@@ -33,6 +35,7 @@ export default {
     diskT: { default: 2.4, min: 1.6, max: 5, unit: "mm", label: "top thickness", say: ["thick", "thickness", "top"] },
     wall: { default: 1.8, min: 1.2, max: 4, unit: "mm", label: "plug wall thickness (thinner flexes to seal)", say: ["wall"] },
     tab: { default: 12, min: 0, max: 25, unit: "mm", label: "lift tab length (0 = none)", say: ["tab", "pull", "handle"] },
+    edgeR: { default: 0.8, min: 0, max: 1.5, unit: "mm", label: "edge bevel on the disc and tab (0 = sharp)", say: ["round", "rounding", "radius", "soft", "bevel"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["cat food can lid", "cat food can cover", "cat food lid", "cat food tin lid", "3 oz cat food can lid"], title: "Cat food can lid (3 oz)",
@@ -57,15 +60,41 @@ const phi = Math.atan((rB - rT) / h);
 const wh = wall / Math.cos(phi);                         // the wall, measured across
 const Rd = canD / 2 + 3;                                 // the top reaches past the rim
 const hole = Math.max(2, rT - wh);
-const lid = revolve(360, polygon([
-  [0, 0], [Rd, 0], [Rd, diskT], [rB, diskT], [rT, diskT + h],
-  [hole, diskT + h], [hole + rB - rT, diskT], [0, diskT],         // hollow inside, parallel to the outside
-]));
-if (tab <= 0) return lid;
+const bev = Math.min(edgeR, diskT * 0.3);
+
+// the disc, and the tab growing out of it: one outline, drawn from above
 const tw = Math.min(18, Rd);
-const lift = hull(
-  translate([Rd - 6, -tw / 2, 0], cube([1, tw, diskT])),
-  translate([Rd + tab, 0, 0], cylinder({ r: tw / 2, h: diskT, $fn: 32 })));
-return translate([-tab / 2, 0, 0], union(lid, lift));
+const rf = Math.min(4, tab * 0.4);                       // the sweep where tab meets disc
+let plate;
+if (tab > 0 && rf > 0.5) {
+  const xe = Rd + tab;                                   // centre of the tab's round end
+  const yc = tw / 2 + rf, xc = Math.sqrt((Rd + rf) * (Rd + rf) - yc * yc);
+  const on = [xc * Rd / (Rd + rf), yc * Rd / (Rd + rf)]; // where the sweep leaves the disc
+  plate = linearExtrude({ h: diskT }, path2d([xc, -tw / 2], [xe, -tw / 2], arcTo([xe, tw / 2], { center: [xe, 0] }), [xc, tw / 2],
+    arcTo(on, { r: rf, cw: true }), arcTo([on[0], -on[1]], { center: [0, 0] }), arcTo([xc, -tw / 2], { r: rf, cw: true })));
+} else {
+  plate = cylinder({ r: Rd, h: diskT });
+}
+if (bev > 0.05) plate = chamfer({ d: bev, edges: "top" }, chamfer({ d: bev, edges: "bottom" }, plate));
+// the plug: a tapered ring standing on the disc, hollow inside, parallel to
+// the outside, its lip rounded over so it finds the opening
+const z0 = diskT - Math.min(0.6, diskT / 2), zt = diskT + h, lipR = Math.min(wh * 0.45, 1.2);
+const run = (rB - rT) / h;                               // how much the plug narrows per mm
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+const plug = revolve(360, soft([[rB + (diskT - z0) * run, z0, 0], [rT, zt], [hole, zt],
+  [hole + rB - rT + (diskT - z0) * run, z0, 0]], lipR));
+return translate([-tab / 2, 0, 0], union(plate, plug));
 `,
 };

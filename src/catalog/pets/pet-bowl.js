@@ -1,9 +1,10 @@
-// A lathed pet dish: flat heavy floor, walls that lean out no more than 45
-// degrees, a rounded rim and a chamfered inside corner that wipes clean. A
-// slow-feeder version grows walls up from the floor: radial fins round a hub
-// (every other fin stops short of the wall so the pockets connect), or
-// concentric rings with a gap in each, which make a maze. Every fin and ring
-// is vertical, so nothing inside overhangs.
+// A lathed pet dish, one wall section turned round: flat heavy floor, walls
+// that lean out no more than 45 degrees, a rolled rim, a swept inside corner
+// that wipes clean and an eased edge at the bed. A slow-feeder version grows
+// walls up from the floor: radial fins round a hub (every other fin stops
+// short of the wall so the pockets connect), or concentric rings with a gap
+// in each, which make a maze. Every fin and ring is vertical, so nothing
+// inside overhangs, and their tops are rounded for tongues and noses.
 
 export default {
   id: "pet-bowl",
@@ -28,6 +29,7 @@ export default {
       words: { none: ["no fins", "plain", "regular bowl", "normal bowl"], fins: ["slow feeder", "slow feed", "slow eating", "fins", "ridges", "radial", "anti gulp"], rings: ["maze", "puzzle", "rings", "lick"] } },
     ridges: { default: 6, min: 2, max: 12, unit: "count", label: "number of fins (rings use about half)", say: ["fin", "fins", "ridge", "ridges", "ring", "rings"] },
     ridgeH: { default: 0.8, min: 0.3, max: 1, unit: "ratio", label: "fin height as a share of the inside depth" },
+    edgeR: { default: 6, min: 0, max: 12, unit: "mm", label: "inside corner rounding (0 = sharp)", say: ["round", "rounding", "radius", "soft", "corner"], more: ["rounder", "softer"], less: ["sharper"], role: "round", fixed: true },
   },
   things: [
     { names: ["cat food bowl", "cat bowl", "whisker friendly bowl", "whisker friendly cat bowl", "wide cat dish", "shallow cat bowl", "cat dish", "cat food dish"],
@@ -59,16 +61,24 @@ const rb = rt - height * tanE;
 const wh = wall * Math.sqrt(1 + tanE * tanE);           // wall measured across, horizontally
 const fl = Math.min(floor, height - 4);
 const xw = (z) => rb - wh + z * tanE;                   // inside face of the wall at height z
-const zc = height - wh / 2, xo = rb + zc * tanE;        // where the rim's round top starts
-const rim = (N = 12) => Array.from({ length: N + 1 }, (_, i) => {
-  const a = Math.PI * i / N;                            // over the top, outside to inside
-  return [xo - wh / 2 + (wh / 2) * Math.cos(a), zc + (wh / 2) * Math.sin(a)];
-});
-const cove = Math.max(0.5, Math.min(8, (height - fl) * 0.3, xw(fl) * 0.3));
-const bowl = revolve(360, polygon([
-  [0, 0], [rb, 0], ...rim(),
-  [xw(fl + cove), fl + cove], [xw(fl) - cove, fl], [0, fl],
-]));
+const cove = Math.min(edgeR, (height - fl) * 0.4, xw(fl) * 0.3);
+// the bed edge is eased only as far as the lean of the wall lets it print
+const hC = Math.min(1.2, fl * 0.4), cB = hC * (0.75 - tanE);
+const foot = cB > 0.15 ? [[rb - cB, 0, 0], [rb + hC * tanE, hC, 0]] : [[rb, 0, 0]];
+// the outline with every corner rounded by up to r, as true arcs so the part
+// stays exact; a point's own third number overrides r (0 keeps it sharp)
+const soft = (pts, r) => path2d(...pts.flatMap((p, i) => {
+  const a = pts[(i + pts.length - 1) % pts.length], b = pts[(i + 1) % pts.length];
+  const la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]);
+  if (!(la > 1e-6 && lb > 1e-6)) return [];
+  const ua = [(a[0] - p[0]) / la, (a[1] - p[1]) / la], ub = [(b[0] - p[0]) / lb, (b[1] - p[1]) / lb];
+  const turn = ua[0] * ub[1] - ua[1] * ub[0];
+  const half = Math.acos(Math.max(-1, Math.min(1, ua[0] * ub[0] + ua[1] * ub[1]))) / 2;
+  const d = Math.min((p[2] ?? r) / Math.tan(half), la * 0.45, lb * 0.45), rr = d * Math.tan(half);
+  if (!(rr > 0.2) || Math.abs(turn) < 1e-3) return [[p[0], p[1]]];
+  return [[p[0] + ua[0] * d, p[1] + ua[1] * d], arcTo([p[0] + ub[0] * d, p[1] + ub[1] * d], { r: rr, cw: turn > 0 })];
+}));
+const bowl = revolve(360, soft([[0, 0, 0], ...foot, [rt, height, wh / 2], [rt - wh, height, wh / 2], [xw(fl), fl, cove], [0, fl, 0]], 0));
 if (feeder === "none") return bowl;
 
 // slow feeder: walls up from the floor
@@ -76,25 +86,28 @@ const rIn = xw(fl);
 const top = Math.min(fl + ridgeH * (height - fl), height - wh);
 const finT = Math.max(2, Math.min(wall, 4));
 const hubR = Math.max(6, rIn * 0.14);
-const across = (pts, w) => translate([0, w / 2, 0], rotate([90, 0, 0], linearExtrude({ h: w }, polygon(pts))));
-const parts = [bowl, translate([0, 0, fl - 0.2], cylinder({ r: hubR, h: top - fl + 0.2, $fn: 48 }))];
+const dF = Math.min(finT * 0.3, wh * 0.4, 0.9);          // fin edges broken, for tongues and noses
+const zF = fl - dF - 0.3;                               // fins start inside the floor
+const across = (pts, w) => translate([0, w / 2, 0], rotate([90, 0, 0],
+  chamfer({ d: dF, edges: "bottom" }, chamfer({ d: dF, edges: "top" }, linearExtrude({ h: w }, polygon(pts))))));
+const parts = [bowl, translate([0, 0, fl - 0.2], fillet({ r: Math.min(hubR * 0.4, (top - fl) * 0.3), edges: "top" }, cylinder({ r: hubR, h: top - fl + 0.2 })))];
 if (feeder === "fins") {
+  const xS = Math.max(hubR + 8, rIn - 18);
+  const longFin = across([[hubR - 1, zF], [xw(fl) + wh / 2, zF], [xw(top) + wh / 2, top], [hubR - 1, top]], finT);
+  const shortFin = across([[hubR - 1, zF], [xS, zF], [xS, top], [hubR - 1, top]], finT);
   for (let i = 0; i < ridges; i++) {
     // even fins run into the wall; odd ones stop short so the pockets connect
-    const short = i % 2 === 1 && ridges > 2;
-    const end = short ? [[Math.max(hubR + 8, rIn - 18), fl - 0.2], [Math.max(hubR + 8, rIn - 18), top]]
-      : [[xw(fl) + wh / 2, fl - 0.2], [xw(top) + wh / 2, top]];
-    const fin = across([[hubR - 1, fl - 0.2], ...end, [hubR - 1, top]], finT);
-    parts.push(rotate([0, 0, i * 360 / ridges], fin));
+    parts.push(rotate([0, 0, i * 360 / ridges], i % 2 === 1 && ridges > 2 ? shortFin : longFin));
   }
 } else {
   const nR = Math.max(1, Math.min(Math.round(ridges / 2), Math.floor((rIn - hubR) / 18)));
   for (let k = 1; k <= nR; k++) {
     const r = hubR + (rIn - hubR) * k / (nR + 1);
     const gapW = Math.min(28, r);
+    // a ring wall as its own turned section, its top rounded over
     const ring = difference(
-      translate([0, 0, fl - 0.2], cylinder({ r: r + finT / 2, h: top - fl + 0.2, $fn: 96 })),
-      translate([0, 0, fl - 1], cylinder({ r: r - finT / 2, h: top - fl + 2, $fn: 96 })),
+      revolve(360, path2d([r - finT / 2, fl - 0.2], [r + finT / 2, fl - 0.2], [r + finT / 2, top - finT / 2],
+        arcTo([r - finT / 2, top - finT / 2], { r: finT / 2 }))),
       rotate([0, 0, k % 2 ? 0 : 180], translate([0, -gapW / 2, fl - 1], cube([r + finT, gapW, top - fl + 2]))),
     );
     parts.push(ring);
