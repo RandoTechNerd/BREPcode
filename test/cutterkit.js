@@ -718,6 +718,16 @@ console.log("\nstamp faces, text, lift connectors, the halo shapes, your own pic
   let built = 0, why = "";
   try { built = (toSTL(await buildSrc(lift), "t").match(/^solid /gm) || []).length; } catch (err) { why = String(err.message || err).slice(0, 160); }
   check("...and builds: cutter, stamp, knob, bridge", built === 4, why || `${built} solids`);
+  // a narrow stamp gets a skinnier screw, so its boss still stands on the plate
+  {
+    const cross = (w) => { const h = w / 2, L = 35; return [[-h, -L], [h, -L], [h, -h], [L, -h], [L, h], [h, h], [h, L], [-h, L], [-h, h], [-L, h], [-L, -h], [-h, -h]]; };
+    const screw = (w) => { const src = stampSrc([{ hole: false, points: cross(w) }], { size: 70, tolerance: 0 }); return [+/^const THREAD = \{ d: (\d+)/m.exec(src)[1], +/^const BOSS_R = ([\d.]+)/m.exec(src)[1], src]; };
+    const sizes = [40, 16, 14, 11].map(screw);
+    check("a narrow stamp gets a skinnier screw: 12 mm with room, then 8, 6, 5", sizes.map((x) => x[0]).join() === "12,8,6,5", sizes.map((x) => `${x[0]} mm`).join(", "));
+    check("...its boss always within the plate (half the arm, less the 0.95 mm the plate sits in)", [40, 16, 14, 11].every((w, i) => sizes[i][1] <= Math.min(11, w / 2 - 0.95)), sizes.map((x) => x[1]).join(", "));
+    check("...the knob's stud and the boss's hole use the same thread, and the code says why", /length: STUD/.test(sizes[2][2]) && /skinnier than the usual 12 mm/.test(sizes[2][2]) && /a coarse 6 mm\n\/\/ thread, 1\.5 mm pitch/.test(sizes[2][2]));
+    check("...and the screws on offer are fattest first", K.THREADS.map((t) => t.d).join() === "12,10,8,6,5");
+  }
   // a ring 4 mm inside a 5 mm letter stroke is nothing, and the clipper says so
   const disc = round1.map((l) => l.points);
   check("the clipper answers nothing with nothing, rather than throwing", clip.offset([], 2).length === 0 && clip.subtract([], disc).length === 0 && clip.intersect(disc, []).length === 0 && clip.subtract(disc, []).length === 1);
