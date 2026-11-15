@@ -833,11 +833,84 @@ return difference(
 }
 
 // --------------------------------------------------------- 4. rolling stamp
+// How a roller carries its picture: small copies in rows, or the picture
+// itself wrapped round the barrel, once or a few times, as big as fits.
+export const PATTERNS = [
+  { id: "repeat", label: "Repeat", blurb: "small copies in rows round the roller" },
+  { id: "wrap", label: "Wrap", blurb: "the picture itself, wrapped round the roller" },
+];
+
+// WRAP. A flat outline cannot be bent, so the picture is cut into strips
+// about 2 mm wide, each laid flat on the barrel at its own angle: at an 18 mm
+// radius a 2 mm strip stands 0.03 mm proud of the true curve at its edges,
+// well under a printed layer. The picture's width goes ROUND the barrel and
+// its height ALONG it, so it rolls out left to right; that turn is itself a
+// mirror, and the roll is another, so the picture is laid on as it was drawn
+// and reads the right way round in the dough. Its inner lines are kept (a
+// roller presses the whole drawing, not a silhouette), less hairlines under
+// 0.6 mm that would not print.
+function rollerWrap(clip, loops, o, R, len, around) {
+  const { solid, holes } = prepare(o.mirror ? mirrorLoops(loops) : loops, o.tolerance);
+  let ink = clip.offset([...solid, ...holes.map((p) => p.slice().reverse())], 0);
+  const b0 = boxOf(solidsOf(ink));
+  const circ = 2 * Math.PI * R, sector = circ / around;
+  const k = Math.min((sector * 0.94) / (b0.w || 1), (len - 6) / (b0.h || 1));
+  const cx = (b0.lo[0] + b0.hi[0]) / 2, cy = (b0.lo[1] + b0.hi[1]) / 2;
+  ink = ink.map((p) => p.map(([x, y]) => [num((x - cx) * k), num((y - cy) * k)]));
+  ink = clip.offset(clip.offset(ink, -0.3, true), 0.3, true);
+  const n = Math.max(3, Math.ceil(sector / 2)), sw = sector / n, big = len;
+  const strips = [];
+  for (let i = 0; i < n; i++) {
+    const x0 = -sector / 2 + i * sw, mid = x0 + sw / 2;
+    // each strip overlaps its neighbours by a hair, so they fuse into one relief
+    const piece = clip.intersect(ink, [[x0 - 0.05, -big], [x0 + sw + 0.05, -big], [x0 + sw + 0.05, big], [x0 - 0.05, big]]);
+    if (!solidsOf(piece).length) continue;
+    // round the barrel: x (round) becomes Y, y (along) becomes X
+    const local = piece.map((p) => p.map(([x, y]) => [num(y), num(x - mid)]).reverse());
+    strips.push({ a: num((-mid / R) * (180 / Math.PI)), solids: solidsOf(local), holes: holesOf(local) });
+  }
+  return { strips, k, w: b0.w * k, h: b0.h * k, sector };
+}
+
 export function rollerScad(loops, opts = {}) {
   const clip = needClip(opts.clip);
   const o = { ...DEFAULTS, ...opts };
   const R = num(o.radius ?? 18);
   const len = num(o.length ?? 60);
+  if (o.pattern === "wrap") {
+    const N = Math.max(1, Math.min(8, Math.round(o.around ?? 1)));
+    const wr = rollerWrap(clip, loops, o, R, len, N);
+    const rows = wr.strips.map((st) => `  [${st.a}, [${st.solids.map(fmt).join(", ")}], [${st.holes.map(fmt).join(", ")}]],`).join("\n");
+    return `// Rolling stamp${opts.label ? `: ${opts.label}` : ""}, the picture wrapped round ${N === 1 ? "once" : `${N} times`}
+// The barrel is ${num(2 * Math.PI * R)} mm round; the picture is ${num(wr.w)} x ${num(wr.h)} mm on it,
+// its width going round and its height along, so it rolls out left to right
+// and reads the right way round in the dough. It is laid on in ${wr.strips.length} flat strips
+// about ${num(wr.sector / Math.max(3, Math.ceil(wr.sector / 2)))} mm wide, each at its own angle: flat
+// that narrow, they follow the curve to within a printed layer.
+const R = ${R}; const LEN = ${len}; const N = ${N};
+const RELIEF = ${num(o.relief ?? 1.4)};
+const AXLE = ${num(o.axle ?? 4.2)};     // for a 4 mm rod
+
+// [angle round the barrel, the strip's outlines, its holes], for one copy
+const STRIPS = [
+${rows}
+];
+
+${SLAB}
+
+const marks = [];
+for (let j = 0; j < N; j++) for (const [a, outlines, holes] of STRIPS) {
+  // sinks 0.5 INTO the barrel: resting exactly on it is the coincident-face trap
+  marks.push(rotate([a - j * 360 / N, 0, 0], translate([LEN / 2, 0, R - 0.5], slab(outlines, holes, RELIEF + 0.5))));
+}
+
+// stood on its end, z = 0 up to LEN: only the relief overhangs, by its own ${num(o.relief ?? 1.4)} mm
+return rotate([0, -90, 0], difference(
+  union(rotate([0, 90, 0], cylinder({ r: R, h: LEN, $fn: 120 })), ...marks),
+  rotate([0, 90, 0], translate([0, 0, -1], cylinder({ r: AXLE / 2, h: LEN + 2, $fn: 32 }))),
+));
+`;
+  }
   const around = Math.max(2, Math.round(o.around ?? 4));
   const along = Math.max(1, Math.round(o.along ?? 3));
   const fit = num(o.motifFit ?? 12);

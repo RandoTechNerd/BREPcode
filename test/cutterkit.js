@@ -751,6 +751,28 @@ console.log("\nstamp faces, text, lift connectors, the halo shapes, your own pic
     const DS = readFileSync(new URL("../viewer/cutterdoor.js", import.meta.url), "utf8");
     check("the panel offers Cutout, Hole and Lines, and the pictures follow", /data-o="cutout"/.test(DS) && /data-o="cutoutSize"/.test(DS) && /data-o="lines"/.test(DS) && /\.\.\.cutOpts\(\)/.test(DS) && /cutouts: K\.CUTOUTS, lines: K\.LINES/.test(readFileSync(new URL("../viewer/index.html", import.meta.url), "utf8")));
   }
+  // a roller can carry the picture itself, wrapped round the barrel
+  {
+    const bee = D.exampleById("bee").loops;
+    check("roller patterns: repeat, wrap", K.PATTERNS.map((x) => x.id).join() === "repeat,wrap");
+    const w1 = kit("roller", bee, { pattern: "wrap", around: 1 });
+    const strips = (src) => (src.match(/^  \[-?[\d.]+, \[/gm) || []).length;
+    check("wrap: the picture goes round once, laid on in narrow flat strips", /wrapped round once/.test(w1) && /^const STRIPS = \[/m.test(w1) && strips(w1) > 25 && /rotate\(\[a - j \* 360 \/ N, 0, 0\]/.test(w1));
+    const ang = [...w1.matchAll(/^  \[(-?[\d.]+), \[/gm)].map((m) => +m[1]);
+    check("...the strips span the picture's share of the barrel, no more", Math.max(...ang) - Math.min(...ang) < 360 && Math.max(...ang) - Math.min(...ang) > 180, `${Math.min(...ang)} .. ${Math.max(...ang)} degrees`);
+    // a strip across the stripes comes in several pieces: the gaps between them are the drawing's lines
+    check("...it keeps the drawing's inner lines (a roller presses all of it)", w1.split("\n").filter((l) => /^  \[-?[\d.]+, \[/.test(l)).some((l) => JSON.parse(l.trim().replace(/,$/, ""))[1].length >= 3));
+    const w3 = kit("roller", bee, { pattern: "wrap", around: 3 });
+    check("...three times round makes it smaller, with fewer strips per copy", /wrapped round 3 times/.test(w3) && strips(w3) < strips(w1));
+    check("...a bigger roller fits a bigger picture", +/picture is ([\d.]+) x/.exec(kit("roller", bee, { pattern: "wrap", radius: 25, length: 90 }))[1] > +/picture is ([\d.]+) x/.exec(w1)[1]);
+    check("...and repeat is still small copies in rows", /^\/\/ Rolling stamp: .*around x/m.test(kit("roller", bee, { label: "Bee" })));
+    let one = 0, why = "";
+    try { one = (toSTL(await buildSrc(kit("roller", D.exampleById("heart").loops, { pattern: "wrap", around: 2 })), "t").match(/^solid /gm) || []).length; } catch (err) { why = String(err.message || err).slice(0, 160); }
+    check("...and a wrapped roller builds as one body", one === 1, why || `${one} solids`);
+    const DS = readFileSync(new URL("../viewer/cutterdoor.js", import.meta.url), "utf8");
+    check("the panel: Roll your own picture, pattern, copies round and along, roller size; a picture brought in wraps", /Roll your own picture…/.test(DS) && /data-o="pattern"/.test(DS) && /data-o="around"/.test(DS) && /data-o="diameter"/.test(DS) && /data-o="rollLength"/.test(DS) && /st\.pattern = "wrap"/.test(DS) && /patterns: K\.PATTERNS/.test(readFileSync(new URL("../viewer/index.html", import.meta.url), "utf8")));
+    check("dropdown menus read: light text on the dark list the app asks for", /\.ck select option, \.ck select optgroup \{ background: #1f2433; color: #e8ecf4; \}/.test(DS) && !/select option \{ color: #111; \}/.test(DS));
+  }
   // a ring 4 mm inside a 5 mm letter stroke is nothing, and the clipper says so
   const disc = round1.map((l) => l.points);
   check("the clipper answers nothing with nothing, rather than throwing", clip.offset([], 2).length === 0 && clip.subtract([], disc).length === 0 && clip.intersect(disc, []).length === 0 && clip.subtract(disc, []).length === 1);

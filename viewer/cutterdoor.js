@@ -194,7 +194,7 @@ const solidOf = (loops) => {
 const svgOpen = (S, size, id) => `<svg viewBox="0 0 ${round3(S)} ${round3(S)}" width="${size}" height="${size}" fill="none" aria-hidden="true">`
   + `<defs><path id="${id}" `;
 
-export function previewSvg(loops, { size = 132, tint = "#49b9c9", top = null, height = 15, handle = "standard", bars = 0, sharp = false, kind = "cutter", squash = 0.56, inner = false, innerHeight = 12, cutout = "none", cutoutSize = 0.35, lines = "none" } = {}) {
+export function previewSvg(loops, { size = 132, tint = "#49b9c9", top = null, height = 15, handle = "standard", bars = 0, sharp = false, kind = "cutter", squash = 0.56, inner = false, innerHeight = 12, cutout = "none", cutoutSize = 0.35, lines = "none", pattern = "repeat", around = 1 } = {}) {
   const flat = solidOf(loops);
   // a cutout (a full-height blade through the middle) and imprint lines (short
   // blades between), placed by the same plan the kit uses
@@ -222,7 +222,7 @@ export function previewSvg(loops, { size = 132, tint = "#49b9c9", top = null, he
   const src = kind === "stencil" || kind === "roller" ? flat : shear(flat);
   const hiCol = top || mix(tint, "#ffffff", 0.35), loCol = tint;
   if (kind === "stencil") return stencilSvg(src, { size, tint: loCol });
-  if (kind === "roller") return rollerSvg(src, { size, tint: loCol, top: hiCol });
+  if (kind === "roller") return rollerSvg(pattern === "wrap" ? (loops || []).filter((l) => l.points?.length >= 3) : src, { size, tint: loCol, top: hiCol, pattern, around });
   const { lo, hi, w, h } = bounds(src);
   // every measure below was tuned on a 70 mm outline: U carries it to any size
   const U = (Math.max(w, h) || 1) / 70;
@@ -425,14 +425,26 @@ function stencilSvg(src, { size, tint }) {
 }
 
 // A rolling stamp: a barrel on its side, the shape standing proud around it.
-function rollerSvg(src, { size, tint, top }) {
-  const { w, h } = bounds(src);
+function rollerSvg(src, { size, tint, top, pattern = "repeat", around = 1 }) {
+  const { lo, hi, w, h } = bounds(src);
   const S = 100, R = 19, L = 68, x = (S - L) / 2 - 3, cy = 52, id = `ckp${++previewSeq}`;
   const k = 15 / (Math.max(w, h) || 1);
   let marks = "";
-  for (const a of [-52, 0, 52]) {
-    const s = Math.sin((a * Math.PI) / 180), c = Math.cos((a * Math.PI) / 180);
-    for (let i = 0; i < 3; i++) marks += motif(src, k, x + (L / 4) * (i + 1), cy - R * s, k * c);
+  if (pattern === "wrap") {
+    // the picture itself round the barrel, its height along it, seen from the
+    // front: what faces you is flat, what turns away is squeezed, as on a drum
+    const N = Math.max(1, Math.round(+around || 1));
+    const kk = Math.min((L * 0.86) / (h || 1), ((2 * Math.PI * R) / N) * 0.94 / (w || 1));
+    const mx = (lo[0] + hi[0]) / 2, my = (lo[1] + hi[1]) / 2;
+    marks = src.map((l) => l.points.map(([px, py], i) => {
+      const th = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, ((px - mx) * kk) / R));
+      return `${i ? "L" : "M"}${round3(x + L / 2 + (py - my) * kk)} ${round3(cy - R * Math.sin(th))}`;
+    }).join("") + "Z").join("");
+  } else {
+    for (const a of [-52, 0, 52]) {
+      const s = Math.sin((a * Math.PI) / 180), c = Math.cos((a * Math.PI) / 180);
+      for (let i = 0; i < 3; i++) marks += motif(src, k, x + (L / 4) * (i + 1), cy - R * s, k * c);
+    }
   }
   return svgOpen(S, size, id) + `d="${marks}"/><filter id="${id}b" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="2.6"/></filter>`
     + `<linearGradient id="${id}g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${mix(tint, DARK, 0.18)}"/><stop offset=".24" stop-color="${mix(tint, "#ffffff", 0.42)}"/><stop offset=".5" stop-color="${tint}"/><stop offset="1" stop-color="${mix(tint, DARK, 0.5)}"/></linearGradient>`
@@ -440,7 +452,7 @@ function rollerSvg(src, { size, tint, top }) {
     + `<ellipse cx="50" cy="${cy + R + 3}" rx="${L / 2 + 4}" ry="5" fill="rgba(18,20,36,.34)" filter="url(#${id}b)"/>`
     + `<ellipse cx="${x}" cy="${cy}" rx="6" ry="${R}" fill="${mix(tint, DARK, 0.4)}"/>`
     + `<rect x="${x}" y="${cy - R}" width="${L}" height="${R * 2}" fill="url(#${id}g)"/>`
-    + `<g clip-path="url(#${id}c)"><use href="#${id}" transform="translate(.7 .9)" fill="${mix(tint, DARK, 0.5)}"/><use href="#${id}" fill="${mix(top, "#ffffff", 0.3)}"/></g>`
+    + `<g clip-path="url(#${id}c)" fill-rule="evenodd"><use href="#${id}" transform="translate(.7 .9)" fill="${mix(tint, DARK, 0.5)}"/><use href="#${id}" fill="${mix(top, "#ffffff", 0.3)}"/></g>`
     + `<ellipse cx="${x + L}" cy="${cy}" rx="6" ry="${R}" fill="${mix(tint, "#ffffff", 0.22)}"/>`
     + `<ellipse cx="${x + L}" cy="${cy}" rx="1.5" ry="4.4" fill="${mix(tint, DARK, 0.7)}"/></svg>`;
 }
@@ -557,7 +569,9 @@ const CSS = `
 .ck .ck-dials output { font-variant-numeric: tabular-nums; min-width: 44px; text-align: right; }
 .ck .ck-dials input[type=range] { width: 100%; accent-color: var(--accent, #6f8dff); }
 .ck .ck-dials select, .ck .ck-t { grid-column: 2 / 4; min-width: 0; background: var(--input-bg, rgba(255, 255, 255, .05)); color: inherit; border: 1px solid var(--border); border-radius: 7px; padding: 4px 6px; font: inherit; }
-.ck .ck-dials select option { color: #111; }
+/* the app draws every dropdown list dark (color-scheme: dark): the options say so too, light text on dark, whatever the page theme */
+.ck select option, .ck select optgroup { background: #1f2433; color: #e8ecf4; }
+.ck select optgroup { color: #9aa6c0; }
 .ck .ck-text { grid-column: 2 / 4; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; min-width: 0; }
 .ck .ck-text .ck-t, .ck .ck-text select { grid-column: auto; outline: none; }
 .ck .ck-fil { grid-column: 2 / 4; display: flex; flex-wrap: wrap; gap: 5px; align-items: center; min-width: 0; }
@@ -565,6 +579,9 @@ const CSS = `
 .ck .ck-sw.ck-auto { width: auto; border-radius: 11px; padding: 0 8px; background: none; color: inherit; border: 1px solid var(--border); box-shadow: none; font: 600 10.5px system-ui, sans-serif; }
 .ck .ck-sw[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--accent, #6f8dff), 0 0 0 4px color-mix(in srgb, var(--accent, #6f8dff) 30%, transparent); }
 .ck .ck-fil select { flex: 1 1 110px; grid-column: auto; }
+.ck .ck-roll-own { grid-column: 1 / 4; border: 1.5px dashed var(--accent, #6f8dff); background: color-mix(in srgb, var(--accent, #6f8dff) 12%, transparent);
+  color: inherit; border-radius: 9px; padding: 8px 10px; font: 650 12.5px system-ui, sans-serif; cursor: pointer; }
+.ck .ck-roll-own:hover { background: color-mix(in srgb, var(--accent, #6f8dff) 22%, transparent); }
 .ck .ck-checks { grid-column: 1 / 4; display: flex; gap: 16px; flex-wrap: wrap; }
 .ck .ck-checks label { display: flex; align-items: center; gap: 6px; cursor: pointer; }
 .ck .ck-note { grid-column: 1 / 4; margin: 2px 0 0; color: var(--muted2); font-size: 11px; line-height: 1.4; }
@@ -638,7 +655,7 @@ export function biggestOnly(loops) {
 //     false for a dial; text is glyph loops for the stamp's face, or null.
 //   onPicture(file?): a picture, when there is no tracer here (traceRaster).
 //   onTitle(text): the panel header's subtitle.
-export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], faces = [], cutouts = [], lines = [], opts = {}, tools = {}, onChange, onPicture, onTitle } = {}) {
+export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], faces = [], cutouts = [], lines = [], patterns = [], opts = {}, tools = {}, onChange, onPicture, onTitle } = {}) {
   const st = {
     kind: kinds.some((k) => k.id === opts.kind) ? opts.kind : kinds[0]?.id || "cutter",
     size: Number.isFinite(+opts.size) && +opts.size >= 30 ? +opts.size : 70,
@@ -656,6 +673,12 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
     cutout: cutouts.some((c) => c.id === opts.cutout) ? opts.cutout : "none",
     cutoutSize: Number.isFinite(+opts.cutoutSize) && +opts.cutoutSize > 0 ? Math.round(+opts.cutoutSize * 100) : 35,
     lines: lines.some((l) => l.id === opts.lines) ? opts.lines : "none",
+    // the roller: small copies in rows, or the picture wrapped round it
+    pattern: patterns.some((x) => x.id === opts.pattern) ? opts.pattern : "repeat",
+    around: Number.isFinite(+opts.around) && +opts.around >= 1 ? Math.round(+opts.around) : 1,
+    along: Number.isFinite(+opts.along) && +opts.along >= 1 ? Math.round(+opts.along) : 3,
+    diameter: Number.isFinite(+opts.radius) && +opts.radius > 0 ? Math.round(+opts.radius * 2) : 36,
+    rollLength: Number.isFinite(+opts.length) && +opts.length > 0 ? Math.round(+opts.length) : 60,
     sel: { key: EXAMPLES[0].id, label: EXAMPLES[0].label, loops: EXAMPLES[0].loops, n: 0 },
     img: null,                   // a picture brought in: { name, label, svg, el, crop, threshold, invert, alpha, biggest }
     pieces: 1,                   // how many separate pieces the stamp comes in
@@ -693,7 +716,13 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
           </div>
         </section>
         <div class="ck-dials">
-          <span>Size</span><input type="range" data-o="size" min="30" max="160" value="${st.size}" aria-label="Size" /><output data-out="size"></output>
+          <button type="button" class="ck-roll-own" data-roll-only data-own="1" title="An SVG, PNG or JPEG: it is wrapped round the roller">Roll your own picture…</button>
+          <span data-roll-only>Pattern</span><select data-roll-only data-o="pattern" aria-label="Roller pattern">${options(patterns, st.pattern)}</select>
+          <span data-roll-only>Around</span><input data-roll-only type="range" data-o="around" min="1" max="8" step="1" value="${st.around}" aria-label="Copies round the roller" title="How many times the picture goes round the roller" /><output data-roll-only data-out="around"></output>
+          <span data-roll-along>Along</span><input data-roll-along type="range" data-o="along" min="1" max="6" step="1" value="${st.along}" aria-label="Copies along the roller" /><output data-roll-along data-out="along"></output>
+          <span data-roll-only>Roller</span><input data-roll-only type="range" data-o="diameter" min="24" max="60" step="2" value="${st.diameter}" aria-label="Roller diameter" title="The roller's diameter: bigger fits a bigger picture round it" /><output data-roll-only data-out="diameter"></output>
+          <span data-roll-only>Length</span><input data-roll-only type="range" data-o="rollLength" min="40" max="140" step="5" value="${st.rollLength}" aria-label="Roller length" /><output data-roll-only data-out="rollLength"></output>
+          <span data-not-roll>Size</span><input data-not-roll type="range" data-o="size" min="30" max="160" value="${st.size}" aria-label="Size" /><output data-not-roll data-out="size"></output>
           <span data-cutter-only>Blade</span><input data-cutter-only type="range" data-o="height" min="8" max="30" step="0.5" value="${st.height}" aria-label="Blade height" title="How tall the blade stands: taller for thick dough" /><output data-cutter-only data-out="height"></output>
           <span data-inner>Inside</span><select data-inner data-o="inner" aria-label="Inner shapes"><option value="0"${st.inner ? "" : " selected"}>Cut the outline only</option><option value="1"${st.inner ? " selected" : ""}>Mark the inner shapes with short blades</option></select>
           <span data-inner-h>Inner</span><input data-inner-h type="range" data-o="innerHeight" min="4" max="29" step="0.5" value="${st.innerHeight}" aria-label="Inner blade height" title="How tall the inner blades stand: shorter than the blade, so they mark the dough without cutting through" /><output data-inner-h data-out="innerHeight"></output>
@@ -724,7 +753,7 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
   // depends on how big it is. Kept per selection, so a dial does not redo it.
   function shaped(sel = st.sel, size = st.size, detail = st.kind === "stamp" || (st.kind === "cutter" && st.inner)) {
     const scaled = () => (tools.scaleLoops ? tools.scaleLoops(sel.loops, size) : sel.loops);
-    if (!sel.drawn || !tools.outline) return scaled();
+    if (!sel.drawn || !tools.outline || (st.kind === "roller" && st.pattern === "wrap")) return scaled();
     const key = `${size}|${detail}`;
     if (sel.cut?.key !== key) sel.cut = { key, loops: tools.outline(scaled(), { detail }) };
     return sel.cut.loops;
@@ -732,7 +761,8 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
   const tint = (n) => (st.filament ? tintOfSpool(st.filament) : tintOf(n));
   // a card's picture: what the chosen kit makes of that shape
   const picture = (loops, n, found) => previewSvg(loops, { ...tint(n), ...cutOpts(), ...(found ? FOUND_VIEW : {}), kind: st.kind, size: 104, inner: st.inner, innerHeight: Math.min(st.innerHeight, st.height - 1), height: found ? FOUND_VIEW.height : 15 });
-  const cutOpts = () => ({ cutout: st.cutout, cutoutSize: st.cutoutSize / 100, lines: st.lines });
+  const cutOpts = () => ({ cutout: st.cutout, cutoutSize: st.cutoutSize / 100, lines: st.lines,
+    pattern: st.pattern, around: st.pattern === "wrap" ? st.around : Math.max(2, st.around), along: st.along, radius: st.diameter / 2, length: st.rollLength });
   const kitOpts = () => ({ ...cutOpts(), height: st.height, sharp: st.sharp, handle: st.handle, bars: st.bars, mirror: st.mirror, size: st.size, kind: st.kind, relief: st.relief, face: st.face, inner: st.inner, innerHeight: st.innerHeight, filament: st.filament, textMode: st.textMode });
   const stampText = () => (st.textMode === "stamp" && st.textPolys?.length && st.kind === "stamp" ? st.textPolys : null);
 
@@ -749,13 +779,20 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
     for (const n of host.querySelectorAll("[data-cut-only]")) n.hidden = st.kind !== "cutter";
     for (const n of host.querySelectorAll("[data-cut-size]")) n.hidden = st.kind !== "cutter" || st.cutout === "none";
     q('[data-out="cutoutSize"]').textContent = `${st.cutoutSize} %`;
+    for (const n of host.querySelectorAll("[data-roll-only]")) n.hidden = st.kind !== "roller";
+    for (const n of host.querySelectorAll("[data-roll-along]")) n.hidden = st.kind !== "roller" || st.pattern !== "repeat";
+    for (const n of host.querySelectorAll("[data-not-roll]")) n.hidden = st.kind === "roller";
+    q('[data-out="around"]').textContent = st.pattern === "wrap" ? (st.around === 1 ? "once" : `${st.around} times`) : `${st.around}`;
+    q('[data-out="along"]').textContent = `${st.along}`;
+    q('[data-out="diameter"]').textContent = `${st.diameter} mm`;
+    q('[data-out="rollLength"]').textContent = `${st.rollLength} mm`;
     for (const c of grid.querySelectorAll(".ck-card[data-key]")) c.setAttribute("aria-pressed", String(c.dataset.key === st.sel.key));
     for (const b of host.querySelectorAll(".ck-sw")) b.setAttribute("aria-pressed", String(b.dataset.fil === st.filament));
     q('[data-o="filament"]').value = CARD_SPOOLS.includes(st.filament) ? "" : st.filament;
     const lift = q("[data-lift]");
     lift.hidden = st.kind !== "stamp" || st.pieces < 2;
     lift.textContent = `* ${st.pieces} separate pieces, so the stamp is ${st.pieces} pieces too. They are joined by a lift bridge: a post rises from each piece, taller than the blade, through its opening, and a flat bridge sits across the post tops above the rim. The knob screws down through the bridge into the biggest piece. Four parts to print.`;
-    onTitle?.(`${st.sel.label}, ${st.size} mm`);
+    onTitle?.(st.kind === "roller" ? `${st.sel.label}, on a ${st.diameter} mm roller` : `${st.sel.label}, ${st.size} mm`);
   }
 
   // the "now" panel: the cookie this makes, and the kit, as big as there is room for
@@ -785,7 +822,8 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
     pic.innerHTML = kit.replace("<svg ", '<svg class="ck-pic-kit" ') + (cookie ? cookie.replace("<svg ", '<svg class="ck-pic-face" ') : "");
     q(".ck-now-name").textContent = st.sel.label;
     const what = kinds.find((k) => k.id === st.kind)?.label || "Cutter";
-    const notes = [`${what}, ${st.size} mm across`];
+    const wrapNote = st.pattern === "wrap" ? `the picture wrapped round ${st.around === 1 ? "once" : `${st.around} times`}` : `${Math.max(2, st.around)} round x ${st.along} along`;
+    const notes = [st.kind === "roller" ? `${what}: a ${st.diameter} mm roller, ${st.rollLength} mm long, ${wrapNote}` : `${what}, ${st.size} mm across`];
     if (cookie) notes.push(st.kind === "stamp" ? (stampText() ? `the cookie it makes, with "${st.text}" pressed in` : "the cookie it makes, and what the stamp presses in") : "the cookie it cuts");
     if (st.kind === "stamp" && st.pieces > 1) notes.push(`${st.pieces} pieces, joined by a lift bridge*`);
     q(".ck-now-note").textContent = notes.join("; ");
@@ -998,7 +1036,7 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
       drawCrop();
       select({ ...sel, key: `file:${img.name}`, label: img.label, n: 2 });
       const pieces = shaped().filter((l) => !l.hole).length;
-      imgMsg(`${pieces === 1 ? "One shape" : `${pieces} separate shapes`}, traced and on the plate. Drag across the picture to crop it; blade, sharp edge and stamp are in the choices below.`);
+      imgMsg(`${pieces === 1 ? "One shape" : `${pieces} separate shapes`}, traced and on the plate. Drag across the picture to crop it; ${st.kind === "roller" ? "the pattern, the copies and the roller's size" : "blade, sharp edge and stamp"} are in the choices below.`);
     } catch (err) {
       if (mine !== imgSeq) return;
       drawCrop();
@@ -1103,6 +1141,7 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
       changed(true);
       return;
     }
+    if (e.target.closest(".ck-roll-own")) { q(".ck-file").click(); return; }
     const card = e.target.closest(".ck-card");
     if (!card) return;
     if (card.dataset.own) { q(".ck-file").click(); return; }
@@ -1117,12 +1156,12 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
     const o = e.target.dataset?.o;
     if (!o) return;
     if (o === "sharp" || o === "mirror") st[o] = e.target.checked;
-    else if (o === "handle" || o === "face" || o === "cutout" || o === "lines") st[o] = e.target.value;
+    else if (o === "handle" || o === "face" || o === "cutout" || o === "lines" || o === "pattern") st[o] = e.target.value;
     else if (o === "inner") st.inner = e.target.value === "1";
     else if (o === "filament") { st.filament = e.target.value; repaintCards(); }
     else if (o === "textMode") { st.textMode = e.target.value; if (st.text) { clearTimeout(textTimer); textChanged(); return; } }
     else st[o] = +e.target.value;
-    if (["inner", "innerHeight", "height", "cutout", "cutoutSize", "lines"].includes(o)) repaintCards();
+    if (["inner", "innerHeight", "height", "cutout", "cutoutSize", "lines", "pattern", "around"].includes(o)) repaintCards();
     paint();
     // a dial being dragged rebuilds when it settles, not on every step
     clearTimeout(dialTimer);
@@ -1134,6 +1173,7 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
     if (!file) return;
     const svg = /svg/i.test(file.type) || /\.svg$/i.test(file.name);
     if (!svg && !tools.traceRaster) { onPicture?.(file); return; }
+    if (st.kind === "roller" && st.pattern !== "wrap") { st.pattern = "wrap"; q('[data-o="pattern"]').value = "wrap"; }
     await openPicture(file);
   });
   // a window resized: the crop view fits its new width
