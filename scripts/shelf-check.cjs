@@ -189,12 +189,12 @@ app.whenReady().then(() => server.listen(0, "127.0.0.1", async () => {
     check("Enter on the picked card flushes it", r.on, JSON.stringify(r));
     check("Breppy is caught side-on (no water)", r.src === "side.webp", r.src);
     await shot("14a-flush-side");
-    await wait(250);
-    r = await run(`(() => { const f = document.querySelector("#bcshelf .sh-flush"); return { src: (f?.querySelector("img")?.src || "").split("/").pop(), tip: f?.classList.contains("tip") }; })()`);
+    // each stage is waited for (up to 2 s), not timed: a busy machine runs the animation late
+    const stage = async (js) => { for (let i = 0; i < 40; i++) { const v = await run(js); if (v.ok) return v; await wait(50); } return await run(js); };
+    r = await stage(`(() => { const f = document.querySelector("#bcshelf .sh-flush"); const src = (f?.querySelector("img")?.src || "").split("/").pop(), tip = f?.classList.contains("tip"); return { src, tip, ok: src === "top.webp" && tip }; })()`);
     check("...then tips so we look down on his top", r.src === "top.webp" && r.tip, JSON.stringify(r));
     await shot("14b-flush-top");
-    await wait(150);
-    r = await run(`(() => { const f = document.querySelector("#bcshelf .sh-flush"); return f ? { down: f.classList.contains("down"), wp: getComputedStyle(f.querySelector(".wp")).transform } : { gone: true }; })()`);
+    r = await stage(`(() => { const f = document.querySelector("#bcshelf .sh-flush"); const v = f ? { down: f.classList.contains("down"), wp: getComputedStyle(f.querySelector(".wp")).transform } : { gone: true }; v.ok = v.gone || v.down; return v; })()`);
     check("...then spins smaller with the whirlpool shrinking too", r.gone || (r.down && r.wp !== "none"), JSON.stringify(r));
     await shot("14c-flush-down");
     let gone2 = false;
@@ -357,7 +357,7 @@ app.whenReady().then(() => server.listen(0, "127.0.0.1", async () => {
     await go("/models/");
     for (const cat of ["Kitchen", "Home repair", "Garden", "Desk"]) {
       await run(`__sh.move(5, 700); true`); await wait(600);
-      await run(`__sh.enter(__sh.ball(${JSON.stringify(cat)})); true`); await wait(1300);
+      await run(`__sh.enter(__sh.ball(${JSON.stringify(cat)})); true`); await wait(2200);
       r = await run(`({ open: !!document.querySelector("#bcshelf .ball.open"), overlaps: __sh.overlaps(), bub: document.querySelector("#bcshelf .hub .bub").textContent })`);
       // a bloom that would not fit is not opened: the bubble says to click instead
       check(`1280x720 ${cat}: fits with nothing overlapping, or asks for a click`, r.open ? r.overlaps.length === 0 : /click for all/.test(r.bub), JSON.stringify(r).slice(0, 200));
