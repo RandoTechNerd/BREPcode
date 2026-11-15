@@ -130,6 +130,8 @@ const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "c
   "make.js",
   // the shelves (/models, /access, /lab): every design as a web of category balls
   "shelf.js",
+  // the Fit chip: the user's printer fit for hinged models
+  "fitchip.js",
   // the case builder (/case and the Toolbox): a Casefinity case painted on a grid
   "casebuilder.js",
   // the cookie-cutter shelf (/cutter and the Toolbox): popular shapes, then the search
@@ -412,7 +414,8 @@ cpSync("node_modules/opentype.js/LICENSE", join(OUT, "vendor/opentype/LICENSE"))
 cpSync("viewer/fonts", join(OUT, "fonts"), { recursive: true });
 // Breppy the Benchy's sprites (viewer/breppy.js)
 cpSync("viewer/breppy", join(OUT, "breppy"), { recursive: true });
-cpSync("viewer/shelf", join(OUT, "shelf"), { recursive: true });      // the shelves' line drawings (tools/shelf-art.mjs)
+cpSync("viewer/shelf", join(OUT, "shelf"), { recursive: true });
+cpSync("viewer/fit", join(OUT, "fit"), { recursive: true });          // the fit card the Fit chip offers (.3mf)      // the shelves' line drawings (tools/shelf-art.mjs)
 for (const f of ["favicon.svg", "favicon.png", "apple-touch-icon.png"]) {
   cpSync(`viewer/${f}`, join(OUT, f));
 }

@@ -15,8 +15,10 @@ import treatBall from "./treat-ball.js";
 import catWallStep from "./cat-wall-step.js";
 import smallAnimalHide from "./small-animal-hide.js";
 import petFoodCanLid from "./pet-food-can-lid.js";
+import ballBallCapsule from "./ball-ball-capsule.js";
+import hingeSnake from "./hinge-snake.js";
 
-export const FAMILIES = [petFoodScoop, bowlStand, petBowl, poopBagDispenser, leashRack, aquariumClip, feedingRing, treatRoller, treatBall, catWallStep, smallAnimalHide, petFoodCanLid];
+export const FAMILIES = [petFoodScoop, bowlStand, petBowl, poopBagDispenser, leashRack, aquariumClip, feedingRing, treatRoller, treatBall, catWallStep, smallAnimalHide, petFoodCanLid, ballBallCapsule, hingeSnake];
 
 // Real things these parts fit. Pet gear is sold by nominal size, not by a
 // standard, so every size here is the common one and says "about": the part
