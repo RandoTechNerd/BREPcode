@@ -1,20 +1,21 @@
-// A box whose lid snaps onto two clip-hinge bars on its back edge, so any
-// number of lids (plain, window) swap on and off. The hinge is the fit card's
-// clip hinge: the bar and clip numbers are the user's C code, and the Fit chip
-// sets them. Clip v2: the mouth faces down, so a lid presses straight down onto
-// the bars; the ring hangs from a block at its front so it bends along its
-// print layers, not across them.
+// A box with swap-on swivel lids. A vertical clip bar with a small cap stands
+// on one back corner post; every lid has a C clip in that corner, printed flat
+// in the lid itself, so it bends within its print layers and nothing
+// overhangs. Push a lid's corner onto the bar until it clicks; it swings open
+// sideways over the rim, and a small bump on the opposite corner clicks into a
+// dimple under the lid. The bar and clip numbers are the user's C code (the Fit
+// chip sets them).
 
 export default {
   id: "swap-lid-box",
   category: "storage",
   title: "Swap-lid box",
-  summary: "a box with clip-on hinged lids you can swap: press a lid down onto the two bars until it clicks.",
-  print: "box upright, lid flat with its clip rings up, both as laid out, no supports. Set the bar and clip numbers from your fit card (Fit chip).",
+  summary: "a box with swap-on swivel lids: push a lid's corner onto the clip bar until it clicks, then swing it open.",
+  print: "box upright, lid flat, as laid out, no supports (every wall is straight). Set the bar and clip numbers from your fit card (Fit chip).",
   names: ["swap lid box", "swap-lid box", "clip lid box", "snap lid box", "hinged lid box", "box with hinged lid", "box with a clip on lid",
-    "interchangeable lid box", "clip hinge box"],
+    "interchangeable lid box", "clip hinge box", "swivel lid box", "pivot lid box"],
   nouns: ["box"],
-  keywords: ["lid", "hinge", "clip", "snap", "swap", "storage", "small parts"],
+  keywords: ["lid", "hinge", "clip", "snap", "swap", "swivel", "pivot", "storage", "small parts"],
   triple: ["width", "depth", "height"],
   tips: ["120 mm wide", "window lid", "50 mm tall"],
   examples: ["a box with a hinged lid", "make me a swap lid box 100 x 70 x 40", "snap lid box with a window lid"],
@@ -33,64 +34,44 @@ export default {
   ],
   body: `
 const ccw = (p) => { let a = 0; for (let i = 0; i < p.length; i++) { const q = p[(i + 1) % p.length]; a += p[i][0] * q[1] - q[0] * p[i][1]; } return a < 0 ? [...p].reverse() : p; };
-// an outline drawn in (y, z), run along x from x0 to x1
-const prismX = (pts, x0, x1) => translate([x0, 0, 0], rotate([90, 90, 0], linearExtrude({ h: x1 - x0 }, polygon(ccw(pts)))));
-const cylX = (r, y, z, x0, x1) => translate([x0, y, z], rotate([0, 90, 0], cylinder({ r, h: x1 - x0 })));
+const prism = (pts, z0, z1) => translate([0, 0, z0], linearExtrude({ h: z1 - z0 }, polygon(ccw(pts))));
+const cyl = (r, x, y, z0, z1) => translate([x, y, z0], cylinder({ r, h: z1 - z0 }));
 const rbox = (w, d, h, r) => translate([-w / 2, -d / 2, 0], fillet({ r, edges: "z" }, cube([w, d, h])));
 
 // the fit card's clip hinge: bar n in a 5.4 mm bore, clip n's mouth
-const BORE = 2.7, RC = BORE + 1.8, T = 4, clipW = 8, side = 0.5, Rpost = 4.3, corner = 5;
+const BORE = 2.7, RC = BORE + 1.8, T = 4, capGap = 0.4, ringGap = 0.8, corner = 6;
 const barR = BORE - [0, 0.05, 0.1, 0.15, 0.2][Math.round(bar) - 1];
 const mouth = [3.8, 4.0, 4.2, 4.4, 4.6][Math.round(clip) - 6];
-const Zt = height, Za = Zt + RC, Yb = depth / 2, Ya = Yb + 0.8;
-const xs = [-(width / 2 - 16), width / 2 - 16];
-const half = clipW / 2 + side;
+const H = height;
+const P = [width / 2 - corner, depth / 2 - corner];       // the pivot: centre of the back-right corner
+const Q = [-(width / 2 - corner), -(depth / 2 - corner)]; // the detent: centre of the front-left corner
+const a = Math.atan2(P[1], P[0]);                          // the mouth faces out along this corner's diagonal
+// a point in the clip's own frame (u along the diagonal, outward; v across) turned into place
+const at = (u, v) => [P[0] + u * Math.cos(a) - v * Math.sin(a), P[1] + u * Math.sin(a) + v * Math.cos(a)];
 
-// ---- the box
-const pegs = [];
-for (const s of [-1, 1]) {
-  const px = s * (width / 2 - 5), py = -depth / 2 + 5;
-  pegs.push(translate([px, py, Zt - 0.01], cylinder({ r: 2, h: 2.6 })), translate([px, py, Zt + 2.59], cylinder({ r1: 2, r2: 1.4, h: 0.6 })));
-}
-const blocks = [-1, 1].map((s) => translate([s > 0 ? width / 2 - wall - 7 : -width / 2 + wall, -depth / 2 + wall, 0], cube([7, 7, Zt])));
-const posts = [], bars = [], rings = [];
-for (const x of xs) {
-  // the post's support stays a hair inside the round head (no faces that only touch along a line)
-  const sw = Rpost - 0.25, yIn = Yb - wall + 0.4;
-  const support = [[Ya - sw, Za], [Ya + sw, Za], [Ya + sw, Zt - 8], [yIn, Zt - 8 - (Ya + sw - yIn)], [yIn, Za]];
-  for (const [x0, x1] of [[x - half - 4, x - half], [x + half, x + half + 4]]) posts.push(cylX(Rpost, Ya, Za, x0, x1), prismX(support, x0, x1));
-  bars.push(cylX(barR, Ya, Za, x - half - 0.5, x + half + 0.5));
-  rings.push(difference(cylX(RC + 0.4, Ya, Za, x - half + 0.01, x + half - 0.01), cylX(barR + 0.05, Ya, Za, x - half - 1, x + half + 1)));
-}
-const boxShell = difference(rbox(width, depth, Zt, corner), translate([0, 0, 1.6], rbox(width - 2 * wall, depth - 2 * wall, Zt, corner - wall)));
-const box = difference(union(boxShell, ...blocks, ...pegs, ...posts, ...bars), ...rings);
+// ---- the box: shell, solid corner posts (a hair inside the rounded corners), the bar with a 45 degree capped top, the detent bump
+const boxShell = difference(rbox(width, depth, H, corner), translate([0, 0, 1.6], rbox(width - 2 * wall, depth - 2 * wall, H, corner - wall)));
+const posts = [P, Q].map(([x, y]) => cyl(corner - 0.5, x, y, 0, H));
+const z0 = H + T + capGap;
+const pin = cyl(barR, P[0], P[1], H - 0.4, z0 + 0.01);
+const cap = union(translate([P[0], P[1], z0], cylinder({ r1: barR, r2: barR + 1.4, h: 1.4 })), cyl(barR + 1.4, P[0], P[1], z0 + 1.4, z0 + 2.4));
+const bump = intersection(translate([Q[0], Q[1], H - 1], sphere({ r: 1.6 })), translate([Q[0] - 3, Q[1] - 3, H - 0.4], cube([6, 6, 3])));
+const box = union(boxShell, ...posts, pin, cap, bump);
 
-// ---- the lid, built closed on the box, then laid flat in front of it to print
-const yBack = Ya - (Rpost + 1);
-let plate = intersection(translate([0, 0, Zt], rbox(width, depth, T, corner)), translate([-width / 2 - 1, -depth / 2 - 1, Zt], cube([width + 2, yBack + depth / 2 + 1, T])));
-const lip = intersection(translate([-12, -depth / 2 - 2.5, Zt], cube([24, 3, T])), translate([0, -depth / 2 + 9, Zt], cylinder({ r: 15, h: T })));
-const clips = [];
-for (const x of xs) {
-  // clip frame: u toward the lid (-y), v up; (u, v) -> (y = Ya - u, z = Za + v)
-  const P = (pts) => pts.map(([u, v]) => [Ya - u, Za + v]);
-  const r = BORE, k = Math.SQRT1_2;
-  const ring = difference(cylX(RC, Ya, Za, x - clipW / 2, x + clipW / 2),
-    cylX(BORE, Ya, Za, x - clipW / 2 - 1, x + clipW / 2 + 1),
-    prismX(P([[-r * k, r * k], [r * k, r * k], [0, r * Math.SQRT2]]), x - clipW / 2 - 1, x + clipW / 2 + 1),
-    prismX(P([[-mouth / 2, 0.3 - BORE], [mouth / 2, 0.3 - BORE], [mouth / 2, -(BORE + 0.6)], [mouth / 2 + 1.2, -RC - 1], [-mouth / 2 - 1.2, -RC - 1], [-mouth / 2, -(BORE + 0.6)]]), x - clipW / 2 - 1, x + clipW / 2 + 1));
-  const p0 = RC + 0.6, p1 = p0 + 3;
-  const hanger = prismX(P([[RC - 0.8, -0.6], [p1, -0.6], [p1, 2.6], [RC - 0.8, 2.6]]), x - clipW / 2, x + clipW / 2);
-  const pillar = prismX(P([[p0, -RC], [p1 + 4, -RC], [p1 + 4, -RC + T], [p1, -RC + T], [p1, 2.6], [p0, 2.6]]), x - clipW / 2, x + clipW / 2);
-  clips.push(ring, hanger, pillar);
-}
-const holes = [-1, 1].map((s) => translate([s * (width / 2 - 5), -depth / 2 + 5, Zt - 1], cylinder({ r: 2.12, h: T + 2 })));
-const cuts = [...holes];
-if (lid === "window") cuts.push(translate([0, -2, Zt - 1], rbox(width - 22, depth - 26, T + 2, 3)));
-const lidPart = difference(union(plate, lip, ...clips), ...cuts);
+// ---- the lid (built closed on the box): plate opened round the clip, the ring with its mouth out along the diagonal, a root inward
+const ut = BORE + 0.6, uo = RC + 1;
+const ring = difference(cyl(RC, P[0], P[1], H, H + T), cyl(BORE, P[0], P[1], H - 1, H + T + 1),
+  prism([at(BORE - 0.3, -mouth / 2), at(BORE - 0.3, mouth / 2), at(ut, mouth / 2), at(uo, mouth / 2 + 1.2), at(uo, -mouth / 2 - 1.2), at(ut, -mouth / 2)], H - 1, H + T + 1));
+const root = prism([at(-(RC - 0.8), -2.6), at(-(RC - 0.8), 2.6), at(-(RC + ringGap + 2), 2.6), at(-(RC + ringGap + 2), -2.6)], H, H + T);
+const plate = difference(translate([0, 0, H], rbox(width, depth, T, corner)), cyl(RC + ringGap, P[0], P[1], H - 1, H + T + 1),
+  translate([P[0], P[1], H - 1], cube([corner + 2, corner + 2, T + 2])));
+const cuts = [translate([Q[0], Q[1], H - 1], sphere({ r: 1.9 })), cyl(9, width / 2 - 22, -depth / 2 - 5, H - 1, H + T + 1)];
+if (lid === "window") cuts.push(translate([-2, -2, H - 1], rbox(width - 26, depth - 26, T + 2, 4)));
+const lidPart = difference(union(plate, ring, root), ...cuts);
 
 return group(
   colorize("#3B82F6", box),
-  colorize("#F2F2F2", translate([0, -(depth + 14), -Zt], lidPart)),
+  colorize("#F2F2F2", translate([0, -(depth + 14), -H], lidPart)),
 );
 `,
 };
