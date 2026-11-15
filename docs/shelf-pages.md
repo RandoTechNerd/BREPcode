@@ -28,11 +28,17 @@ name) and /lab are a web of category balls round Breppy, drawn over the app by
   the editor; a generator opens its own window (cookie cutter, squeezer,
   makeup tray, tube rack, funnel holder, Easy cap). `?shelf` comes off the
   address. If the app never answers, the whirlpool gives up after 8 s.
-  Breppy himself spins down the drain (no water: the whirlpool is drawn).
-  A click or double-click where a model ball was (it grew into its card
-  beside the bloom) opens it; Enter opens the card that is up. After a pick,
-  Breppy waits at the top of the app with "Back to all models" (and the
-  category they came from); it reopens the shelf at that category's list.
+  Breppy goes down the drain himself (no water: the whirlpool is drawn):
+  caught side-on, he tips so we see his top, then spins smaller while the
+  whirlpool shrinks with him (`side.webp`, `top.webp`). A click or
+  double-click where a model ball was (it grew into its card beside the
+  bloom) opens it; Enter opens the card that is up.
+- **After a pick**: the editor is closed and the Parameters open at once;
+  the camera frames the model fresh in the space the windows leave. Breppy
+  points out the Editor button (a ring round it), then settles at the top
+  with "Back to all models", which reopens the whole shelf. While he is up
+  there he counts as a window (`data-stage-window`), so the model is framed
+  clear of him too.
 - **List**: clicking a ball turns it into a stacked list, the ball waiting at
   the side (it swells as the pointer comes back). Back: the ball, "back to
   all" under it, the arrow at the top left, or Escape. The search looks

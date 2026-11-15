@@ -22442,13 +22442,18 @@ let SIMPLIFY_TARGET = 10000;
       // its sliders come forward (where there is room), not the editor
       quietEditor = true;
       if (modeSwitch.mode !== "code") modeSwitch.setMode("code");
+      if (panel.classList.contains("open")) toggleCard(panel, openBtn, false);
+      if (roomForHomes() && !paramsCard.classList.contains("open")) toggleCard(paramsCard, paramsBtn, true);
       code.value = schema.familyCode(fam, schema.resolveParams(fam, {}).values);
       pushHistory();
       modelName = fam.title.slice(0, 60); ownName(modelName); paintName();
+      // a new model from the shelf: framed fresh in the space the windows leave, whatever the camera was doing
+      framedRadius = 0; autoPlaced = true;
       const built = rebuild();
-      if (roomForHomes() && !paramsCard.classList.contains("open")) { toggleCard(paramsCard, paramsBtn, true); }
+      refreshParams(true);
       await built;
       refreshParams(true);
+      windowsChanged();
     }
     // list: a category to open as a list straight away (Breppy's way back after a pick)
     async function openShelf(page = "models", list = null) {
@@ -22463,6 +22468,9 @@ let SIMPLIFY_TARGET = 10000;
       }, { list });
     }
     window.brepscript.openShelf = (page) => openShelf(SHELF_PAGES[page] || "models");
+    // the shelf's Breppy moves about over the stage: he asks for the model to be framed clear of him
+    window.brepscript.windowsChanged = () => windowsChanged();
+    window.brepscript.modelScreenBox = () => modelScreenBox();
     // The editor normally comes forward when the chat builds something. Not
     // for someone who came in through the quick door or an ?ask= link: they
     // asked for a thing, not for code, and the sliders and the chat are the

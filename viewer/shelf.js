@@ -285,17 +285,29 @@ const CSS = `
 #bcshelf .sh-flush .wp g { animation: sh-spin 1.1s linear infinite; transform-origin: 0 0; }
 #bcshelf .sh-flush .wp path { fill: none; stroke: rgba(160,235,228,.75); stroke-width: 3; stroke-linecap: round; }
 #bcshelf .sh-flush .wp circle { fill: #050912; }
-/* Breppy himself (no water: the whirlpool is drawn already) spins faster and smaller down the drain */
+/* Breppy down the drain (no water: the whirlpool is drawn): caught side-on and rocking, he tips so
+   we look down on his top, then spins faster and smaller while the whirlpool shrinks with him */
 #bcshelf .sh-flush img { position: relative; height: 130px; max-width: 70vw; object-fit: contain; transition: scale 1.05s cubic-bezier(.55,0,.85,.35), opacity 1.05s; }
-#bcshelf .sh-flush.on img { animation: sh-turn 1.3s linear infinite; }
-#bcshelf .sh-flush.down img { scale: .04; opacity: 0; animation-duration: .32s; }
+#bcshelf .sh-flush.on img { animation: sh-rock .5s ease-in-out infinite alternate; }
+#bcshelf .sh-flush.tip img { animation: sh-tip .28s ease-out, sh-turn 1.2s linear .28s infinite; }
+#bcshelf .sh-flush.down img { scale: .04; opacity: 0; animation: sh-turn .3s linear infinite; }
+#bcshelf .sh-flush .wp { transition: transform 1.15s cubic-bezier(.55,0,.85,.35), opacity 1.15s; }
+#bcshelf .sh-flush.down .wp { transform: translate(-50%, -50%) scale(.06); opacity: 0; }
 @keyframes sh-turn { to { rotate: 360deg; } }
+@keyframes sh-rock { from { rotate: -10deg; } to { rotate: 8deg; } }
+@keyframes sh-tip { from { scale: 1 .3; } }
 
 /* after a pick: Breppy waits at the top of the app with the way back to the shelf */
-#bcshelf-back { position: fixed; z-index: 9000; top: 10px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 4px;
+#bcshelf-back { position: fixed; z-index: 9000; left: 0; top: 0; display: flex; align-items: center; gap: 4px;
   padding: 4px 6px 4px 4px; border-radius: 999px; background: rgba(14,21,38,.94); border: 1px solid rgba(60,200,189,.55); box-shadow: 0 10px 28px rgba(0,0,0,.4);
-  font: 13px/1.2 system-ui, -apple-system, Segoe UI, sans-serif; color: #e9eefb; animation: sh-backin .45s cubic-bezier(.3,1.4,.5,1); }
-@keyframes sh-backin { from { transform: translate(-50%, -24px) scale(.8); opacity: 0; } }
+  font: 13px/1.2 system-ui, -apple-system, Segoe UI, sans-serif; color: #e9eefb; animation: sh-backin .45s cubic-bezier(.3,1.4,.5,1);
+  transition: left .7s cubic-bezier(.4,0,.2,1), top .7s cubic-bezier(.4,0,.2,1); }
+@keyframes sh-backin { from { scale: .7; opacity: 0; } }
+/* first he points out the Editor button: an arrow on the chip, a ring round the button */
+#bcshelf-back.point::after { content: ""; position: absolute; right: -9px; top: 50%; margin-top: -8px; border: 8px solid transparent; border-right: 0; border-left-color: rgba(60,200,189,.9); }
+#bcshelf-back.point .go { pointer-events: none; }
+#bcshelf-ring { position: fixed; z-index: 8999; pointer-events: none; border-radius: 999px; border: 3px solid #3cc8bd; animation: sh-ring .9s ease-out 3; }
+@keyframes sh-ring { 0% { box-shadow: 0 0 0 0 rgba(60,200,189,.6); opacity: 1; } 100% { box-shadow: 0 0 0 16px rgba(60,200,189,0); opacity: .4; } }
 #bcshelf-back .go { display: flex; align-items: center; gap: 8px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0 8px 0 0; border-radius: 999px; }
 #bcshelf-back .go img { width: 36px; height: 40px; object-fit: contain; animation: sh-alive 3.4s ease-in-out infinite; transform-origin: 50% 90%; }
 #bcshelf-back .go b { display: block; font-size: 13px; }
@@ -304,7 +316,7 @@ const CSS = `
 #bcshelf-back .x { width: 22px; height: 22px; border-radius: 50%; border: 0; background: rgba(255,255,255,.08); color: #b8c4dc; font-size: 15px; line-height: 1; cursor: pointer; }
 #bcshelf-back .x:hover { background: rgba(255,255,255,.18); color: #fff; }
 #bcshelf-back :focus-visible { outline: 2px solid #8fe9df; outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { #bcshelf-back, #bcshelf-back .go img { animation: none; } }
+@media (prefers-reduced-motion: reduce) { #bcshelf-back, #bcshelf-back .go img, #bcshelf-ring { animation: none; transition: none; } }
 #bcshelf .sh-flush .ft { position: absolute; left: 0; right: 0; top: calc(50% + 140px); padding: 0 20px; text-align: center; font-weight: 700; font-size: 18px; text-shadow: 0 2px 10px #000; }
 @keyframes sh-spin { to { transform: rotate(360deg); } }
 #bcshelf .sh-stage.suck { transition: transform 1s cubic-bezier(.6,0,.8,.4), opacity .9s, filter .9s; transform: rotate(160deg) scale(.08); opacity: 0; filter: blur(2px); }
@@ -357,9 +369,12 @@ export function showShelf(pageKey, hooks = {}, opts = {}) {
   return current;
 }
 
-// After a pick, Breppy stays on screen with the way back: the shelf it came from,
-// opened again at the category it came from. Goes when used, closed, or a shelf opens.
-export function showReturn({ page, key, label }, hooks) {
+// After a pick, Breppy stays on screen. First he points out the Editor button (the code
+// is in there, it starts closed), then he settles at the top with the way back to the whole
+// shelf. He counts as a window there, so the model is framed clear of him. Goes when used,
+// closed, or a shelf opens.
+let returnT = 0;
+export function showReturn({ page }, hooks) {
   hideReturn();
   injectCSS();
   const el = document.createElement("div");
@@ -367,15 +382,42 @@ export function showReturn({ page, key, label }, hooks) {
   el.setAttribute("role", "region");
   el.setAttribute("aria-label", "Back to the models");
   const where = page === "models" ? "all models" : PAGES[page].title;
-  el.innerHTML = `<button type="button" class="go" title="Back to brepcode.com/${page}"><img src="breppy/hello.webp" alt="">`
-    + `<span><b>Back to ${esc(where)}</b>${label ? `<small>${esc(label)}, where you were</small>` : `<small>brepcode.com/${page}</small>`}</span></button>`
+  const backHTML = `<img src="breppy/hello.webp" alt=""><span><b>Back to ${esc(where)}</b><small>brepcode.com/${page}</small></span>`;
+  el.innerHTML = `<button type="button" class="go" title="Back to brepcode.com/${page}">${backHTML}</button>`
     + `<button type="button" class="x" title="Close" aria-label="Close">&times;</button>`;
-  el.querySelector(".go").addEventListener("click", () => { hideReturn(); hooks.reopen ? hooks.reopen(page, key) : showShelf(page, hooks, { list: key }); });
+  el.querySelector(".go").addEventListener("click", () => { hideReturn(); hooks.reopen ? hooks.reopen(page) : showShelf(page, hooks); });
   el.querySelector(".x").addEventListener("click", hideReturn);
   document.body.appendChild(el);
+  const go = el.querySelector(".go"), reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const toTop = () => {
+    el.classList.remove("point");
+    document.getElementById("bcshelf-ring")?.remove();
+    go.innerHTML = backHTML;
+    el.style.left = `${Math.round((innerWidth - el.offsetWidth) / 2)}px`;
+    el.style.top = "10px";
+    el.setAttribute("data-stage-window", "");          // the app frames the model clear of him
+    setTimeout(() => window.brepscript?.windowsChanged?.(), reduced ? 0 : 750);
+  };
+  const ed = document.getElementById("open-btn")?.getBoundingClientRect();
+  if (!ed || !ed.width) { toTop(); return el; }
+  // he points at the Editor button from just left of it
+  el.classList.add("point");
+  go.innerHTML = `<img src="breppy/poses/determined.webp" alt=""><span><b>The code is in the Editor</b><small>open it any time</small></span>`;
+  el.style.left = `${Math.max(8, Math.round(ed.left - el.offsetWidth - 16))}px`;
+  el.style.top = `${Math.round(ed.top + ed.height / 2 - el.offsetHeight / 2)}px`;
+  const ring = document.createElement("div");
+  ring.id = "bcshelf-ring";
+  Object.assign(ring.style, { left: `${ed.left - 4}px`, top: `${ed.top - 4}px`, width: `${ed.width + 8}px`, height: `${ed.height + 8}px` });
+  document.body.appendChild(ring);
+  returnT = setTimeout(toTop, reduced ? 1400 : 2600);
   return el;
 }
-export function hideReturn() { document.getElementById("bcshelf-back")?.remove(); }
+export function hideReturn() {
+  clearTimeout(returnT);
+  document.getElementById("bcshelf-back")?.remove();
+  document.getElementById("bcshelf-ring")?.remove();
+  window.brepscript?.windowsChanged?.();
+}
 
 function build(pageKey, hooks, opts = {}) {
   const root = document.createElement("div");
@@ -780,7 +822,7 @@ function build(pageKey, hooks, opts = {}) {
     return null;
   }
   const srcOf = (p) => (p === "hello" || p === "wink" || p === "happy" || p === "laugh" ? `breppy/${p}.webp` : `breppy/poses/${p}.webp`);
-  for (const p of new Set([...Object.values(POSE), ...Object.values(NOTICE), "fast", "sub-dive", "happy", "goggles"])) { const im = new Image(); im.src = srcOf(p); }
+  for (const p of new Set([...Object.values(POSE), ...Object.values(NOTICE), "fast", "sub-dive", "happy", "goggles", "side", "top"])) { const im = new Image(); im.src = srcOf(p); }
   function show(p) {
     poseNow = p; bimg.src = srcOf(p);
     bimg.classList.remove("pop"); void bimg.offsetWidth; if (!reduced()) bimg.classList.add("pop");
@@ -897,17 +939,18 @@ function build(pageKey, hooks, opts = {}) {
     const r = from.getBoundingClientRect(), sr = stage.getBoundingClientRect();
     stage.style.transformOrigin = `${r.left + r.width / 2 - sr.left}px ${r.top + r.height / 2 - sr.top + stage.scrollTop}px`;
     fl.querySelector(".ft").textContent = `Flushing ${m.title} through to BREPcode...`;
-    flImg.src = srcOf("laugh");
+    flImg.src = srcOf("side");
+    fl.classList.remove("tip", "down");
     fl.classList.add("on");
-    // where they were, for the way back: the open ball or the listed category (a search goes back to the shelf)
-    const g = state === "bloom" ? open?.g : state === "list" ? listed?.g : null;
-    const back = { page: pageKeyNow, key: g?.key, label: g?.label };
+    // the way back: the whole shelf they came from
+    const back = { page: pageKeyNow };
     // the model starts loading behind the whirlpool; the shelf goes when both are done
     const opening = Promise.resolve().then(() => hooks.open?.(m.id)).catch((e) => { console.warn("shelf: open failed", e); });
     if (!reduced()) {
       stage.classList.add("suck");
-      later(() => fl.classList.add("down"), 450);
-      await new Promise((res) => later(res, 1300));
+      later(() => { flImg.src = srcOf("top"); fl.classList.add("tip"); }, 520);
+      later(() => fl.classList.add("down"), 900);
+      await new Promise((res) => later(res, 1900));
     }
     // the app not answering (a kernel that never loads) must not leave the whirlpool up for good
     await Promise.race([opening, new Promise((res) => later(res, 8000))]);
