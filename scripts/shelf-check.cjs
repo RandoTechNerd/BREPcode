@@ -184,27 +184,44 @@ app.whenReady().then(() => server.listen(0, "127.0.0.1", async () => {
 
     // Enter opens the card that is up; Breppy then waits up top with the way back
     await run(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true })); true`);
-    await wait(500);
+    await wait(200);
     r = await run(`(() => { const im = document.querySelector("#bcshelf .sh-flush img"); return { on: document.querySelector("#bcshelf .sh-flush")?.classList.contains("on"), src: (im?.src || "").split("/").pop() }; })()`);
     check("Enter on the picked card flushes it", r.on, JSON.stringify(r));
-    check("Breppy spins down without the water", r.src === "laugh.webp", r.src);
+    check("Breppy is caught side-on (no water)", r.src === "side.webp", r.src);
+    await shot("14a-flush-side");
+    await wait(250);
+    r = await run(`(() => { const f = document.querySelector("#bcshelf .sh-flush"); return { src: (f?.querySelector("img")?.src || "").split("/").pop(), tip: f?.classList.contains("tip") }; })()`);
+    check("...then tips so we look down on his top", r.src === "top.webp" && r.tip, JSON.stringify(r));
+    await shot("14b-flush-top");
+    await wait(150);
+    r = await run(`(() => { const f = document.querySelector("#bcshelf .sh-flush"); return f ? { down: f.classList.contains("down"), wp: getComputedStyle(f.querySelector(".wp")).transform } : { gone: true }; })()`);
+    check("...then spins smaller with the whirlpool shrinking too", r.gone || (r.down && r.wp !== "none"), JSON.stringify(r));
+    await shot("14c-flush-down");
     let gone2 = false;
     for (let i = 0; i < 40 && !gone2; i++) { await wait(250); gone2 = await run(`!document.getElementById("bcshelf")`); }
-    await wait(1200);
-    r = await run(`(() => { const c = document.getElementById("bcshelf-back"), rc = c?.getBoundingClientRect();
-      return { chip: !!c, text: c?.textContent || "", img: !!c?.querySelector("img"), onScreen: !!rc && rc.top >= 0 && rc.left >= 0 && rc.right <= innerWidth,
+    await wait(600);
+    r = await run(`(() => { const c = document.getElementById("bcshelf-back"), ed = document.getElementById("open-btn").getBoundingClientRect(), rc = c?.getBoundingClientRect();
+      return { point: c?.classList.contains("point"), text: c?.textContent || "", ring: !!document.getElementById("bcshelf-ring"), nextToEditor: !!rc && Math.abs((rc.top + rc.bottom) / 2 - (ed.top + ed.bottom) / 2) < 30 && rc.right <= ed.left,
+        editor: document.getElementById("panel").classList.contains("open"), params: document.getElementById("params").classList.contains("open"),
         head: (document.getElementById("code")?.value || "").split("\\n").find((l) => /catalog:/.test(l)) || "" }; })()`);
     check("Enter opened Mug tree on the plate", gone2 && /catalog: mug-tree/.test(r.head), r.head);
-    check("Breppy stays on screen with the way back", r.chip && r.img && r.onScreen && /Back to all models/.test(r.text) && /Kitchen, where you were/.test(r.text), JSON.stringify(r));
+    check("the editor is closed and the Parameters are open", !r.editor && r.params, JSON.stringify(r));
+    check("Breppy first points out the Editor button", r.point && r.ring && r.nextToEditor && /The code is in the Editor/.test(r.text), JSON.stringify(r));
+    await shot("13a-breppy-points-at-editor");
+    await wait(3600);
+    r = await run(`(() => { const c = document.getElementById("bcshelf-back"), rc = c?.getBoundingClientRect(), m = window.brepscript.modelScreenBox(), p = document.getElementById("params").getBoundingClientRect();
+      const hit = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+      return { point: c?.classList.contains("point"), text: c?.textContent || "", top: rc?.top, centred: !!rc && Math.abs((rc.left + rc.right) / 2 - innerWidth / 2) < 4,
+        clearOfParams: !!m && !hit(m, p), clearOfBreppy: !!m && !!rc && !hit(m, rc), onScreen: !!m && m.left >= 0 && m.right <= innerWidth && m.top >= 0 && m.bottom <= innerHeight }; })()`);
+    check("...then waits at the top with the way back", !r.point && r.top <= 12 && r.centred && /Back to all models/.test(r.text), JSON.stringify(r));
+    check("the model lands in the free space: clear of the Parameters and of Breppy", r.clearOfParams && r.clearOfBreppy && r.onScreen, JSON.stringify(r));
     await shot("13-back-to-models");
     await run(`document.querySelector("#bcshelf-back .go").click(); true`);
     for (let i = 0; i < 40; i++) { if (await run(`!!document.getElementById("bcshelf")`)) break; await wait(200); }
     await wait(1400);
     await run(HELP);
-    r = await run(`({ rows: document.querySelectorAll("#bcshelf .row").length, h: document.querySelector("#bcshelf .sh-list h2")?.textContent, q: location.search, chip: !!document.getElementById("bcshelf-back") })`);
-    check("the way back opens the shelf again at Kitchen", r.rows === 13 && r.h === "Kitchen" && r.q.includes("shelf=models") && !r.chip, JSON.stringify(r));
-    await run(`dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); true`);
-    await wait(900);
+    r = await run(`({ balls: document.querySelectorAll("#bcshelf .ball:not(.gone)").length, list: document.querySelector("#bcshelf .sh-list")?.classList.contains("on"), q: location.search, chip: !!document.getElementById("bcshelf-back") })`);
+    check("the way back opens the whole shelf again", r.balls === 19 && !r.list && r.q.includes("shelf=models") && !r.chip, JSON.stringify(r));
 
     // the list
     await run(`__sh.ball("Kitchen").click(); true`);
