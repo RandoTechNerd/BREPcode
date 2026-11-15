@@ -3573,6 +3573,7 @@
                keep one implementation no matter how they're launched -->
           <button id="drill-btn" hidden></button>
           <button id="measure-btn" hidden></button>
+          <button id="section-btn" hidden></button>
           <button id="shave-btn" hidden></button>
           <button id="scale-btn" hidden></button>
           <button id="code-dm-btn" hidden></button>
@@ -3630,6 +3631,14 @@
               <path d="M4.4 7.4 5.8 8.8M6.6 5.2 8.7 7.3M8.8 3 10.2 4.4" />
             </svg>
             <span><b>Measure <small class="beta">beta</small></b><small>click corners, edges or faces for real numbers</small></span>
+          </button>
+          <button data-act="section-btn">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+                 stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2.5 5.5 8 2.5l5.5 3v5L8 13.5l-5.5-3z" /><path d="M2 9.5 14 6.5" stroke-dasharray="1.6 1.4" />
+              <path d="M8 8.6v4.9" />
+            </svg>
+            <span><b>Section view <small class="beta">beta</small></b><small>cut the model: lengths, angles and the gaps between parts</small></span>
           </button>
           <button data-act="fins-btn">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
@@ -14314,7 +14323,14 @@ ${joined}${SITE_TAIL}`), joined);
     let sectionSpec = null;
     // each part's cut in a darker shade of its own colour, so two parts that
     // touch in the cut stay two parts (one cap colour ran them together)
-    const capColour = (m) => (m.material.color ? m.material.color.clone().multiplyScalar(0.62) : new THREE.Color(0xd9614f));
+    // (a dark part's cut lightens instead: 62% of near-black is black, and a
+    // black cut face hides every edge of the section drawn over it)
+    const capColour = (m) => {
+      const c = m.material.color;
+      if (!c) return new THREE.Color(0xd9614f);
+      const hsl = c.getHSL({});
+      return hsl.l < 0.3 ? c.clone().lerp(new THREE.Color(0x8a96aa), 0.55) : c.clone().multiplyScalar(0.62);
+    };
     function sectionView(spec) {
       for (const c of [...sectionGroup.children]) { sectionGroup.remove(c); c.material.dispose(); }
       for (const g of [modelGroup, outlineGroup, highlightGroup]) {
@@ -15653,6 +15669,41 @@ ${joined}${SITE_TAIL}`), joined);
 
     $("measure-btn").addEventListener("click", () => setMeasureArmed(!measureArmed));
     $("measure-close").addEventListener("click", () => setMeasureArmed(false));
+    // SECTION VIEW (section.js): a plane through the model with the cut's
+    // lengths, angles and part-to-part gaps. Loaded on first use only.
+    let _sectionMod = null, sectionUI = null;
+    async function getSectionUI() {
+      _sectionMod ??= import("./section.js");
+      const mod = await _sectionMod;
+      sectionUI ??= mod.createSection({
+        THREE, scene, camera, renderer, controls,
+        modelMeshes: () => modelGroup.children,
+        sectionView: (spec) => sectionView(spec),
+        onBuilt, setStatus,
+        // the overall size lines belong to the whole model, not the cut
+        overlaysVisible: (on) => { dimsGroup.visible = on; },
+        onClose: () => $("section-btn").classList.remove("active"),
+      });
+      return sectionUI;
+    }
+    $("section-btn").addEventListener("click", async () => {
+      try {
+        const ui = await getSectionUI();
+        if (measureArmed && !ui.isOpen()) setMeasureArmed(false);
+        ui.toggle();
+        $("section-btn").classList.toggle("active", ui.isOpen());
+      } catch (e) {
+        _sectionMod = null;
+        setStatus("err", `Section view did not load: ${e?.message || e}`);
+      }
+    });
+    window.brepscript = window.brepscript || {};
+    // for tests and the console: open it, set the cut, read the numbers
+    window.brepscript.section = async (opts) => {
+      const ui = await getSectionUI();
+      if (!ui.isOpen()) { ui.open(); $("section-btn").classList.add("active"); }
+      return opts ? ui.set(opts) : ui.debug();
+    };
     $("measure-clear").addEventListener("click", () => {
       measurements.length = 0;
       measurePending = null;
