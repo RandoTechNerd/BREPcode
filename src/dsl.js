@@ -1913,8 +1913,9 @@ export function tube(path, opts = {}) {
 //   thread({ size: "M8", length: 12, internal: true })  the cutter for a tapped hole
 //   thread({ d: 8, pitch: 1, length: 20 })              a fine pitch
 //
-// Options: fit (diametral clearance an internal cutter grows by, default
-// 0.3), segments (around), chamfer (45° lead-in on a rod, default on),
+// Options: fit (the clearance on diameter, default 0.3: a rod sits fit/2
+// clear of the hole all round, on the flanks as well as the crests),
+// segments (around), chamfer (45° lead-in on a rod, default on),
 // leftHand. It is triangles, so it joins on the mesh lane like tube();
 // screwHole() is still the right call for a printed self-tapping hole.
 export function thread(opts = {}, more = {}) {

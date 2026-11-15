@@ -20,9 +20,11 @@
 //
 // The profile is the ISO 68-1 basic one: thread depth 5H/8 (H = 0.866p), a
 // p/8 flat on the crest and p/4 at the root, 60° flanks. Printing wants a
-// clearance, which is `fit` (on diameter): an internal cutter is grown by it,
-// so an M8 rod printed from thread() goes into a hole cut by
-// thread({ internal: true }) of the same size.
+// clearance, which is `fit` (on diameter): an internal cutter is grown so the
+// rod sits fit/2 clear of the hole ALL the way round, flanks included (see
+// cutterProfile), so an M8 rod printed from thread() turns in a hole cut by
+// thread({ internal: true }) of the same size. 0.3 suits M3 to M8 on a
+// 0.4 mm nozzle; coarse printed threads (10 mm and up) like 0.4 to 0.6.
 
 // ISO 261 coarse pitches. Fine pitches are reachable with { pitch }.
 export const COARSE_PITCH = {
@@ -54,6 +56,21 @@ export function threadSpec(size, pitch) {
 // The profile over one pitch, as [fraction of pitch, 0 = root .. 1 = crest].
 // Starts at the root flat; the crest is the 1/8 flat in the middle-upper part.
 const PROFILE = [[0, 0], [0.25, 0], [0.5625, 1], [0.6875, 1]];
+// A cutter's profile, its tooth widened so the FLANKS get the clearance too.
+// Growing the cutter's radius by fit/2 opens the crest and root by fit/2 but
+// a 60° flank only by fit/2 x sin 30° = fit/4, and the flanks are where a
+// printed screw actually rubs: 0.5 of "play" on the cookie knob was 0.125 on
+// its flanks. Widening the tooth by a = fit / (4 cos 30°) along the axis on
+// each side adds the other fit/4, so the gap is fit/2 all the way round.
+// Measured in test/threads.js by cutting a rod in its hole (src/sectiongeom.js).
+// The root flat gives up the width, and is never squeezed below a sliver.
+export function cutterProfile(pitch, fit) {
+  const w = Math.min(0.115, fit / (4 * Math.cos(Math.PI / 6)) / pitch);
+  if (!(w > 0)) return PROFILE;
+  // the falling flank now ends past u = 1, so at u = 0 it is still on its way down
+  const t0 = w / 0.3125;
+  return [[0, t0], [w, 0], [0.25 - w, 0], [0.5625 - w, 1], [0.6875 + w, 1]];
+}
 
 // -> { points: [[x,y,z]], faces: [[a,b,c]] }, axis along +Z from z = 0.
 export function threadMesh({
@@ -70,14 +87,15 @@ export function threadMesh({
   // part starts square instead of on a knife edge (not on a cutter, whose
   // ends sit inside the part anyway)
   const cham = chamfer && !internal ? depth : 0;
+  const prof = internal ? cutterProfile(pitch, fit) : PROFILE;
 
   const radiusAt = (z, shift) => {
     let u = ((z - shift) / pitch) % 1;
     if (u < 0) u += 1;
     let t = 0;
-    for (let i = 0; i < PROFILE.length; i++) {
-      const [u0, t0] = PROFILE[i];
-      const [u1, t1] = i + 1 < PROFILE.length ? PROFILE[i + 1] : [1, PROFILE[0][1]];
+    for (let i = 0; i < prof.length; i++) {
+      const [u0, t0] = prof[i];
+      const [u1, t1] = i + 1 < prof.length ? prof[i + 1] : [1, prof[0][1]];
       if (u >= u0 && u <= u1) { t = u1 === u0 ? t0 : t0 + (t1 - t0) * (u - u0) / (u1 - u0); break; }
     }
     let r = rMin + (rMaj - rMin) * t;
@@ -94,7 +112,7 @@ export function threadMesh({
     for (let k = Math.floor(-shift / pitch) - 1; ; k++) {
       const base = shift + k * pitch;
       if (base > length) break;
-      for (const [u] of PROFILE) {
+      for (const [u] of prof) {
         const z = base + u * pitch;
         if (z > 1e-9 && z < length - 1e-9) zs.add(+z.toFixed(9));
       }

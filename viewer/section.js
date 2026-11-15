@@ -279,10 +279,17 @@ export function createSection(host) {
     const rows = [];
     for (const [pi, pr] of result.pairs.entries()) {
       const A = byName.get(pr.a), B = byName.get(pr.b);
-      const ds = pr.gaps.slice().sort((g, h) => g.d - h.d);
+      // equal gaps (every flank of a thread, both sides of a slot) as one chip with a count
+      const groups = new Map();
+      for (const [gi, g] of pr.gaps.entries()) {
+        const k = fmt(g.d);
+        if (!groups.has(k)) groups.set(k, { d: g.d, gi, n: 0 });
+        groups.get(k).n++;
+      }
+      const ds = [...groups.values()].sort((g, h) => g.d - h.d);
       rows.push(`<div class="pair">${sw(A.colour)}<b>${A.label}</b> ↔ ${sw(B.colour)}<b>${B.label}</b>`
         + (pr.overlap ? ` <span class="warn">overlap: the outlines cross</span>` : "")
-        + `<br>${ds.map((g, gi) => `<button type="button" class="chip${gi === 0 ? " min" : ""}" data-gap="${pi}:${pr.gaps.indexOf(g)}" title="Zoom to this gap">${fmt(g.d)}</button>`).join("")}`
+        + `<br>${ds.map((g, k) => `<button type="button" class="chip${k === 0 ? " min" : ""}" data-gap="${pi}:${g.gi}" title="Zoom to ${g.n > 1 ? `one of these ${g.n} gaps` : "this gap"}">${fmt(g.d)}${g.n > 1 ? ` ×${g.n}` : ""}</button>`).join("")}`
         + (pr.closest ? `<span title="The closest the two outlines come anywhere in this cut">closest ${fmt(pr.closest.d)}</span>` : "")
         + `</div>`);
     }

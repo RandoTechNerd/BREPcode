@@ -84,7 +84,7 @@ console.log("\nthe numbers the recipe justifies are the numbers emitted\n");
   }
 
   const s = stampSrc(LOOPS);
-  check("stamp: the knob SCREWS in, a coarse printable thread", /thread\(\{ \.\.\.THREAD, length: HOLE \+ 0\.01, internal: true, fit: 0\.5 \}\)/.test(s) && /thread\(\{ \.\.\.THREAD, length: STUD \}\)/.test(s) && /^const STUD = (HOLE - 1|BRIDGE_T \+ HOLE - 1);/m.test(s) && /^const STUD = HOLE - 1;/m.test(stampSrc([LOOPS[0]])) && /const THREAD = \{ d: 12, pitch: 2\.5 \};/.test(s));
+  check("stamp: the knob SCREWS in, a coarse printable thread", /thread\(\{ \.\.\.THREAD, length: HOLE \+ 0\.01, internal: true, fit: THREAD_FIT \}\)/.test(s) && /^const THREAD_FIT = 0\.5;/m.test(s) && /thread\(\{ \.\.\.THREAD, length: STUD \}\)/.test(s) && /^const STUD = (HOLE - 1|BRIDGE_T \+ HOLE - 1);/m.test(s) && /^const STUD = HOLE - 1;/m.test(stampSrc([LOOPS[0]])) && /^const THREAD_D = 12;/m.test(s) && /^const THREAD_PITCH = 2\.5;/m.test(s) && /const THREAD = \{ d: THREAD_D, pitch: THREAD_PITCH \};/.test(s));
   check("...and no bayonet is left", !/bayonet|LUG/i.test(s));
   check("stamp: three parts, kept apart for the slicer", /^return group\(/m.test(s) && (s.match(/translate\(\[\d[\d.]*, 0, 0\], (stamp|knobPart)\)/g) || []).length === 2);
   check("stamp: printed face down, detail first, the boss on its back", /slab\(stampDetail, stampDetailHoles, RELIEF\)/.test(s) && /RELIEF \+ PLATE - 0\.2\], cylinder/.test(s));
@@ -721,7 +721,7 @@ console.log("\nstamp faces, text, lift connectors, the halo shapes, your own pic
   // a narrow stamp gets a skinnier screw, so its boss still stands on the plate
   {
     const cross = (w) => { const h = w / 2, L = 35; return [[-h, -L], [h, -L], [h, -h], [L, -h], [L, h], [h, h], [h, L], [-h, L], [-h, h], [-L, h], [-L, -h], [-h, -h]]; };
-    const screw = (w) => { const src = stampSrc([{ hole: false, points: cross(w) }], { size: 70, tolerance: 0 }); return [+/^const THREAD = \{ d: (\d+)/m.exec(src)[1], +/^const BOSS_R = ([\d.]+)/m.exec(src)[1], src]; };
+    const screw = (w) => { const src = stampSrc([{ hole: false, points: cross(w) }], { size: 70, tolerance: 0 }); return [+/^const THREAD_D = (\d+)/m.exec(src)[1], +/^const BOSS_R = ([\d.]+)/m.exec(src)[1], src]; };
     const sizes = [40, 16, 14, 11].map(screw);
     check("a narrow stamp gets a skinnier screw: 12 mm with room, then 8, 6, 5", sizes.map((x) => x[0]).join() === "12,8,6,5", sizes.map((x) => `${x[0]} mm`).join(", "));
     check("...its boss always within the plate (half the arm, less the 0.95 mm the plate sits in)", [40, 16, 14, 11].every((w, i) => sizes[i][1] <= Math.min(11, w / 2 - 0.95)), sizes.map((x) => x[1]).join(", "));

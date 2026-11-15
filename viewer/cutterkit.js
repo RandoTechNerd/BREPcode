@@ -596,7 +596,7 @@ export function stampScad(loops, opts = {}) {
 ${TURNED}
 // The stamp prints FACE DOWN (its detail is the first layers, the crispest
 // face on it) and the knob SCREWS into the boss on its back: a coarse ${TH.d} mm
-// thread, ${TH.pitch} mm pitch, with ${TH.fit} mm of play so a printed thread turns.${lift ? `
+// thread, ${TH.pitch} mm pitch, ${num(TH.fit / 2)} mm clear all round so a printed thread turns.${lift ? `
 // This shape is ${f.pieces.length} separate pieces, so the stamp is too. A post stands
 // up from each piece, taller than the blade, and the bridge lies across the
 // post tops, clear of the cutter's rim: the knob screws down through it into
@@ -608,7 +608,12 @@ const RELIEF = ${num(Math.min(6, Math.max(0.6, +o.relief || DEFAULTS.relief)))};
 const LIFT = H + 3;      // the bridge's underside, from the stamp's face: clear of the rim when the face meets the dough
 const BRIDGE_T = 4;      // the bridge's thickness` : ""}
 const BOSS_R = ${num(boss.r)}; const BOSS_H = ${lift ? "LIFT - RELIEF - PLATE" : "12"}; const HOLE = 10;
-const THREAD = { d: ${TH.d}, pitch: ${TH.pitch} };${TH.d < THREAD.d ? `   // skinnier than the usual 12 mm: the stamp has no room for that boss${boss.tight ? ", nor quite for this one" : ""}` : ""}
+// the knob's screw. The stud and the boss's thread both read these three, so
+// they always match: turn THREAD_FIT up if a print binds, down if it wobbles
+const THREAD_D = ${TH.d};      // screw diameter${TH.d < THREAD.d ? `: skinnier than the usual 12 mm, the stamp has no room for that boss${boss.tight ? ", nor quite for this one" : ""}` : ""}
+const THREAD_PITCH = ${TH.pitch};  // mm per turn
+const THREAD_FIT = ${TH.fit};   // play on diameter: the stud sits half this clear of the boss all round
+const THREAD = { d: THREAD_D, pitch: THREAD_PITCH };
 const STUD = ${lift ? "BRIDGE_T + HOLE - 1;   // the knob's thread: through the bridge, into the post" : "HOLE - 1;"}
 
 ${body.code}
@@ -628,7 +633,7 @@ ${detailCode ? "    slab(stampDetail, stampDetailHoles, RELIEF),\n" : ""}    sla
     translate([${at(boss.at)}, RELIEF + PLATE - 0.2], cylinder({ r: BOSS_R, h: BOSS_H + 0.2, $fn: 64 })),
 ${minor.map((p) => `    translate([${at(p.at)}, RELIEF + PLATE - 0.2], cylinder({ r: ${num(p.r)}, h: LIFT - RELIEF - PLATE + 0.2, $fn: 40 })),
     translate([${at(p.at)}, LIFT - 0.2], cylinder({ r: ${num(lift.pegR(p))}, h: BRIDGE_T - 0.4 + 0.2, $fn: 32 })),\n`).join("")}  ),
-  translate([${at(boss.at)}, RELIEF + PLATE + BOSS_H - HOLE], thread({ ...THREAD, length: HOLE + 0.01, internal: true, fit: ${TH.fit} })),
+  translate([${at(boss.at)}, RELIEF + PLATE + BOSS_H - HOLE], thread({ ...THREAD, length: HOLE + 0.01, internal: true, fit: THREAD_FIT })),
 );
 
 // the knob: a fluted grip on the plate, the threaded stud standing up out of it

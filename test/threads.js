@@ -5,6 +5,7 @@
 // verbs build through the real kernel: a bolt, a nut, a tapped plate.
 
 import { threadMesh, threadSpec, threadStl, COARSE_PITCH } from "../src/threads.js";
+import { sliceMesh, chainSegments, simplifyChain, describePart, partGaps, planeBasis } from "../src/sectiongeom.js";
 import { thread, difference, translate, cube } from "../src/dsl.js";
 import { bolt, threadedNut, threadedHole, SCREWS } from "../src/parts.js";
 import { build, toSTL } from "../index.js";
@@ -38,6 +39,31 @@ let threw = false; try { threadSpec("M7"); } catch { threw = true; }
 check("an unknown size says so", threw);
 check("every screw in the table has a thread pitch", Object.keys(SCREWS).every((k) => COARSE_PITCH[k] === SCREWS[k].pitch),
   Object.keys(SCREWS).filter((k) => COARSE_PITCH[k] !== SCREWS[k].pitch).join(", "));
+
+console.log("\nthe fit is the gap all round: a rod cut through the axis in its hole\n");
+{
+  // the cut through the axis, as the Section view reads it: the rod's outline
+  // and the hole's (the cutter's outline, with the material on its outside)
+  // the rod is lifted by whole pitches (the same helix, further along) so its
+  // ends sit inside the hole's length rather than on the hole's own ends
+  const flat = (m, lift = 0) => new Float32Array(m.faces.flatMap((f) => f.flatMap((i) => [m.points[i][0], m.points[i][1], m.points[i][2] + lift])));
+  const cut = (m, hole, lift = 0) => {
+    const loops = chainSegments(sliceMesh(flat(m, lift), null, null, planeBasis("x", 0))).map((c) => simplifyChain(c));
+    const P = describePart(loops, { arcMaxSeg: 1e-6 });
+    if (!hole) return P;
+    const inv = (e) => ({ ...e, out: [-e.out[0], -e.out[1]] });
+    return { ...P, edges: P.edges.map(inv), segs: P.segs.map(inv) };
+  };
+  for (const [d, pitch, fit] of [[12, 2.5, 0.5], [10, 2, 0.45], [8, 1.25, 0.3], [6, 1, 0.3], [5, 0.8, 0.3]]) {
+    const rod = cut(threadMesh({ d, pitch, length: 12, chamfer: false, segments: 200 }), false, 2 * pitch);
+    const hole = cut(threadMesh({ d, pitch, length: 12 + 4 * pitch, internal: true, fit, segments: 200 }), true);
+    const g = partGaps(rod, hole, { maxGap: fit, parTolDeg: 2 });
+    const ds = g.gaps.map((x) => x.d);
+    check(`M${d}x${pitch} fit ${fit}: flanks and crests all ${fit / 2} clear`, ds.length >= 3 && ds.every((x) => Math.abs(x - fit / 2) < 0.006),
+      [...new Set(ds.map((x) => x.toFixed(3)))].join(" "));
+    check(`M${d}x${pitch} fit ${fit}: rod and hole never touch`, !g.overlap && g.closest.d > fit / 2 - 0.01, `closest ${g.closest?.d.toFixed(3)}`);
+  }
+}
 
 console.log("\nthe mesh is a closed solid of the right size\n");
 for (const [size, L, internal] of [["M3", 10, false], ["M8", 20, false], ["M8", 12, true], ["M12", 25, false]]) {
