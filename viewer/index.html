@@ -25716,7 +25716,7 @@ let SIMPLIFY_TARGET = 10000;
         if (first) {
           studio = D.mountCutterStudio($("cutter-body"), {
             kinds: K.KINDS.map((k) => ({ id: k.id, label: k.label, short: k.short, blurb: k.blurb })),
-            handles: K.HANDLES, bars: K.BARS, faces: K.FACES, opts: cutterPrefs,
+            handles: K.HANDLES, bars: K.BARS, faces: K.FACES, cutouts: K.CUTOUTS, lines: K.LINES, opts: cutterPrefs,
             // the search and the tracing happen in the panel itself, so what it
             // finds is drawn as cutters there, not as a strip of icons
             tools: {

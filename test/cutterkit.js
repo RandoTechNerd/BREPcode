@@ -728,6 +728,29 @@ console.log("\nstamp faces, text, lift connectors, the halo shapes, your own pic
     check("...the knob's stud and the boss's hole use the same thread, and the code says why", /length: STUD/.test(sizes[2][2]) && /skinnier than the usual 12 mm/.test(sizes[2][2]) && /a coarse 6 mm\n\/\/ thread, 1\.5 mm pitch/.test(sizes[2][2]));
     check("...and the screws on offer are fattest first", K.THREADS.map((t) => t.d).join() === "12,10,8,6,5");
   }
+  // a cutout (a hole through the cookie) and imprint lines, for an outline with nothing inside
+  {
+    const scal = Array.from({ length: 120 }, (_, i) => { const a = (i / 120) * 2 * Math.PI, r = 1 + 0.07 * Math.abs(Math.cos(8 * a)); return [+(26 * r * Math.cos(a)).toFixed(3), +(34 * r * Math.sin(a)).toFixed(3)]; });
+    const sc = [{ hole: false, points: scal }];
+    check("cutouts: none, same shape, circle, oval; lines: none, rays, echo", K.CUTOUTS.map((c) => c.id).join() === "none,same,circle,oval" && K.LINES.map((l) => l.id).join() === "none,rays8,rays12,rays16,rays24,echo");
+    const donut = cutterSrc(sc, { size: 70, cutout: "oval", lines: "rays16" });
+    check("a cutout is a second blade as tall as the outer one", /slab\(cutout, cutoutHoles, H\)/.test(donut) && /cuts a hole through the cookie/.test(donut));
+    check("...the lines are short blades between, pressing without cutting", /^const LINES_H = /m.test(donut) && /slab\(lines, linesHoles, LINES_H\)/.test(donut) && /16 rays from the cutout/.test(donut));
+    const plan = K.cutoutPlan(sc, { cutout: "oval", cutoutSize: 0.35 });
+    check("...placed in the middle, stretched the way the shape is", Math.hypot(...plan.at) < 0.5 && Math.abs(Math.max(...plan.loop.map((q) => q[1])) / Math.max(...plan.loop.map((q) => q[0])) - 34 / 26) < 0.05);
+    check("...the pictures draw the same rays, from the cutout to the outline", K.linePlan(plan.outer, plan, "rays16").length === 16 && K.linePlan(plan.outer, plan, "rays16").every(([a, b]) => Math.hypot(b[0] - a[0], b[1] - a[1]) > 5));
+    check("a cutout with no lines is held by ties at the rim's height", /slab\(cutoutTies, cutoutTiesHoles, RIM_H\)/.test(cutterSrc(sc, { cutout: "circle" })) && !/cutoutTies/.test(donut));
+    check("...rays with no cutout meet a little ring in the middle", /a little ring in the middle/.test(cutterSrc(sc, { lines: "rays8" })));
+    check("...an echo is the outline again, just inside, tied to the blade", /the outline again, 4 mm inside/.test(cutterSrc(sc, { lines: "echo" })));
+    check("...too big a cutout shrinks until there is dough round it", +/\((\d+) % of the shape\)/.exec(cutterSrc([{ hole: false, points: Array.from({ length: 64 }, (_, i) => [+(30 * Math.cos((i / 64) * 2 * Math.PI)).toFixed(3), +(10 * Math.sin((i / 64) * 2 * Math.PI)).toFixed(3)]) }], { cutout: "oval", cutoutSize: 0.7 }))[1] < 60);
+    check("...a sharp edge thins the cutout from the hole's side too", /slab\(cutoutEdge, /.test(cutterSrc(sc, { cutout: "oval", sharp: true })));
+    check("...and a stamp has neither", !/cutout|LINES_H/.test(stampSrc(sc, { cutout: "oval", lines: "rays16" })));
+    let one = 0, why = "";
+    try { one = (toSTL(await buildSrc(cutterSrc(D.exampleById("heart").loops, { size: 70, cutout: "oval", lines: "rays8" })), "t").match(/^solid /gm) || []).length; } catch (err) { why = String(err.message || err).slice(0, 160); }
+    check("...and the whole donut cutter builds as one body", one === 1, why || `${one} solids`);
+    const DS = readFileSync(new URL("../viewer/cutterdoor.js", import.meta.url), "utf8");
+    check("the panel offers Cutout, Hole and Lines, and the pictures follow", /data-o="cutout"/.test(DS) && /data-o="cutoutSize"/.test(DS) && /data-o="lines"/.test(DS) && /\.\.\.cutOpts\(\)/.test(DS) && /cutouts: K\.CUTOUTS, lines: K\.LINES/.test(readFileSync(new URL("../viewer/index.html", import.meta.url), "utf8")));
+  }
   // a ring 4 mm inside a 5 mm letter stroke is nothing, and the clipper says so
   const disc = round1.map((l) => l.points);
   check("the clipper answers nothing with nothing, rather than throwing", clip.offset([], 2).length === 0 && clip.subtract([], disc).length === 0 && clip.intersect(disc, []).length === 0 && clip.subtract(disc, []).length === 1);

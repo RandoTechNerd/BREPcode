@@ -17,6 +17,7 @@
 // the real kernel in test/cutterkit.js.
 
 import { SPOOLS } from "./filaments.js";
+import { cutoutPlan, linePlan } from "./cutterkit.js";
 
 const TAU = Math.PI * 2;
 const round3 = (v) => +v.toFixed(3);
@@ -193,8 +194,22 @@ const solidOf = (loops) => {
 const svgOpen = (S, size, id) => `<svg viewBox="0 0 ${round3(S)} ${round3(S)}" width="${size}" height="${size}" fill="none" aria-hidden="true">`
   + `<defs><path id="${id}" `;
 
-export function previewSvg(loops, { size = 132, tint = "#49b9c9", top = null, height = 15, handle = "standard", bars = 0, sharp = false, kind = "cutter", squash = 0.56, inner = false, innerHeight = 12 } = {}) {
+export function previewSvg(loops, { size = 132, tint = "#49b9c9", top = null, height = 15, handle = "standard", bars = 0, sharp = false, kind = "cutter", squash = 0.56, inner = false, innerHeight = 12, cutout = "none", cutoutSize = 0.35, lines = "none" } = {}) {
   const flat = solidOf(loops);
+  // a cutout (a full-height blade through the middle) and imprint lines (short
+  // blades between), placed by the same plan the kit uses
+  const extra = [];
+  if (kind === "cutter") {
+    const plan = cutoutPlan(flat, { cutout, cutoutSize });
+    if (plan) extra.push({ hole: true, wh: "H", points: plan.loop });
+    const outer = plan?.outer || flat.reduce((a, b) => (b.points.length > a.points.length ? b : a), flat[0])?.points;
+    const centre = plan?.at || cutoutPlan(flat, { cutout: "circle" })?.at;
+    if (lines === "echo" && outer && centre) {
+      const b0 = bounds([{ points: outer }]), k = Math.max(0.5, 1 - 8 / Math.max(1, Math.min(b0.w, b0.h)));
+      extra.push({ hole: true, points: outer.map(([x, y]) => [centre[0] + (x - centre[0]) * k, centre[1] + (y - centre[1]) * k]) });
+    }
+    for (const seg of linePlan(outer, plan, lines, centre)) extra.push({ hole: true, points: seg });
+  }
   // the inner blades, when the cutter has them: the drawing's detail loops,
   // standing shorter than the blade inside it
   const holes = inner && kind === "cutter" ? (loops || []).filter((l) => l.hole && l.points?.length >= 3) : [];
@@ -228,12 +243,12 @@ export function previewSvg(loops, { size = 132, tint = "#49b9c9", top = null, he
   // whether its OUTSIDE faces you (near) or its inside does (far)
   let full = "";
   const walls = [];
-  for (const l of [...src, ...shear(holes)]) {
+  for (const l of [...src, ...shear(holes), ...shear(extra)]) {
     const p = l.points, n = p.length;
     let area = 0;
     for (let i = 0; i < n; i++) { const a = p[i], b = p[(i + 1) % n]; area += a[0] * b[1] - b[0] * a[1]; }
     if (!l.hole) full += p.map(([x, y], i) => `${i ? "L" : "M"}${X(x)} ${Y(y)}`).join("") + "Z";
-    const wh = l.hole ? HI : H;
+    const wh = l.wh === "H" ? H : l.hole ? HI : H;
     for (let i = 0; i < n; i++) {
       const a = p[i], b = p[(i + 1) % n], dx = b[0] - a[0], dy = b[1] - a[1];
       const near = area > 0 ? dx > 0 : dx < 0;
@@ -459,7 +474,7 @@ const FOUND_VIEW = { squash: 0.78, height: 8 };
 // the marks the inner blades leave. Text on a stamp is on the face that meets
 // the dough, underneath as it prints, so this is where it can be read.
 const DOUGH = "#e9c389", DOUGH_DARK = "#b8854a";
-export function cookieSvg({ outline = [], detail = [], marks = [] } = {}, { size = 120 } = {}) {
+export function cookieSvg({ outline = [], detail = [], marks = [], holes = [] } = {}, { size = 120 } = {}) {
   const all = [...outline, ...detail, ...marks.flat()];
   if (!all.length) return "";
   let lo = [Infinity, Infinity], hi = [-Infinity, -Infinity];
@@ -470,8 +485,8 @@ export function cookieSvg({ outline = [], detail = [], marks = [] } = {}, { size
   return `<svg viewBox="0 0 ${round3(S)} ${round3(S)}" width="${size}" height="${size}" aria-hidden="true">`
     + `<defs><filter id="${id}s" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="${round3(1.6 * k)}"/></filter>`
     + `<radialGradient id="${id}g" cx="40%" cy="35%" r="75%"><stop offset="0" stop-color="#f4d7a3"/><stop offset="1" stop-color="${DOUGH}"/></radialGradient></defs>`
-    + `<path d="${d(outline)}" transform="translate(${round3(1.2 * k)} ${round3(1.8 * k)})" fill="rgba(60,35,10,.35)" filter="url(#${id}s)"/>`
-    + `<path d="${d(outline)}" fill="url(#${id}g)" stroke="${DOUGH_DARK}" stroke-width="${round3(0.7 * k)}"/>`
+    + `<path d="${d([...outline, ...holes])}" fill-rule="evenodd" transform="translate(${round3(1.2 * k)} ${round3(1.8 * k)})" fill="rgba(60,35,10,.35)" filter="url(#${id}s)"/>`
+    + `<path d="${d([...outline, ...holes])}" fill-rule="evenodd" fill="url(#${id}g)" stroke="${DOUGH_DARK}" stroke-width="${round3(0.7 * k)}"/>`
     // pressed in: a dark floor, lit on its far edge
     + (detail.length ? `<path d="${d(detail)}" transform="translate(${round3(0.35 * k)} ${round3(0.45 * k)})" fill="#fff3dc" opacity=".7"/><path d="${d(detail)}" fill="${DOUGH_DARK}" opacity=".85"/>` : "")
     + (marks.length ? `<path d="${d(marks)}" fill="none" stroke="${DOUGH_DARK}" stroke-width="${round3(0.9 * k)}" stroke-linejoin="round"/>` : "")
@@ -623,7 +638,7 @@ export function biggestOnly(loops) {
 //     false for a dial; text is glyph loops for the stamp's face, or null.
 //   onPicture(file?): a picture, when there is no tracer here (traceRaster).
 //   onTitle(text): the panel header's subtitle.
-export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], faces = [], opts = {}, tools = {}, onChange, onPicture, onTitle } = {}) {
+export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], faces = [], cutouts = [], lines = [], opts = {}, tools = {}, onChange, onPicture, onTitle } = {}) {
   const st = {
     kind: kinds.some((k) => k.id === opts.kind) ? opts.kind : kinds[0]?.id || "cutter",
     size: Number.isFinite(+opts.size) && +opts.size >= 30 ? +opts.size : 70,
@@ -637,6 +652,10 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
     face: faces.some((f) => f.id === opts.face) ? opts.face : "lines",
     filament: typeof opts.filament === "string" && SPOOLS.some((s) => s.id === opts.filament) ? opts.filament : "",
     text: "", textMode: opts.textMode === "shape" ? "shape" : "stamp", textPolys: null,
+    // a hole through the middle, and lines pressed in round it
+    cutout: cutouts.some((c) => c.id === opts.cutout) ? opts.cutout : "none",
+    cutoutSize: Number.isFinite(+opts.cutoutSize) && +opts.cutoutSize > 0 ? Math.round(+opts.cutoutSize * 100) : 35,
+    lines: lines.some((l) => l.id === opts.lines) ? opts.lines : "none",
     sel: { key: EXAMPLES[0].id, label: EXAMPLES[0].label, loops: EXAMPLES[0].loops, n: 0 },
     img: null,                   // a picture brought in: { name, label, svg, el, crop, threshold, invert, alpha, biggest }
     pieces: 1,                   // how many separate pieces the stamp comes in
@@ -678,6 +697,9 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
           <span data-cutter-only>Blade</span><input data-cutter-only type="range" data-o="height" min="8" max="30" step="0.5" value="${st.height}" aria-label="Blade height" title="How tall the blade stands: taller for thick dough" /><output data-cutter-only data-out="height"></output>
           <span data-inner>Inside</span><select data-inner data-o="inner" aria-label="Inner shapes"><option value="0"${st.inner ? "" : " selected"}>Cut the outline only</option><option value="1"${st.inner ? " selected" : ""}>Mark the inner shapes with short blades</option></select>
           <span data-inner-h>Inner</span><input data-inner-h type="range" data-o="innerHeight" min="4" max="29" step="0.5" value="${st.innerHeight}" aria-label="Inner blade height" title="How tall the inner blades stand: shorter than the blade, so they mark the dough without cutting through" /><output data-inner-h data-out="innerHeight"></output>
+          <span data-cut-only>Cutout</span><select data-cut-only data-o="cutout" aria-label="Cutout" title="A second blade through the middle: cuts a hole in the cookie">${options(cutouts, st.cutout)}</select>
+          <span data-cut-size>Hole</span><input data-cut-size type="range" data-o="cutoutSize" min="15" max="70" step="1" value="${st.cutoutSize}" aria-label="Cutout size" title="How big the hole is, as a share of the shape" /><output data-cut-size data-out="cutoutSize"></output>
+          <span data-cut-only>Lines</span><select data-cut-only data-o="lines" aria-label="Imprint lines" title="Short blades between the outline and the cutout: they press a pattern without cutting">${options(lines, st.lines)}</select>
           <span data-stamp-only>Stamp</span><select data-stamp-only data-o="face" aria-label="Stamp face">${options(faces, st.face)}</select>
           <span data-stamp-only>Detail</span><input data-stamp-only type="range" data-o="relief" min="0.6" max="6" step="0.2" value="${st.relief}" aria-label="Stamp detail height" title="How far the stamp's lines stand up, so how deep they press" /><output data-stamp-only data-out="relief"></output>
           <span data-cutter-only>Text</span><div data-cutter-only class="ck-text"><input class="ck-t" type="text" maxlength="24" placeholder="A name or a word" aria-label="Text" spellcheck="false" autocomplete="off" /><select data-o="textMode" aria-label="Where the text goes" title="On the stamp: pressed into the cookie. As the shape: the word is the cutter."><option value="stamp"${st.textMode === "stamp" ? " selected" : ""}>On the stamp</option><option value="shape"${st.textMode === "shape" ? " selected" : ""}>As the shape</option></select></div>
@@ -709,8 +731,9 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
   }
   const tint = (n) => (st.filament ? tintOfSpool(st.filament) : tintOf(n));
   // a card's picture: what the chosen kit makes of that shape
-  const picture = (loops, n, found) => previewSvg(loops, { ...tint(n), ...(found ? FOUND_VIEW : {}), kind: st.kind, size: 104, inner: st.inner, innerHeight: Math.min(st.innerHeight, st.height - 1), height: found ? FOUND_VIEW.height : 15 });
-  const kitOpts = () => ({ height: st.height, sharp: st.sharp, handle: st.handle, bars: st.bars, mirror: st.mirror, size: st.size, kind: st.kind, relief: st.relief, face: st.face, inner: st.inner, innerHeight: st.innerHeight, filament: st.filament, textMode: st.textMode });
+  const picture = (loops, n, found) => previewSvg(loops, { ...tint(n), ...cutOpts(), ...(found ? FOUND_VIEW : {}), kind: st.kind, size: 104, inner: st.inner, innerHeight: Math.min(st.innerHeight, st.height - 1), height: found ? FOUND_VIEW.height : 15 });
+  const cutOpts = () => ({ cutout: st.cutout, cutoutSize: st.cutoutSize / 100, lines: st.lines });
+  const kitOpts = () => ({ ...cutOpts(), height: st.height, sharp: st.sharp, handle: st.handle, bars: st.bars, mirror: st.mirror, size: st.size, kind: st.kind, relief: st.relief, face: st.face, inner: st.inner, innerHeight: st.innerHeight, filament: st.filament, textMode: st.textMode });
   const stampText = () => (st.textMode === "stamp" && st.textPolys?.length && st.kind === "stamp" ? st.textPolys : null);
 
   function paint() {
@@ -723,6 +746,9 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
     for (const n of host.querySelectorAll("[data-stamp-only]")) n.hidden = st.kind !== "stamp";
     for (const n of host.querySelectorAll("[data-cutter-only]")) n.hidden = !cutterish();
     for (const n of host.querySelectorAll("[data-bars]")) n.hidden = st.kind !== "cutter";   // a stamp drops through the opening
+    for (const n of host.querySelectorAll("[data-cut-only]")) n.hidden = st.kind !== "cutter";
+    for (const n of host.querySelectorAll("[data-cut-size]")) n.hidden = st.kind !== "cutter" || st.cutout === "none";
+    q('[data-out="cutoutSize"]').textContent = `${st.cutoutSize} %`;
     for (const c of grid.querySelectorAll(".ck-card[data-key]")) c.setAttribute("aria-pressed", String(c.dataset.key === st.sel.key));
     for (const b of host.querySelectorAll(".ck-sw")) b.setAttribute("aria-pressed", String(b.dataset.fil === st.filament));
     q('[data-o="filament"]').value = CARD_SPOOLS.includes(st.filament) ? "" : st.filament;
@@ -742,11 +768,20 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
         const f = tools.stampFace(loops, { ...kitOpts(), text: stampText(), textLabel: st.text });
         cookie = cookieSvg({ outline: solid, detail: f.detail });
       } else if (st.kind === "cutter") {
-        cookie = cookieSvg({ outline: solid, marks: st.inner ? loops.filter((l) => l.hole).map((l) => l.points) : [] });
+        const plan = cutoutPlan(solid, cutOpts());
+        const centre = plan?.at || cutoutPlan(solid, { cutout: "circle" })?.at;
+        const outer = plan?.outer || solid[0];
+        const marks = [...(st.inner ? loops.filter((l) => l.hole).map((l) => l.points) : []), ...linePlan(outer, plan, st.lines, centre)];
+        if (st.lines === "echo" && outer && centre) {
+          const xs = outer.map((p) => p[0]), ys = outer.map((p) => p[1]);
+          const k = Math.max(0.5, 1 - 8 / Math.max(1, Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys))));
+          marks.push(outer.map(([x, y]) => [centre[0] + (x - centre[0]) * k, centre[1] + (y - centre[1]) * k]));
+        }
+        cookie = cookieSvg({ outline: solid, holes: plan ? [plan.loop] : [], marks });
       }
     } catch { cookie = ""; }
     const view = st.sel.drawn ? FOUND_VIEW : {};
-    const kit = previewSvg(loops, { ...tint(st.sel.n || 0), ...view, kind: st.kind, size: 200, height: st.height, handle: st.handle, bars: st.bars, sharp: st.sharp, inner: st.inner, innerHeight: Math.min(st.innerHeight, st.height - 1) });
+    const kit = previewSvg(loops, { ...tint(st.sel.n || 0), ...cutOpts(), ...view, kind: st.kind, size: 200, height: st.height, handle: st.handle, bars: st.bars, sharp: st.sharp, inner: st.inner, innerHeight: Math.min(st.innerHeight, st.height - 1) });
     pic.innerHTML = kit.replace("<svg ", '<svg class="ck-pic-kit" ') + (cookie ? cookie.replace("<svg ", '<svg class="ck-pic-face" ') : "");
     q(".ck-now-name").textContent = st.sel.label;
     const what = kinds.find((k) => k.id === st.kind)?.label || "Cutter";
@@ -755,7 +790,7 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
     if (st.kind === "stamp" && st.pieces > 1) notes.push(`${st.pieces} pieces, joined by a lift bridge*`);
     q(".ck-now-note").textContent = notes.join("; ");
     // on a narrow panel this shows only when it has something the plate cannot: the face, a picture to crop
-    now.classList.toggle("on", !!st.img || (!!cookie && (st.kind === "stamp" || !!stampText())));
+    now.classList.toggle("on", !!st.img || (!!cookie && (st.kind === "stamp" || !!stampText() || (st.kind === "cutter" && (st.cutout !== "none" || st.lines !== "none")))));
   }
 
   function changed(fresh) {
@@ -1082,12 +1117,12 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
     const o = e.target.dataset?.o;
     if (!o) return;
     if (o === "sharp" || o === "mirror") st[o] = e.target.checked;
-    else if (o === "handle" || o === "face") st[o] = e.target.value;
+    else if (o === "handle" || o === "face" || o === "cutout" || o === "lines") st[o] = e.target.value;
     else if (o === "inner") st.inner = e.target.value === "1";
     else if (o === "filament") { st.filament = e.target.value; repaintCards(); }
     else if (o === "textMode") { st.textMode = e.target.value; if (st.text) { clearTimeout(textTimer); textChanged(); return; } }
     else st[o] = +e.target.value;
-    if (o === "inner" || o === "innerHeight" || o === "height") repaintCards();
+    if (["inner", "innerHeight", "height", "cutout", "cutoutSize", "lines"].includes(o)) repaintCards();
     paint();
     // a dial being dragged rebuilds when it settles, not on every step
     clearTimeout(dialTimer);

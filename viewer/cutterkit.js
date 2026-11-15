@@ -57,6 +57,87 @@ export const BARS = [
   { id: 2, label: "Cross" },
 ];
 
+// A CUTOUT and IMPRINT LINES, for an outline with nothing drawn inside it.
+// The cutout is a second blade, as tall as the outer one, so it cuts a hole
+// right through the cookie (a donut, a ring, a window); the lines are short
+// blades between the two, as tall as the inner-shape blades, so they press a
+// pattern into the dough without cutting it. Everything is one body: the lines
+// run into both blades, and with no lines a few ties at the rim's height hold
+// the cutout's blade to the outer one, the way centre bars do.
+export const CUTOUTS = [
+  { id: "none", label: "None" },
+  { id: "same", label: "Same shape", blurb: "the outline again, smaller, in the middle" },
+  { id: "circle", label: "Circle" },
+  { id: "oval", label: "Oval", blurb: "stretched the way the shape is" },
+];
+export const LINES = [
+  { id: "none", label: "None" },
+  { id: "rays8", label: "8 rays" },
+  { id: "rays12", label: "12 rays" },
+  { id: "rays16", label: "16 rays" },
+  { id: "rays24", label: "24 rays" },
+  { id: "echo", label: "Echo", blurb: "the outline again, just inside, pressed in" },
+];
+const rayCount = (lines) => (/^rays(\d+)$/.exec(String(lines)) ? +/^rays(\d+)$/.exec(String(lines))[1] : 0);
+
+// Where the cutout goes and what shape it is, from the biggest outline. Pure
+// (no clipper), so the panel's pictures place it where the kit does: the
+// middle is the outline's centroid, or the middle of its box when the
+// centroid falls outside it (a crescent). k is the cutout's size as a share
+// of the shape (0.15 to 0.7).
+export function cutoutPlan(loops, { cutout = "none", cutoutSize = 0.35 } = {}, kk = null) {
+  if (!cutout || cutout === "none") return null;
+  const solid = (loops || []).map((l) => (Array.isArray(l) ? l : l.hole ? null : l.points)).filter((p) => p && p.length >= 3);
+  if (!solid.length) return null;
+  const P = solid.reduce((a, b) => (Math.abs(area(b)) > Math.abs(area(a)) ? b : a));
+  let cx = 0, cy = 0, a2 = 0;
+  for (let i = 0, n = P.length; i < n; i++) {
+    const [x0, y0] = P[i], [x1, y1] = P[(i + 1) % n], c = x0 * y1 - x1 * y0;
+    a2 += c; cx += (x0 + x1) * c; cy += (y0 + y1) * c;
+  }
+  const b = boxOf([P]);
+  let at = a2 ? [cx / (3 * a2), cy / (3 * a2)] : [(b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2];
+  if (!inside(at, P)) at = [(b.lo[0] + b.hi[0]) / 2, (b.lo[1] + b.hi[1]) / 2];
+  const k = kk ?? Math.max(0.15, Math.min(0.7, +cutoutSize || 0.35));
+  const ring = (rx, ry, n = 72) => Array.from({ length: n }, (_, i) => [num(at[0] + rx * Math.cos((i / n) * 2 * Math.PI)), num(at[1] + ry * Math.sin((i / n) * 2 * Math.PI))]);
+  let loop;
+  if (cutout === "circle") loop = ring((k * Math.min(b.w, b.h)) / 2, (k * Math.min(b.w, b.h)) / 2);
+  else if (cutout === "oval") loop = ring((k * b.w) / 2, (k * b.h) / 2);
+  else {
+    loop = P.map(([x, y]) => [num(at[0] + (x - at[0]) * k), num(at[1] + (y - at[1]) * k)]);
+    if (area(loop) < 0) loop.reverse();
+  }
+  return { at, loop, k, outer: P };
+}
+
+// The imprint lines as plain segments, for the pictures: n rays from the
+// middle, each from where it leaves the cutout (or a little hub) to where it
+// first meets the outline. The kit does the same with the clipper.
+export function linePlan(outer, plan, lines, at = null) {
+  const n = rayCount(lines);
+  const c = plan?.at || at;
+  if (!n || !c || !outer?.length) return [];
+  const hit = (poly, dx, dy, from) => {
+    let best = Infinity;
+    for (let i = 0, m = poly.length; i < m; i++) {
+      const [x1, y1] = poly[i], [x2, y2] = poly[(i + 1) % m];
+      const ex = x2 - x1, ey = y2 - y1, den = dx * ey - dy * ex;
+      if (Math.abs(den) < 1e-12) continue;
+      const t = ((x1 - c[0]) * ey - (y1 - c[1]) * ex) / den, u = ((x1 - c[0]) * dy - (y1 - c[1]) * dx) / den;
+      if (t > from && u >= 0 && u <= 1 && t < best) best = t;
+    }
+    return best;
+  };
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const a = ((i + 0.5) / n) * 2 * Math.PI, dx = Math.cos(a), dy = Math.sin(a);
+    const t0 = plan ? hit(plan.loop, dx, dy, 0) : 4.5;
+    const t1 = hit(outer, dx, dy, Number.isFinite(t0) ? t0 : 0);
+    if (Number.isFinite(t0) && Number.isFinite(t1) && t1 > t0 + 1) out.push([[c[0] + dx * t0, c[1] + dy * t0], [c[0] + dx * t1, c[1] + dy * t1]]);
+  }
+  return out;
+}
+
 // Left to right, as in a mirror. The points are reversed as well so each loop
 // still winds the way it did: a mirrored outline with its winding flipped
 // turns holes into solids in anything that reads the winding.
@@ -305,12 +386,68 @@ function cutterRegions(clip, solid, o, inner = []) {
         comment: "the comfort step on the rim, sunk 0.4 into it" });
     }
   }
+  // the cutout: a second full-height blade, the plan shrunk until there is
+  // at least 4 mm of dough between it and the outer blade
+  let hole = null;
+  const plan = cutoutPlan(solid, o);
+  if (plan) {
+    for (let k = plan.k, tries = 0; tries < 12; tries++, k *= 0.88) {
+      const C = cutoutPlan(solid, o, k).loop;
+      if (!solidsOf(clip.subtract(clip.offset([C], half + 4, true), inn)).some((p) => Math.abs(area(p)) > 0.05)) { hole = { C, k, at: plan.at }; break; }
+    }
+  }
+  if (hole) {
+    const Cout = clip.offset([hole.C], half), Cin = clip.offset([hole.C], -half);
+    regions.push({ key: "cutout", polys: clip.subtract(Cout, Cin), h: o.sharp ? "H - EDGE_H" : "H", z: 0,
+      comment: `the cutout's blade: as tall as the outer one, so it cuts a hole through the cookie (${Math.round(hole.k * 100)} % of the shape)` });
+    if (o.sharp) {
+      regions.push({ key: "cutoutEdge", polys: clip.subtract(Cout, clip.offset([hole.C], half - Math.min(o.edge, o.wall))), h: "EDGE_H + 0.4", z: "H - EDGE_H - 0.4",
+        comment: "the cutout's cutting edge, thinned from the hole's side so the cookie's edge stays straight" });
+    }
+  }
+  // the imprint lines: rays from the cutout (or a little hub) out to the
+  // blade, or an echo of the outline just inside it; each runs 0.3 into the
+  // blades it meets, so the whole cutter is one body
+  const band = clip.offset(solid, -half + 0.3);
+  const away = hole ? clip.offset([hole.C], half - 0.3) : null;
+  const centre = hole?.at || plan?.at || cutoutPlan(solid, { cutout: "circle" })?.at;
+  const strip = (a, len, w0) => {
+    const dx = Math.cos(a), dy = Math.sin(a), nx = -dy * w0, ny = dx * w0;
+    return [[centre[0] + nx, centre[1] + ny], [centre[0] - nx, centre[1] - ny], [centre[0] - nx + dx * len, centre[1] - ny + dy * len], [centre[0] + nx + dx * len, centre[1] + ny + dy * len]].map(([x, y]) => [num(x), num(y)]);
+  };
+  const bb = boxOf(solid), far = Math.hypot(bb.w, bb.h) * 1.2;
+  const nRays = rayCount(o.lines);
+  if (nRays && centre) {
+    let polys = clip.intersect(clip.offset(Array.from({ length: nRays }, (_, i) => strip(((i + 0.5) / nRays) * 2 * Math.PI, far, half)), 0), band);
+    let what = `${nRays} rays from the cutout out to the blade`;
+    if (away) polys = clip.subtract(polys, away);
+    else {
+      // no cutout: the rays meet a little ring in the middle rather than a knot
+      const hub = Array.from({ length: 48 }, (_, i) => [num(centre[0] + 4.5 * Math.cos((i / 48) * 2 * Math.PI)), num(centre[1] + 4.5 * Math.sin((i / 48) * 2 * Math.PI))]);
+      polys = clip.offset([...clip.subtract(polys, clip.offset([hub], -half)), ...clip.subtract(clip.offset([hub], half), clip.offset([hub], -half))], 0);
+      what = `${nRays} rays from a little ring in the middle out to the blade`;
+    }
+    regions.push({ key: "lines", polys, h: "LINES_H", z: 0, comment: `the imprint lines: ${what}, shorter than the blade, so they press without cutting` });
+  } else if (o.lines === "echo") {
+    const inset = 4;
+    const ring = clip.subtract(clip.offset(solid, -inset + half), clip.offset(solid, -inset - half));
+    const spokes = clip.intersect(clip.offset([0, 1, 2, 3].map((i) => strip((i / 4) * 2 * Math.PI + Math.PI / 4, far, half)), 0), clip.subtract(band, clip.offset(solid, -inset - half + 0.3)));
+    let polys = clip.offset([...ring, ...spokes], 0);
+    if (away) polys = clip.subtract(polys, away);
+    regions.push({ key: "lines", polys, h: "LINES_H", z: 0, comment: `the imprint line: the outline again, ${inset} mm inside, tied to the blade at four points` });
+  }
+  // a cutout with nothing else joining it to the outer blade: three ties at the rim's height
+  if (hole && !(nRays && centre)) {
+    const ties = clip.intersect(clip.offset([0, 1, 2].map((i) => strip((i / 3) * 2 * Math.PI + Math.PI / 2, far, o.barWidth / 2)), 0), clip.subtract(band, away));
+    regions.push({ key: "cutoutTies", polys: ties, h: "RIM_H", z: 0, comment: "ties holding the cutout's blade to the outer one, at the rim's height" });
+  }
   if (o.bars > 0) {
     const b = boxOf(solid), w = o.barWidth / 2, pad = 2;
     const cy = (b.lo[1] + b.hi[1]) / 2, cx = (b.lo[0] + b.hi[0]) / 2;
     const strips = [rect(b.lo[0] - pad, cy - w, b.hi[0] + pad, cy + w)];
     if (o.bars > 1) strips.push(rect(cx - w, b.lo[1] - pad, cx + w, b.hi[1] + pad));
-    regions.push({ key: "bars", polys: clip.intersect(clip.offset(strips, 0), out), h: "RIM_H", z: 0,
+    const across = clip.intersect(clip.offset(strips, 0), out);
+    regions.push({ key: "bars", polys: hole ? clip.subtract(across, clip.offset([hole.C], -half)) : across, h: "RIM_H", z: 0,
       comment: o.bars > 1 ? "centre bars, a cross over the opening at the rim's height" : "a centre bar across the opening at the rim's height" });
   }
   return regions.filter((r) => solidsOf(r.polys).length);
@@ -339,11 +476,14 @@ function normalise(opts = {}) {
   o.bars = [0, 1, 2].includes(+o.bars) ? +o.bars : 0;
   o.inner = !!o.inner;
   o.innerHeight = Math.max(o.rimHeight + 1, Math.min(o.height - 1, +o.innerHeight || o.height - 3));
+  if (!CUTOUTS.some((c) => c.id === o.cutout)) o.cutout = "none";
+  if (!LINES.some((l) => l.id === o.lines)) o.lines = "none";
+  o.cutoutSize = Math.max(0.15, Math.min(0.7, +o.cutoutSize || 0.35));
   return o;
 }
 
 const heights = (o) => `const H = ${num(o.height)};        // blade height
-const RIM_H = ${num(o.rimHeight)};    // rim thickness${o.inner ? `\nconst INNER_H = ${num(o.innerHeight)};   // the inner blades: under H, so they mark the dough rather than cut it` : ""}${o.sharp ? `\nconst EDGE_H = ${num(o.edgeHeight)};   // the thinned cutting edge, the last of the blade` : ""}`;
+const RIM_H = ${num(o.rimHeight)};    // rim thickness${o.inner ? `\nconst INNER_H = ${num(o.innerHeight)};   // the inner blades: under H, so they mark the dough rather than cut it` : ""}${o.sharp ? `\nconst EDGE_H = ${num(o.edgeHeight)};   // the thinned cutting edge, the last of the blade` : ""}${o.lines !== "none" ? `\nconst LINES_H = ${num(o.innerHeight)};   // the imprint lines: under H, so they press a pattern rather than cut` : ""}`;
 
 const TURNED = `// It prints as it stands: rim on the plate, blade up, no supports. You turn it
 // over to cut, so it is drawn MIRRORED here and the cookie comes out the way
@@ -569,7 +709,7 @@ export function fitBoss(clip, plate) {
 
 export function stampScad(loops, opts = {}) {
   const clip = needClip(opts.clip);
-  const o = normalise({ ...opts, bars: 0, inner: false });   // a stamp drops through the opening: nothing across it
+  const o = normalise({ ...opts, bars: 0, inner: false, cutout: "none", lines: "none" });   // a stamp drops through the opening: nothing across it
   const forCutter = prepare(o.mirror ? loops : mirrorLoops(loops), opts.tolerance);
   const forStamp = prepare(o.mirror ? mirrorLoops(loops) : loops, opts.tolerance);
   const body = cutterBody(clip, forCutter.solid, o);
