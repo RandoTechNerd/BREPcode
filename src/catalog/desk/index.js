@@ -17,9 +17,10 @@ import bookend from "./bookend.js";
 import underDeskTray from "./under-desk-tray.js";
 import tapeDispenser from "./tape-dispenser.js";
 import miniMonitorEasel from "./mini-monitor-easel.js";
+import clipSignStand from "./clip-sign-stand.js";
 
 export const FAMILIES = [phoneStand, headphoneHanger, penCup, verticalOrganizer, riserLeg, laptopStand, cableGrommet,
-  wristRest, noteTray, monitorShelf, bookend, underDeskTray, tapeDispenser, miniMonitorEasel];
+  wristRest, noteTray, monitorShelf, bookend, underDeskTray, tapeDispenser, miniMonitorEasel, clipSignStand];
 
 // Laptops: w x d x t in mm (closed), from the makers' spec sheets.
 const laptop = (id, names, w, d, t, note) => ({ id, kind: "laptop", names, dims: { w, d, t }, label: names[0], note });

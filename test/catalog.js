@@ -304,6 +304,16 @@ function measureSTL(stl) {
 
 const BED = 256;                 // a common printer bed: a default should fit it
 async function buildCase(label, f, values, { strict = true } = {}) {
+  // f.printWith: a family whose default SHOWS the parts put together (a sign
+  // clipped into its base) is printed from its laid-out form. The shown form
+  // must still build; printability is checked on the layout it exports.
+  if (f.printWith && Object.entries(f.printWith).some(([k, v]) => values[k] !== v)) {
+    try {
+      const shown = await measure(familyCode(f, values), { separate: !!f.separate });
+      check(`${label} (as shown): builds (${Math.round(shown.ms)} ms)`, shown.ms < 15000 && !shown.empty && !shown.parts?.some((p) => p.empty), `${Math.round(shown.ms)} ms`);
+    } catch (e) { check(`${label} (as shown): builds`, false, e.message); }
+    values = { ...values, ...f.printWith };
+  }
   let m;
   try { m = await measure(familyCode(f, values), { separate: !!f.separate }); }
   catch (e) { check(`${label}: builds`, false, e.message); return; }
