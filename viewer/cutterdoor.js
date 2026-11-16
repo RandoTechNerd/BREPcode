@@ -520,8 +520,15 @@ const CSS = `
 .ck .ck-kinds button:hover { opacity: 1; background: var(--hover-strong); }
 .ck .ck-kinds button[aria-pressed="true"] { opacity: 1; background: var(--accent, #4f6ef0); color: #fff; }
 .ck .ck-main { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
-.ck .ck-shelf { flex: 1 1 auto; min-height: 120px; overflow: auto; padding: 8px 12px 12px; }
-.ck .ck-side { flex: 0 1 auto; min-height: 0; max-height: 64%; overflow: auto; border-top: 1px solid var(--border); }
+.ck .ck-shelf { flex: 1 1 auto; min-height: 90px; overflow: auto; padding: 8px 12px 12px; }
+/* the choices get most of a narrow window (58 % to start), and the bar above
+   them drags up or down; where it was left is remembered */
+.ck .ck-side { flex: 0 0 var(--ck-side, 58%); min-height: 120px; overflow: auto; }
+.ck .ck-split { flex: none; height: 12px; margin: 0; cursor: ns-resize; touch-action: none; display: grid; place-items: center;
+  border-top: 1px solid var(--border); background: color-mix(in srgb, var(--border) 30%, transparent); }
+.ck .ck-split::before { content: ""; width: 44px; height: 4px; border-radius: 2px; background: var(--muted3, #8892a6); opacity: .75; }
+.ck .ck-split:hover::before, .ck .ck-split:focus-visible::before, .ck .ck-split.on::before { background: var(--accent, #5b8cff); opacity: 1; }
+.ck .ck-split:focus-visible { outline: none; }
 .ck .ck-bar { display: flex; align-items: baseline; gap: 8px; margin: 0 0 8px; color: var(--muted2); font-size: 11.5px; min-height: 16px; }
 .ck .ck-bar b { color: inherit; font-weight: 650; color: var(--text, inherit); }
 .ck .ck-bar button { margin-left: auto; border: 0; background: none; color: var(--accent, #6f8dff); font: inherit; cursor: pointer; padding: 0; }
@@ -593,6 +600,7 @@ const CSS = `
   .ck .ck-main { flex-direction: row; }
   .ck .ck-shelf { flex: 1 1 50%; min-width: 0; }
   .ck .ck-side { flex: 1 1 50%; max-height: none; min-width: 300px; border-top: 0; border-left: 1px solid var(--border); }
+  .ck .ck-split { display: none; }
   .ck .ck-grid { grid-template-columns: repeat(auto-fill, minmax(74px, 1fr)); gap: 6px; }
   .ck .ck-card { padding: 4px 3px 5px; border-radius: 10px; }
   .ck .ck-card b { font-size: 10.5px; }
@@ -701,6 +709,7 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
     </div>
     <div class="ck-main">
       <div class="ck-shelf"><div class="ck-bar"></div><div class="ck-grid" aria-live="polite"></div></div>
+      <div class="ck-split" role="separator" aria-orientation="horizontal" tabindex="0" title="Drag to give the shapes or the choices more room (double-click: back to the start)" aria-label="Resize the shapes and the choices"></div>
       <div class="ck-side">
         <section class="ck-now" aria-label="What you are making">
           <div class="ck-now-head"><div class="ck-now-pic"></div><div class="ck-now-txt"><b class="ck-now-name"></b><small class="ck-now-note"></small></div></div>
@@ -1178,6 +1187,43 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
   });
   // a window resized: the crop view fits its new width
   if (typeof ResizeObserver === "function") new ResizeObserver(() => { if (st.img) drawCrop(); }).observe(host);
+
+  // THE SPLIT between the shapes and the choices, on a narrow panel: drag the
+  // bar (or arrow keys on it), double-click for the start again. Kept as a
+  // share of the panel, so a taller window keeps the same proportion.
+  const SPLIT_KEY = "brepcode-cutter-split";
+  const main = q(".ck-main"), split = q(".ck-split");
+  const setSplit = (f, save = true) => {
+    if (f == null) { host.style.removeProperty("--ck-side"); if (save) { try { localStorage.removeItem(SPLIT_KEY); } catch { /* a preference only */ } } return; }
+    const k = Math.max(0.2, Math.min(0.88, f));
+    host.style.setProperty("--ck-side", `${(k * 100).toFixed(1)}%`);
+    if (save) { try { localStorage.setItem(SPLIT_KEY, String(k)); } catch { /* a preference only */ } }
+  };
+  try { const f = parseFloat(localStorage.getItem(SPLIT_KEY)); if (f > 0) setSplit(f, false); } catch { /* none kept */ }
+  split.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const r = main.getBoundingClientRect();
+    split.classList.add("on");
+    try { split.setPointerCapture(e.pointerId); } catch { /* synthetic */ }
+    const move = (ev) => setSplit((r.bottom - ev.clientY) / (r.height || 1));
+    const up = () => {
+      split.classList.remove("on");
+      split.removeEventListener("pointermove", move);
+      split.removeEventListener("pointerup", up);
+      split.removeEventListener("pointercancel", up);
+      if (st.img) drawCrop();
+    };
+    split.addEventListener("pointermove", move);
+    split.addEventListener("pointerup", up);
+    split.addEventListener("pointercancel", up);
+  });
+  split.addEventListener("dblclick", () => setSplit(null));
+  split.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault();
+    const r = main.getBoundingClientRect(), now = q(".ck-side").getBoundingClientRect().height / (r.height || 1);
+    setSplit(now + (e.key === "ArrowUp" ? 0.06 : -0.06));
+  });
   showShelf();
   return {
     focusSearch: () => input.focus(),
@@ -1185,5 +1231,7 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
     start: () => changed(true),
     // a picture handed in from outside (dropped on the panel, or a test)
     openPicture,
+    // the share of a narrow panel the choices take (0.2 to 0.88), or null for the start
+    setSplit,
   };
 }

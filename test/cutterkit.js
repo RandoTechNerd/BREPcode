@@ -771,6 +771,7 @@ console.log("\nstamp faces, text, lift connectors, the halo shapes, your own pic
     check("...and a wrapped roller builds as one body", one === 1, why || `${one} solids`);
     const DS = readFileSync(new URL("../viewer/cutterdoor.js", import.meta.url), "utf8");
     check("the panel: Roll your own picture, pattern, copies round and along, roller size; a picture brought in wraps", /Roll your own picture…/.test(DS) && /data-o="pattern"/.test(DS) && /data-o="around"/.test(DS) && /data-o="diameter"/.test(DS) && /data-o="rollLength"/.test(DS) && /st\.pattern = "wrap"/.test(DS) && /patterns: K\.PATTERNS/.test(readFileSync(new URL("../viewer/index.html", import.meta.url), "utf8")));
+    check("the choices start with most of a narrow panel, and a bar between drags it, remembered", /flex: 0 0 var\(--ck-side, 58%\)/.test(DS) && /class="ck-split" role="separator"/.test(DS) && /SPLIT_KEY = "brepcode-cutter-split"/.test(DS) && /split\.addEventListener\("dblclick", \(\) => setSplit\(null\)\)/.test(DS) && /\.ck \.ck-split \{ display: none; \}/.test(DS));
     check("dropdown menus read: light text on the dark list the app asks for", /\.ck select option, \.ck select optgroup \{ background: #1f2433; color: #e8ecf4; \}/.test(DS) && !/select option \{ color: #111; \}/.test(DS));
   }
   // a ring 4 mm inside a 5 mm letter stroke is nothing, and the clipper says so
