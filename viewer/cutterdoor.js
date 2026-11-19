@@ -865,7 +865,9 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
     for (const c of grid.querySelectorAll(".ck-card[data-key]")) {
       const svg = c.querySelector("svg");
       if (!svg) continue;
-      const loops = c.dataset.ex ? exampleById(c.dataset.ex).loops : TRACED.get(c.dataset.icon) && shaped(TRACED.get(c.dataset.icon), 70, false);
+      // a found drawing's card shows what the kit really makes of it: its inner
+      // shapes too, when the kit marks or stamps them (detail as shaped() decides)
+      const loops = c.dataset.ex ? exampleById(c.dataset.ex).loops : TRACED.get(c.dataset.icon) && shaped(TRACED.get(c.dataset.icon), 70);
       if (loops) svg.outerHTML = picture(loops, +c.dataset.n, !c.dataset.ex);
     }
   }
@@ -915,7 +917,7 @@ export function mountCutterStudio(host, { kinds = [], handles = [], bars = [], f
         if (mine !== seq) return;
         // nothing printable in it (an empty drawing, hairlines): it leaves the shelf
         if (got instanceof Error) { card.remove(); bar.innerHTML = head(grid.querySelectorAll(".ck-card[data-icon]").length); continue; }
-        card.querySelector(".ck-wait").outerHTML = picture(shaped(got, 70, false), +card.dataset.n, true);
+        card.querySelector(".ck-wait").outerHTML = picture(shaped(got, 70), +card.dataset.n, true);
         await new Promise((r) => setTimeout(r));          // the panel stays live while 48 are drawn
       }
     };

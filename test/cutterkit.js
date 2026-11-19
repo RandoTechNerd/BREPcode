@@ -545,7 +545,7 @@ console.log("\nthe shelf of popular shapes\n");
   const DS = readFileSync(new URL("../viewer/cutterdoor.js", import.meta.url), "utf8");
   check("one side panel: the search, the kit, the shapes drawn as what the kit makes, the dials",
     /class="ck-q"/.test(DS) && /class="ck-kinds"/.test(DS) && /class="ck-grid"/.test(DS) && /class="ck-dials"/.test(DS) && !/ck-make/.test(DS)
-    && /picture\(shaped\(got, 70, false\), \+card\.dataset\.n, true\)/.test(DS));
+    && /picture\(shaped\(got, 70\), \+card\.dataset\.n, true\)/.test(DS));
   check("...built on the plate as it changes, a dial when it settles", /onChange\?\.\(\{ loops, label: st\.sel\.label/.test(DS) && /e\.target\.type === "range" \? 260 : 0/.test(DS) && /await emit\(kind, loops, \{ size, label, filament, text, textLabel \}, \{ showCode: false, fresh \}\);/.test(H2));
   check("...each card is drawn in a real spool, and the plate is put in the same one (or the one picked)",
     /import \{ SPOOLS \} from "\.\/filaments\.js"/.test(DS) && /filament: st\.filament \|\| spoolOfCard\(st\.sel\.n \|\| 0\)/.test(DS));
@@ -771,6 +771,8 @@ console.log("\nstamp faces, text, lift connectors, the halo shapes, your own pic
     check("...and a wrapped roller builds as one body", one === 1, why || `${one} solids`);
     const DS = readFileSync(new URL("../viewer/cutterdoor.js", import.meta.url), "utf8");
     check("the panel: Roll your own picture, pattern, copies round and along, roller size; a picture brought in wraps", /Roll your own picture…/.test(DS) && /data-o="pattern"/.test(DS) && /data-o="around"/.test(DS) && /data-o="diameter"/.test(DS) && /data-o="rollLength"/.test(DS) && /st\.pattern = "wrap"/.test(DS) && /patterns: K\.PATTERNS/.test(readFileSync(new URL("../viewer/index.html", import.meta.url), "utf8")));
+    // a searched drawing's card shows its inner shapes when the kit makes them (the anarchy A went missing)
+    check("a found shape's card is drawn with the same detail the kit builds, not its bare outline", !/shaped\(got, 70, false\)/.test(DS) && !/shaped\(TRACED\.get\(c\.dataset\.icon\), 70, false\)/.test(DS) && /picture\(shaped\(got, 70\)/.test(DS));
     check("the choices start with most of a narrow panel, and a bar between drags it, remembered", /flex: 0 0 var\(--ck-side, 58%\)/.test(DS) && /class="ck-split" role="separator"/.test(DS) && /SPLIT_KEY = "brepcode-cutter-split"/.test(DS) && /split\.addEventListener\("dblclick", \(\) => setSplit\(null\)\)/.test(DS) && /\.ck \.ck-split \{ display: none; \}/.test(DS));
     check("dropdown menus read: light text on the dark list the app asks for", /\.ck select option, \.ck select optgroup \{ background: #1f2433; color: #e8ecf4; \}/.test(DS) && !/select option \{ color: #111; \}/.test(DS));
   }
