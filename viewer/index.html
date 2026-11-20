@@ -17052,6 +17052,16 @@ ${joined}${SITE_TAIL}`), joined);
     // the pointer. Same as the no-movement branch of pointerup: nothing is
     // committed, the nudged meshes go back where the build put them, and the
     // camera is handed back.
+    // Put a drag's pieces back where they were before it. A move that never
+    // moved leaves them alone: a plain click on a part of an exploded
+    // assembly used to snap that part back to its assembled place.
+    function dragMeshesHome(d) {
+      d.meshes.forEach((m, i) => {
+        if (d.homes) m.position.copy(d.homes[i]);
+        else if (d.mode !== "move") m.position.set(0, 0, 0);
+        m.scale.set(1, 1, 1);
+      });
+    }
     function abandonDrag() {
       if (!drag) return;
       handleDots.hideLabel();
@@ -17060,7 +17070,7 @@ ${joined}${SITE_TAIL}`), joined);
       controls.enabled = true;
       clearGhosts();
       if (drag.mode === "rotate") endRotateDrag(false);
-      for (const m of drag.meshes) { m.position.set(0, 0, 0); m.scale.set(1, 1, 1); }
+      dragMeshesHome(drag);
       unstretchBoxPreview(drag.meshes);
       drag = null;
       dragPointer = null;
@@ -17925,7 +17935,9 @@ ${joined}${SITE_TAIL}`), joined);
       }
       drag.delta.copy(delta);
       if (delta.length() > 0.25) drag.moved = true;
-      for (const m of drag.meshes) m.position.copy(delta);
+      // from where each piece WAS (an exploded view parks them away from the origin)
+      drag.homes ??= drag.meshes.map((m) => m.position.clone());
+      drag.meshes.forEach((m, i) => m.position.copy(drag.homes[i]).add(delta));
       // a cutter drags a ghost, offset from where its faces already sit
       if (drag.ghosts) {
         drag.ghosts.forEach((g, i) => {
@@ -18352,7 +18364,7 @@ ${joined}${SITE_TAIL}`), joined);
           downAt = null;
           return;
         }
-        for (const m of drag.meshes) { m.position.set(0, 0, 0); m.scale.set(1, 1, 1); }
+        dragMeshesHome(drag);
         unstretchBoxPreview(drag.meshes);
         const wasSplit = drag.mode === "splitAt" || drag.mode === "splitBy";
         if (wasDrag) {
