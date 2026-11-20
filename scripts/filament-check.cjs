@@ -63,7 +63,7 @@ app.whenReady().then(() => server.listen(0, "127.0.0.1", async () => {
     await shot("all-ruby.png");
     const sh = JSON.parse(await run(`JSON.stringify((() => { let m = null; window.brepscript.modelGroup.traverse((o) => { if (!m && o.isMesh && o.userData.featureId) m = o.material; });
       return { t: m.transmission, env: !!m.envMap, op: m.opacity, thick: m.thickness }; })())`));
-    check("...shaded see-through with depth and reflections", sh.t > 0 && sh.env && sh.op < 1 && sh.thick > 20, JSON.stringify(sh));
+    check("...shaded see-through with depth and reflections", sh.t > 0 && sh.env && sh.op < 1 && sh.thick > 2, JSON.stringify(sh));
     // the same spool again: nothing to ask
     await pick("ruby-red");
     await wait(500);

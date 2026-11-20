@@ -344,6 +344,30 @@
   // ?q=tangent opens the page filtered (a link from a video or a reply)
   const pre = new URLSearchParams(location.search).get("q");
   if (pre) { q.value = pre; run(); }
+
+  // Inside OrcaSlicer's BREPcode tab there is no Back button and no address
+  // bar, so any page that is not the app is a dead end until Orca restarts.
+  // Orca hands every page it shows a window.orca: that is the sign to offer
+  // the way back ourselves.
+  if (window.orca) {
+    const HOME = "index.html?host=orca&app=1";
+    const nav = document.createElement("div");
+    nav.setAttribute("role", "navigation");
+    nav.style.cssText = "position:fixed;left:12px;bottom:12px;z-index:2147483000;display:flex;gap:6px;padding:6px;"
+      + "border-radius:10px;background:#121826;border:1px solid #26314a;box-shadow:0 4px 18px rgba(0,0,0,.45)";
+    const add = (label, title, go) => {
+      const b = document.createElement("button");
+      b.textContent = label;
+      b.title = title;
+      b.style.cssText = "font:600 13px system-ui,sans-serif;padding:7px 14px;border-radius:7px;cursor:pointer;"
+        + "border:1px solid #26314a;background:#161e2f;color:#dfe6f3;white-space:nowrap";
+      b.addEventListener("click", go);
+      nav.appendChild(b);
+    };
+    add("← Back", "Back to where you were", () => (history.length > 1 ? history.back() : location.assign(HOME)));
+    add("Home", "Back to BREPcode", () => location.assign(HOME));
+    document.body.appendChild(nav);
+  }
 </script>
 </body>
 </html>

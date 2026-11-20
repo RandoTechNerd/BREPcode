@@ -4214,6 +4214,14 @@
             </svg>
           </button>
         </div>
+        <!-- The ✓ beside the key says the provider can be reached; this sends
+             a real one-word message through the provider and model chosen
+             above and says what came back, so "is it actually working?" has an
+             answer before a whole part is asked for. -->
+        <div class="row" id="ai-test-row"><label title="Send a one-word message through the provider and model chosen above, and see what comes back">Connection</label>
+          <button id="ai-test-btn" class="hist-btn" style="font-size:12px">Test</button>
+          <span class="note" id="ai-test-status" style="flex:1"></span>
+        </div>
         <!-- OpenAI-compatible endpoints: OpenRouter, Azure, a proxy, LM Studio.
              It is also the web build's only route to GPT, since OpenAI itself
              refuses browser chat. Hidden for every other provider. -->
@@ -4239,7 +4247,6 @@
              button is what puts it in use, says so, and closes the panel. -->
         <div class="row" id="ai-apply-row">
           <button id="ai-apply" class="hist-btn" title="Save this choice, check that it answers, and go back to the chat">Use this AI</button>
-          <button id="ai-test" class="hist-btn" title="Send one tiny message and report exactly what works and what does not">Check connection</button>
           <span class="note" id="ai-apply-note" style="flex:1" aria-live="polite"></span>
         </div>
         <!-- What the model should answer IN, how hard it should swing on the
@@ -20265,6 +20272,28 @@ ${joined}${SITE_TAIL}`), joined);
     // open it, the way a second Orca does, and answers {type: "sent"}.
     const orcaTab = typeof window.orca?.postMessage === "function" ? window.orca : null;
     let orcaReply = null;
+    // The printer OrcaSlicer has selected ({ name, bed: [x, y, z] } in mm), asked
+    // of the plugin when the tab opens and again before each send (the user
+    // may have switched printers on the Prepare tab). A plugin older than
+    // 0.5.0 never answers, and the page keeps its own plate setting.
+    let orcaPrinter = null, orcaPrinterWait = null;
+    orcaTab?.onMessage?.((d) => {
+      if (d?.type !== "printer") return;
+      orcaPrinter = d.ok && Array.isArray(d.bed) && d.bed[0] > 0 && d.bed[1] > 0 ? { name: String(d.name || ""), bed: d.bed.map(Number) } : null;
+      orcaPrinterWait?.(); orcaPrinterWait = null;
+      try { paintOrcaPrinter(); } catch { /* the button is set up further down */ }
+    });
+    const askOrcaPrinter = (ms = 700) => new Promise((resolve) => {
+      if (!orcaTab) { resolve(null); return; }
+      const t = setTimeout(() => { orcaPrinterWait = null; resolve(orcaPrinter); }, ms);
+      orcaPrinterWait = () => { clearTimeout(t); resolve(orcaPrinter); };
+      try { orcaTab.postMessage({ type: "brepcode:printer" }); } catch { clearTimeout(t); resolve(orcaPrinter); }
+    });
+    function paintOrcaPrinter() {
+      const small = $("slicer-btn")?.querySelector("small");
+      if (!small || !orcaTab) return;
+      small.textContent = orcaPrinter ? `${orcaPrinter.name.replace(/\s+\d(\.\d+)? nozzle$/i, "") || "OrcaSlicer"} · ${Math.round(orcaPrinter.bed[0])} × ${Math.round(orcaPrinter.bed[1])} mm` : "OrcaSlicer, this window";
+    }
     orcaTab?.onMessage?.((d) => {
       if (d?.type === "sent" && orcaReply) { orcaReply(d); orcaReply = null; }
     });
@@ -20287,9 +20316,20 @@ ${joined}${SITE_TAIL}`), joined);
         const groups = colorGroupsForExport();
         const distinct = new Set(groups.map((g) => g.color)).size;
         const slicerPrinter = $("mf-printer")?.value || "";
+        // inside OrcaSlicer the plate is the one Orca has selected right now
+        const op = orcaTab ? await askOrcaPrinter() : null;
+        let tooBig = "";
+        if (op) {
+          const bb = new THREE.Box3().setFromObject(modelGroup);
+          const sz = bb.isEmpty() ? null : bb.getSize(new THREE.Vector3());
+          // it may lie either way round on the bed; taller than the printer is taller either way
+          if (sz && ((Math.min(sz.x, sz.y) > Math.min(op.bed[0], op.bed[1]) + 0.05) || (Math.max(sz.x, sz.y) > Math.max(op.bed[0], op.bed[1]) + 0.05) || (op.bed[2] > 0 && sz.z > op.bed[2] + 0.05))) {
+            tooBig = ` Heads-up: it is ${sz.x.toFixed(0)} × ${sz.y.toFixed(0)} × ${sz.z.toFixed(0)} mm, bigger than the ${op.name || "printer"}'s ${Math.round(op.bed[0])} × ${Math.round(op.bed[1])}${op.bed[2] > 0 ? ` × ${Math.round(op.bed[2])}` : ""} mm.`;
+          }
+        }
         const opts = {
           source: code.value.trim(), printer: slicerPrinter, nozzle: $("mf-nozzle")?.value || "0.4",
-          plate: plateFor(slicerPrinter, exp) ?? currentPlate(),
+          plate: op ? { x: op.bed[0], y: op.bed[1] } : plateFor(slicerPrinter, exp) ?? currentPlate(),
           scene: currentScene(), history: hist.stack,
         };
         const bytes = distinct > 1 || isBambu(slicerPrinter, exp) ? exp.colored3MF(groups, base, opts)
@@ -20297,7 +20337,7 @@ ${joined}${SITE_TAIL}`), joined);
         const b64 = await toBase64(new Blob([bytes]));
         const r = orcaTab ? await sendToOrcaTab(base, b64) : await window.brepcodeDesktop.openInSlicer(base, b64);
         if (!r?.ok) { setStatus("err", `Couldn't open the slicer: ${r?.error || "unknown error"}`); return; }
-        setStatus("ok", orcaTab ? `Sent ${base}.3mf to the plate. It's on the Prepare tab.`
+        setStatus(tooBig ? "warn" : "ok", orcaTab ? `Sent ${base}.3mf to the plate. It's on the Prepare tab.${tooBig}`
           : `Opened ${base}.3mf in ${r.via === "orca" ? "OrcaSlicer" : "your default 3MF app"}.`);
         fixnote.innerHTML = `<span style="color:var(--muted3)">`
           + `The model carries its BREPcode, so this 3MF can be dropped back on BREPcode `
@@ -20314,9 +20354,63 @@ ${joined}${SITE_TAIL}`), joined);
       btn.style.display = "";
       btn.firstChild.textContent = "Send to plate";
       btn.querySelector("small").textContent = "OrcaSlicer, this window";
+      askOrcaPrinter(1500).then(paintOrcaPrinter);
       const send = $("orca-send-btn");
       send.hidden = false;
       send.addEventListener("click", () => exportAs("slicer"));
+
+      // NOTHING LEAVES THIS TAB. Orca loads every link a plugin page opens in
+      // the tab itself, and the tab has no Back button: one click on Discord
+      // or "Get a key" and BREPcode was gone until Orca was restarted. So a
+      // link that goes anywhere else, or asks for a new window, is handed to
+      // the plugin, which opens it in the user's own browser. A plugin too old
+      // to do that never answers, and the address is copied instead.
+      const waitingLinks = new Map();
+      orcaTab.onMessage((d) => {
+        if (d?.type !== "opened") return;
+        const done = waitingLinks.get(d.url);
+        if (done) { waitingLinks.delete(d.url); done(!!d.ok); }
+      });
+      const openOutside = (url) => {
+        const copy = () => {
+          navigator.clipboard?.writeText(url).catch(() => { /* no clipboard: the address is in the message */ });
+          setStatus("ok", `Link copied, paste it in your browser: ${url.slice(0, 80)}`);
+        };
+        const t = setTimeout(() => { waitingLinks.delete(url); copy(); }, 2500);
+        waitingLinks.set(url, (ok) => {
+          clearTimeout(t);
+          if (ok) setStatus("ok", `Opened in your browser: ${url.slice(0, 80)}`); else copy();
+        });
+        orcaTab.postMessage({ type: "brepcode:open", url });
+      };
+      const leavesTheTab = (href, target) => {
+        let u;
+        try { u = new URL(href, location.href); } catch { return null; }
+        if (u.protocol === "mailto:") return u.href;
+        if (!/^https?:$/.test(u.protocol)) return null;          // blob: downloads, javascript:
+        // (the rest of brepcode.com counts as elsewhere too: only the app's
+        // own pages are sure to carry a way back)
+        const appDir = location.pathname.slice(0, location.pathname.lastIndexOf("/") + 1);
+        return u.origin !== location.origin || target === "_blank" || !u.pathname.startsWith(appDir) ? u.href : null;
+      };
+      document.addEventListener("click", (e) => {
+        const a = e.target?.closest?.("a[href]");
+        if (!a || a.hasAttribute("download")) return;
+        const url = leavesTheTab(a.getAttribute("href"), a.target);
+        if (!url) return;
+        e.preventDefault();
+        e.stopPropagation();
+        openOutside(url);
+      }, true);
+      const pageOpen = window.open.bind(window);
+      window.open = (href, target, ...rest) => {
+        const url = href && leavesTheTab(String(href), target === "_self" ? "" : "_blank");
+        if (url) openOutside(url);
+        // a page of this site, in this tab, is the one thing that can come back
+        else if (target === "_self") return pageOpen(href, target, ...rest);
+        // (a new window of any other kind would replace the tab just the same)
+        return null;
+      };
     }
     // Desktop only — and only worth offering once we know something can open it.
     else if (window.brepcodeDesktop?.slicerInfo) {
@@ -27457,14 +27551,103 @@ let SIMPLIFY_TARGET = 10000;
     });
 
     // ---- Claude Code: chat on the user's own subscription -----------------
-    // Desktop-only by nature (a web page cannot run programs). The spark in
-    // the message box is the whole onboarding: grey means "this could work",
-    // terracotta means "connected". State lives here; detection is async.
+    // A web page cannot run programs, so something on the computer has to run
+    // the CLI for it: the desktop app, or the plugin behind OrcaSlicer's
+    // BREPcode tab. The spark in the message box is the whole onboarding: grey
+    // means "this could work", terracotta means "connected". State lives here;
+    // detection is async.
     let ccFound = false, ccVersion = null, ccSession = null;
     // Live progress from the CLI lands in whichever request is in flight —
     // registered once; sendChat points it at its own log for the duration.
     let ccProgress = null;
-    window.brepcodeDesktop?.onClaudeProgress?.((text) => { try { ccProgress?.(text); } catch { /* bubble gone */ } });
+    // Whatever runs the CLI: claudeInfo / claudeAsk / claudeSaveImage /
+    // claudeLogin, the same four calls whoever answers them.
+    let ccHost = window.brepcodeDesktop?.claudeAsk ? window.brepcodeDesktop : null;
+
+    // Is a real AI answering, or the built-in helper alone? The chat's opening
+    // line, its starter chips and the "ways forward" under a reply all differ:
+    // "Connect an AI" is the helper's best advice and noise to someone who has.
+    function aiConnected() {
+      const p = aiProvider.value;
+      if (p === "builtin") return false;
+      if (p === "claude-code") return !!ccHost && ccFound;
+      return p === "local" || p === "browser" || !!aiKey.value.trim();
+    }
+    const AI_NAMES = { "claude-code": "Claude Code (your Claude subscription)", gemini: "Gemini", claude: "Claude",
+      openai: "your OpenAI-compatible AI", local: "your local model", browser: "the in-browser model" };
+    // The opening message is written before anyone knows what is connected
+    // (the CLI probe is async, a saved key is checked after boot), so it is
+    // rewritten when that changes, for as long as nothing has been said yet.
+    let helloEl = null, helloChips = null;
+    function refreshHello() {
+      if (!helloEl?.isConnected || chatLog.length) return;
+      const connected = aiConnected();
+      if (premiumOn() && !connected) helloEl.innerHTML = "Hi! Tell me what you want to print, in plain words: <b>“a phone stand”</b>, <b>“a gear with 20 teeth”</b>, <b>“a box for my Raspberry Pi”</b>. "
+        + "<b>AI included:</b> tested catalog designs come first, and anything else goes to the BREPcode AI, free, no key. "
+        + "Pick its model in the box under the chat. Then change it in words: “wider”, “round the edges”, “make it blue”. Say <b>undo</b> to step back.";
+      else if (connected) helloEl.innerHTML = "Hi! Tell me what you want to print, in plain words, with sizes if you have them: <b>“a bracket for a 25 mm pipe with two M4 holes”</b>, <b>“a box for my Raspberry Pi”</b>. "
+        + `<b>${AI_NAMES[aiProvider.value] || "Your AI"} is connected.</b> Tested catalog designs come first, and anything else is designed by the AI. `
+        + "Then change it in words: “wider”, “add a slot for the cable”, “round the edges”. Paste a photo or sketch with Ctrl+V. Say <b>undo</b> to step back. "
+        + "⚙ has <b>Test</b> to check the connection.";
+      else helloEl.innerHTML = "Hi! Tell me what you want to print: <b>“a phone stand”</b>, <b>“a hook for my yoga mat”</b>, <b>“a cable clip for 3 cables”</b>. "
+        + "I'm the built-in helper (no AI, nothing to set up): I know a catalog of tested designs and simple shapes, and I can change what I make: “wider”, “for an iPhone 16”, “round the edges”, “make it blue”. "
+        + "Say <b>what can you make</b> for the list. Changed your mind? Say <b>undo</b>. Stuck? Type <b>help</b> or take the <b>tour</b>. "
+        + "For anything else, open ⚙ to connect an AI: <b>In your browser</b> is free with no key, or paste your own Gemini, Claude or OpenRouter key.";
+      const chips = connected
+        ? ["a bracket for a 25 mm pipe with two M4 holes", "a hinged box 80 x 50 x 30 mm", "a phone stand for an iPhone 16", "what can you make"]
+        : ["I want a phone stand", "a hook for my yoga mat", "a small wall shelf", "what can you make"];
+      const had = helloChips?.isConnected;
+      if (helloChips && !had) return;            // a chip was used: the conversation has begun
+      helloChips?.remove();
+      helloChips = quickReplies(chips, chips);
+      helloEl.after(helloChips);
+    }
+
+    // The same four calls, answered by the BREPcodeOrca plugin (0.4.0 on) over
+    // Orca's window.orca bridge. The plugin starts the CLI and returns at once,
+    // then the reply is collected by asking for it: every step is one short
+    // message each way, and nothing on Orca's side has to push.
+    function orcaClaudeHost() {
+      const tab = typeof window.orca?.postMessage === "function" && typeof window.orca.onMessage === "function" ? window.orca : null;
+      if (!tab) return Promise.resolve(null);
+      const waiting = new Map();
+      let seq = 0, progress = null;
+      tab.onMessage((d) => {
+        if (d?.type !== "claude:reply") return;
+        const answer = waiting.get(d.id);
+        if (answer) { waiting.delete(d.id); answer(d); }
+      });
+      const call = (type, body = {}, ms = 30000) => new Promise((resolve) => {
+        const id = `cc${Date.now().toString(36)}-${++seq}`;
+        const t = setTimeout(() => { waiting.delete(id); resolve({ ok: false, error: "OrcaSlicer did not answer" }); }, ms);
+        waiting.set(id, (d) => { clearTimeout(t); resolve(d); });
+        tab.postMessage({ ...body, type, id });
+      });
+      const host = {
+        // Long waits where OrcaSlicer may be asking its own question first:
+        // "may this plugin start Claude Code?" holds the answer until it is
+        // clicked.
+        claudeInfo: () => call("claude:info", {}, 120000),
+        claudeSaveImage: (ext, base64) => call("claude:saveImage", { ext, base64 }),
+        claudeLogin: () => call("claude:login", {}, 300000),
+        onClaudeProgress: (fn) => { progress = fn; },
+        async claudeAsk({ system, prompt, model, effort, resume, test } = {}) {
+          const started = await call("claude:ask", { system, prompt, model, effort, resume: !!resume, test: !!test }, 300000);
+          if (!started?.started) return started;
+          let note = "", missed = 0;
+          for (;;) {
+            await new Promise((r) => setTimeout(r, 400));
+            const r = await call("claude:poll", { ask: started.id });
+            if (r.done) return r;
+            if (!r.ok && ++missed >= 3) return r;
+            if (r.ok) missed = 0;
+            if (r.note && r.note !== note) { note = r.note; progress?.(note); }
+          }
+        },
+      };
+      // an older plugin does not know the question and never answers it
+      return call("claude:hello", {}, 4000).then((r) => (r?.ok ? host : null));
+    }
 
     function updateSpark() {
       const spark = $("cc-spark");
@@ -27475,14 +27658,15 @@ let SIMPLIFY_TARGET = 10000;
         ? `Claude Code connected (${ccVersion || "installed"}) — chatting on your Claude subscription`
         : ccFound
           ? "Claude Code is installed — click to use it for chat (your subscription, no API key)"
-          : window.brepcodeDesktop
+          : ccHost
             ? "Chat with Claude on your own subscription: install Claude Code (claude.com/code), sign in once, restart BREPcode"
             : "In the desktop app, this lights up when Claude Code is installed — chat on your Claude subscription, no API key";
     }
 
-    if (window.brepcodeDesktop) {
+    const ccStart = () => {
       $("opt-claude-code").hidden = false;   // discoverable even before install
-      window.brepcodeDesktop.claudeInfo?.().then((i) => {
+      ccHost.onClaudeProgress?.((text) => { try { ccProgress?.(text); } catch { /* bubble gone */ } });
+      ccHost.claudeInfo?.().then((i) => {
         ccFound = !!i?.found;
         ccVersion = i?.version || null;
         // Say which of the two it is. "Claude Code — this computer, no key" is
@@ -27511,8 +27695,11 @@ let SIMPLIFY_TARGET = 10000;
           }
         }
         updateSpark();
+        refreshHello();
       }).catch(() => {});
-    }
+    };
+    if (ccHost) ccStart();
+    else orcaClaudeHost().then((host) => { if (host) { ccHost = host; ccStart(); } });
 
     // Up to five images can ride along with the next message: a sketch, photos
     // of the broken part from a couple of angles, a dimension drawing.
@@ -28387,7 +28574,7 @@ let SIMPLIFY_TARGET = 10000;
       if (provider === "claude-code") {
         // No key to verify — the question is whether the CLI is there and
         // signed in, and detection already answered the first half.
-        const info = await window.brepcodeDesktop?.claudeInfo?.().catch(() => null);
+        const info = await ccHost?.claudeInfo?.().catch(() => null);
         if (mine !== checkToken) return;
         ccFound = !!info?.found;
         ccVersion = info?.version || null;
@@ -28505,6 +28692,7 @@ let SIMPLIFY_TARGET = 10000;
       note.textContent = quiet ? "" : "Checking…";
       try { await verifyConnection(false); } catch { /* the mark says so */ }
       if (CHAT) fillHousePicker();
+      try { refreshHello(); } catch { /* the greeting is a nicety */ }
       const p = aiProvider.value;
       const needsKey = p !== "builtin" && p !== "claude-code" && p !== "browser" && p !== "local";
       const bad = aiCheck.className === "bad" || (needsKey && !aiKey.value.trim());
@@ -28525,7 +28713,62 @@ let SIMPLIFY_TARGET = 10000;
       return true;
     }
     $("ai-apply").addEventListener("click", () => applyAiChoice());
-    $("ai-test").addEventListener("click", () => { if (aiPending) { markAiPending(false); saveAiCfg(); } aiDoctor(); });
+    // ---- Test: one real message, there and back -----------------------------
+    // verifyConnection lists models or finds the CLI; neither proves a reply
+    // comes back (a CLI that is not signed in, a key with no credit, a model
+    // the key cannot call). This asks for one word through the very provider
+    // and model the next message would use, and reports what happened.
+    async function testAiConnection() {
+      const btn = $("ai-test-btn"), st = $("ai-test-status");
+      const provider = aiProvider.value, model = aiModel.value.trim();
+      const say = (ok, text) => {
+        st.textContent = text;
+        st.style.color = ok == null ? "" : ok ? "var(--ok)" : "var(--err)";
+      };
+      if (provider === "builtin") { say(null, "The built-in helper needs no connection. Pick a provider above to test it."); return; }
+      const SYSTEM = "This is a connection test. Reply with the single word OK and nothing else.";
+      const ASK = "Connection test: reply with the single word OK.";
+      btn.disabled = true;
+      say(null, "Sending a one-word test message…");
+      const t0 = performance.now();
+      try {
+        let answer = "";
+        if (provider === "claude-code") {
+          if (!ccHost) throw new Error(window.orca ? "the BREPcode plugin in OrcaSlicer is older than 0.4.0" : "Claude Code chat needs the desktop app");
+          // (inside OrcaSlicer the first run stops for Orca's own "may this
+          // plugin start Claude Code?": the wait includes that click)
+          const r = await ccHost.claudeAsk({ system: SYSTEM, prompt: ASK, model: model === "default" ? "" : model, effort: "low", resume: null, test: true });
+          if (!r?.ok) throw new Error(r?.error || "Claude Code didn't answer");
+          answer = r.text;
+        } else if (provider === "browser") {
+          const w = await getWebllm();
+          if (w.loadedBrowserModel() !== model) throw new Error("the in-browser model isn't loaded yet. Press Load first");
+          answer = await w.browserChat({ model, system: SYSTEM, messages: [{ role: "user", text: ASK }], grammar: null, prior: [] });
+        } else {
+          const key = aiKey.value.trim();
+          if (!key && provider !== "local") throw new Error("paste a key first");
+          const { buildApiRequest, extractApiText } = await ensureChat();
+          const { url, options } = buildApiRequest({ provider, model, key, baseUrl: aiBase.value.trim() },
+            [{ role: "user", text: ASK }], { harness: SYSTEM, lowReasoning: true });
+          const resp = await aiFetch(url, options);
+          const json = await resp.json().catch(() => null);
+          answer = extractApiText(provider, json);
+          if (!answer) throw new Error(`no reply (HTTP ${resp.status})`);
+        }
+        const secs = ((performance.now() - t0) / 1000).toFixed(1);
+        const heard = String(answer || "").trim().replace(/\s+/g, " ").slice(0, 40);
+        if (!heard) throw new Error("an empty reply came back");
+        say(true, `✓ ${AI_NAMES[provider] || provider}${model && model !== "default" ? ` (${model})` : ""} answered “${heard}” in ${secs} s`);
+        aiCheck.textContent = "✓"; aiCheck.className = "ok";
+      } catch (e) {
+        say(false, `✗ ${String(e?.message || e).slice(0, 220)}`);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+    $("ai-test-btn").addEventListener("click", testAiConnection);
+    // a result belongs to the provider and model it tested
+    for (const el of [aiProvider, aiModel]) el.addEventListener("change", () => { $("ai-test-status").textContent = ""; });
 
     let keyTimer = null;
     aiKey.addEventListener("input", () => {
@@ -28536,7 +28779,7 @@ let SIMPLIFY_TARGET = 10000;
     aiKey.addEventListener("change", () => {
       clearTimeout(keyTimer);
       markAiPending(true);
-      verifyConnection(false);
+      verifyConnection(false).then(refreshHello, refreshHello);
     });
     aiKey.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(keyTimer); applyAiChoice(); } });
     // ---- in-browser model (WebLLM): loaded only when asked ---------------
@@ -28672,8 +28915,9 @@ let SIMPLIFY_TARGET = 10000;
       fillModelOptions(aiProvider.value, aiModelBy[aiProvider.value]);
       reflectProviderUI();
       markAiPending(true);
-      verifyConnection(false);
+      verifyConnection(false).then(refreshHello, refreshHello);
       if (CHAT) fillHousePicker();     // shown only while the house AI answers
+      refreshHello();
     });
     aiBase.addEventListener("change", () => { reflectProviderUI(); markAiPending(true); verifyConnection(false); });
     reflectProviderUI();
@@ -28723,6 +28967,8 @@ let SIMPLIFY_TARGET = 10000;
 
         const provider = aiProvider.value, model = aiModel.value.trim(), key = aiKey.value.trim();
         const desktop = !!window.brepcodeDesktop;
+        const cc = (typeof ccHost !== "undefined" && ccHost) || window.brepcodeDesktop || null;
+        const inOrca = !!window.orca;
         const NAME = { builtin: "the built-in assistant", "claude-code": "Claude Code (your Claude subscription)", gemini: "Google Gemini", claude: "Anthropic Claude", openai: "OpenAI / OpenAI-compatible", local: "a local model server", browser: "a model in this browser (WebGPU)" };
         add("info", `Chosen: <b>${esc(NAME[provider] || provider)}</b>${model && provider !== "builtin" ? `, model <b>${esc(model)}</b>` : ""}.`);
 
@@ -28745,11 +28991,12 @@ let SIMPLIFY_TARGET = 10000;
         let reachable = false;
         if (provider === "claude-code") {
           const r = add("busy", "Looking for Claude Code on this computer…");
-          if (!desktop) {
-            set(r, "bad", "Claude Code only works in the BREPcode desktop app.", "On the website pick another AI (the in-browser model and Gemini are free to try), or open the desktop app.");
+          if (!cc) {
+            set(r, "bad", inOrca ? "The BREPcode plugin in this OrcaSlicer is too old to reach Claude Code." : "Claude Code only works in the BREPcode desktop app, or inside OrcaSlicer through the BREPcode plugin.",
+              inOrca ? "Update the BREPcode plugin to 0.4.0 or newer (Orca › Plugins), then restart OrcaSlicer." : "On the website pick another AI (the in-browser model and Gemini are free to try), or open the desktop app.");
             acts.push(openSettings); paint(); return;
           }
-          const info = await window.brepcodeDesktop.claudeInfo?.().catch((e) => ({ error: String(e) }));
+          const info = await cc.claudeInfo?.().catch((e) => ({ error: String(e) }));
           if (!info?.found) {
             set(r, "bad", "Claude Code is not installed (or not on the PATH).", `Install it from <b>claude.com/code</b>, run <code>claude</code> once in a terminal to sign in, then restart BREPcode.${info?.error ? ` <span class="note">(${esc(String(info.error).slice(0, 120))})</span>` : ""}`);
             acts.push(again, openSettings); paint(); return;
@@ -28823,8 +29070,9 @@ let SIMPLIFY_TARGET = 10000;
           try {
             let text = "";
             if (provider === "claude-code") {
-              const a = await window.brepcodeDesktop.claudeAsk({ system: "You are a connection test. Answer in one word.", prompt: "Reply with the single word OK.",
-                model: model === "default" ? "" : model, effort: "low", resume: null, imagePaths: [] });
+              if (inOrca) set(r, "busy", "Sending one test message… (OrcaSlicer may ask whether the plugin may start Claude Code: answer Yes)");
+              const a = await cc.claudeAsk({ system: "You are a connection test. Answer in one word.", prompt: "Reply with the single word OK.",
+                model: model === "default" ? "" : model, effort: "low", resume: null, imagePaths: [], test: true });
               if (!a?.ok) throw new Error(a?.error || "Claude Code did not answer");
               text = a.text || "";
             } else {
@@ -28847,7 +29095,7 @@ let SIMPLIFY_TARGET = 10000;
             let fix = "Try again; if it keeps failing, pick another model in AI settings.";
             if (provider === "claude-code" && /sign|log ?in|auth|credential|token/i.test(msg)) {
               fix = "Claude Code is installed but not signed in.";
-              if (window.brepcodeDesktop?.claudeLogin) acts.push({ label: "Sign in to Claude", run: async () => { try { await window.brepcodeDesktop.claudeLogin(); } catch { /* the window says why */ } aiDoctor(); } });
+              if (cc?.claudeLogin) acts.push({ label: "Sign in to Claude", run: async () => { try { await cc.claudeLogin(); } catch { /* the window says why */ } aiDoctor(); } });
             } else if (provider === "claude-code" && /model|not found|unknown/i.test(msg)) fix = "This Claude Code version does not know that model. Pick <b>default</b> or <b>sonnet</b> in AI settings, or update Claude Code.";
             else if (e?.name === "AbortError") fix = "No reply within 90 seconds. Pick a faster model or lower Effort.";
             else if (st === 404 || /not found|does not exist|no such model|unknown model/i.test(msg)) fix = "The server does not have that model. Pick one from the Model list in AI settings.";
@@ -29142,7 +29390,12 @@ let SIMPLIFY_TARGET = 10000;
       if (res.ok || /held behind/.test(res.detail || "")) return res;
       const err = (res.detail || "").trim();
       if (houseAiReady()) offerHouseAI(`fix this so it builds: ${text}`, `That didn't build${err ? ` (${err.slice(0, 120)})` : ""}.`);
-      else {
+      else if (aiConnected()) {
+        // their own AI is one tap away: offer it the fix, not the setup steps
+        addMsg("bot", `That didn't build${err ? ` (${err.slice(0, 120)})` : ""}. Undo with ◀, adjust it in the Editor, or hand it to the AI.`);
+        quickReplies([`ask the AI instead: fix this so it builds: ${text}`], ["Ask the AI to fix it"], ["spark"]);
+        actionRow(CHAT?.HELP_ACTIONS || []);
+      } else {
         addMsg("bot", `That didn't build${err ? ` (${err.slice(0, 120)})` : ""}. Undo with ◀, adjust it in the Editor, or connect an AI to fix it.`);
         actionRow(CHAT?.HELP_ACTIONS || []);
       }
@@ -29488,6 +29741,7 @@ let SIMPLIFY_TARGET = 10000;
       });
       chatMsgs.appendChild(row);
       chatMsgs.scrollTop = chatMsgs.scrollHeight;
+      return row;
     }
 
     // A model heavy enough to be worth confirming waits in the editor behind a
@@ -30037,15 +30291,17 @@ let SIMPLIFY_TARGET = 10000;
       // into the built-in bot. And when it is selected but not yet installed,
       // the honest answer is the CONNECTION steps — not a shape parser's shrug.
       if (!house && aiProvider.value === "claude-code") {
-        if (!window.brepcodeDesktop) {
-          addMsg("bot", "Claude Code chat works in the desktop app — a web page can't run programs. Download BREPcode.exe, or pick Gemini/Claude with an API key here.");
+        if (!ccHost) {
+          addMsg("bot", window.orca
+            ? "Claude Code chat needs version 0.4.0 or newer of the BREPcode plugin. Update it under Plugins in OrcaSlicer, restart OrcaSlicer, and it will be here."
+            : "Claude Code chat works in the desktop app — a web page can't run programs. Download BREPcode.exe, or pick Gemini/Claude with an API key here.");
           return;
         }
         if (!ccFound) {
           // Ask AGAIN, live — the boot snapshot can lose a race on a cold
           // machine. The probe is cached in the main process, so this is free
           // once it has ever finished.
-          const live = await window.brepcodeDesktop.claudeInfo().catch((e) => ({ error: String(e) }));
+          const live = await ccHost.claudeInfo().catch((e) => ({ error: String(e) }));
           ccFound = !!live?.found;
           ccVersion = live?.version || null;
           if (!ccFound) {
@@ -30566,7 +30822,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
           // the new message goes over — no 8-message replay.
           const imagePaths = [];
           for (const im of imgs) {
-            const saved = await window.brepcodeDesktop.claudeSaveImage(im.ext, im.b64);
+            const saved = await ccHost.claudeSaveImage(im.ext, im.b64);
             if (saved?.ok) imagePaths.push(saved.path);
             else addMsg("bot", `Couldn't attach ${im.name || "an image"} (${saved?.error || "unknown"}) — sending without it.`);
           }
@@ -30595,14 +30851,14 @@ ${SC.describeSelectionContext(anchor)}` : "");
             resume: ccSession,
             imagePaths,
           };
-          let r = await window.brepcodeDesktop.claudeAsk(ccArgs);
+          let r = await ccHost.claudeAsk(ccArgs);
           // A session id the CLI can no longer resume (an update, a cleared
           // session store, an expiry) used to poison every later message
           // until the page was reloaded. Drop it and ask once more, fresh.
           if (!r?.ok && ccSession && /session|resume|conversation/i.test(r?.error || "")) {
             logLine("the previous Claude Code session is gone: starting a fresh one");
             ccSession = null;
-            r = await window.brepcodeDesktop.claudeAsk({ ...ccArgs, resume: null });
+            r = await ccHost.claudeAsk({ ...ccArgs, resume: null });
           }
           ccProgress = null;
           if (!r?.ok) throw new Error(r?.error || "Claude Code didn't answer");
@@ -31130,12 +31386,13 @@ ${SC.describeSelectionContext(anchor)}` : "");
         // The CLI is there but has no standalone login yet — the one situation
         // a button genuinely fixes. It opens the CLI in its own console; type
         // /login there, sign in in the browser, come back and just send again.
-        if (/sign(ed)? ?in|log ?in/i.test(msg) && window.brepcodeDesktop?.claudeLogin) {
+        if (/sign(ed)? ?in|log ?in/i.test(msg) && ccHost?.claudeLogin) {
           const b = document.createElement("button");
           b.textContent = "Sign in to Claude";
           b.style.cssText = "font:inherit;padding:2px 10px;margin-left:8px;border:1px solid var(--muted3);border-radius:6px;background:transparent;color:inherit;cursor:pointer";
           b.addEventListener("click", async () => {
-            await window.brepcodeDesktop.claudeLogin();
+            const opened = await ccHost.claudeLogin();
+            if (opened && opened.ok === false) { addMsg("bot", opened.error || "The sign-in window did not open."); return; }
             addMsg("bot", "A black Claude window just opened. One-time setup, three steps:  1. In that window, type /login and press Enter.  2. Your browser opens: sign in with your Claude account and approve (it may ask twice; that's normal).  3. Close the black window, come back here, and send your message again. You never have to do this again on this computer.");
           });
           el.appendChild(b);
@@ -31177,7 +31434,11 @@ ${SC.describeSelectionContext(anchor)}` : "");
       row.className = "quick-row action-row";
       row.setAttribute("role", "group");
       row.setAttribute("aria-label", "Ways forward");
+      // "Connect an AI" is advice for the built-in helper's user; with one
+      // connected it is a button that goes nowhere new
+      const connected = aiConnected();
       for (const a of actions) {
+        if (connected && a.act === "ai") continue;
         const link = a.act === "email" || a.act === "discord";
         const b = document.createElement(link ? "a" : "button");
         b.className = "quick-chip action-chip";
@@ -31276,7 +31537,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
       };
       const desktop = !!window.brepcodeDesktop;
       const ccOpt = $("opt-claude-code");
-      if (desktop && ccOpt && !ccOpt.hidden) {
+      if (ccOpt && !ccOpt.hidden) {   // shown only where something can run the CLI
         row("Claude Code on this computer", "uses your Claude subscription, no key to paste", use("claude-code"), null, "robot");
       }
       row("Free in-browser AI", "no key, one download, nothing leaves this machine", use("browser"), null, "spark");
@@ -31442,17 +31703,10 @@ ${SC.describeSelectionContext(anchor)}` : "");
     // free in-browser model is the no-friction upgrade path, so it gets named.
     // (addMsg is textContent by design — set HTML on the returned node.)
     {
-      const hello = addMsg("bot", "");
-      // through the premium door: an AI is included, so say so instead
-      if (premiumOn()) hello.innerHTML = "Hi! Tell me what you want to print, in plain words: <b>“a phone stand”</b>, <b>“a gear with 20 teeth”</b>, <b>“a box for my Raspberry Pi”</b>. "
-        + "<b>AI included:</b> tested catalog designs come first, and anything else goes to the BREPcode AI, free, no key. "
-        + "Pick its model in the box under the chat. Then change it in words: “wider”, “round the edges”, “make it blue”. Say <b>undo</b> to step back.";
-      else hello.innerHTML = "Hi! Tell me what you want to print: <b>“a phone stand”</b>, <b>“a hook for my yoga mat”</b>, <b>“a cable clip for 3 cables”</b>. "
-        + "I'm the built-in helper (no AI, nothing to set up): I know a catalog of tested designs and simple shapes, and I can change what I make: “wider”, “for an iPhone 16”, “round the edges”, “make it blue”. "
-        + "Say <b>what can you make</b> for the list. Changed your mind? Say <b>undo</b>. Stuck? Type <b>help</b> or take the <b>tour</b>. "
-        + "For anything else, open ⚙ to connect an AI: <b>In your browser</b> is free with no key, or paste your own Gemini, Claude or OpenRouter key.";
-      quickReplies(["I want a phone stand", "a hook for my yoga mat", "a small wall shelf", "what can you make"],
-        ["I want a phone stand", "a hook for my yoga mat", "a small wall shelf", "what can you make"]);
+      // (through the premium door an AI is included, and with one connected
+      // the helper is not who answers: refreshHello says which it is)
+      const hello = helloEl = addMsg("bot", "");
+      refreshHello();
 
       // The house key, offered as a BUTTON rather than applied behind the
       // user's back.

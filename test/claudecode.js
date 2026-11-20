@@ -40,8 +40,12 @@ console.log("\nit is offered before the ones that want a credit card\n");
     && order.indexOf("claude-code") < order.indexOf("claude"));
   check("it is hidden on the web, where there is no CLI to reach",
     /<option value="claude-code" id="opt-claude-code" hidden>/.test(list));
-  check("...and shown as soon as the desktop bridge exists",
-    /if \(window\.brepcodeDesktop\) \{\s*\n\s*\$\("opt-claude-code"\)\.hidden = false;/.test(HTML));
+  check("...and shown as soon as something can run the CLI: the desktop bridge",
+    /const ccStart = \(\) => \{\s*\n\s*\$\("opt-claude-code"\)\.hidden = false;/.test(HTML)
+    && /let ccHost = window\.brepcodeDesktop\?\.claudeAsk \? window\.brepcodeDesktop : null;/.test(HTML)
+    && /if \(ccHost\) ccStart\(\);/.test(HTML));
+  check("...or the plugin behind OrcaSlicer's BREPcode tab, once it has answered",
+    /else orcaClaudeHost\(\)\.then\(\(host\) => \{ if \(host\) \{ ccHost = host; ccStart\(\); \} \}\);/.test(HTML));
 }
 
 console.log("\nthe label says what was found, not what is hoped for\n");
@@ -128,6 +132,115 @@ console.log("\nthe CLI is run lean, and the newest one on the machine is the one
   const found = cc.bundledClis();
   check("listing the app's CLIs never throws, and is newest first",
     Array.isArray(found) && found.every((b, i) => i === 0 || cc.cmpVersion(found[i - 1].version, b.version) >= 0));
+}
+
+console.log("\ninside OrcaSlicer the plugin runs the CLI, one short message at a time\n");
+{
+  // The page's own function, run against a stand-in for Orca's window.orca
+  // bridge and a stand-in plugin that answers the way brepcode_orca.py does.
+  const at = HTML.indexOf("    function orcaClaudeHost() {");
+  const src = HTML.slice(at, HTML.indexOf("\n    }", at) + 6).replace(/\r/g, "");
+  check("the page's Orca host was found", at > 0 && /claude:hello/.test(src));
+  const run = (window) => new Function("window", `${src}\n return orcaClaudeHost();`)(window);
+  const makeHost = (plugin) => {
+    const handlers = [], sent = [];
+    const host = run({ orca: {
+      onMessage: (fn) => handlers.push(fn),
+      postMessage: (d) => {
+        sent.push(d);
+        const r = plugin(d);
+        if (r) setTimeout(() => handlers.forEach((h) => h({ type: "claude:reply", id: d.id, ...r })), 1);
+      },
+    } });
+    return { sent, host };
+  };
+
+  let polls = 0;
+  const { sent, host: hostP } = makeHost((d) => {
+    if (d.type === "claude:hello") return { ok: true };
+    if (d.type === "claude:info") return { ok: true, found: true, path: "claude.exe", version: null };
+    if (d.type === "claude:ask") return { ok: true, started: true };
+    if (d.type === "claude:poll") {
+      polls++;
+      return polls < 3 ? { ok: true, done: false, note: `writing… ${polls * 100} characters` }
+        : { ok: true, done: true, text: "cube(10);", sessionId: "s1", costUsd: 0.01 };
+    }
+    return null;
+  });
+  const host = await hostP;
+  check("a plugin that answers hello becomes the host", !!host && typeof host.claudeAsk === "function");
+  check("...and reports the CLI it found", (await host.claudeInfo()).found === true);
+  const notes = [];
+  host.onClaudeProgress((t) => notes.push(t));
+  const r = await host.claudeAsk({ system: "sys", prompt: "a cube", model: "sonnet", effort: "low", resume: "abc-123", imagePaths: ["C:/x.png"] });
+  check("the reply comes back once the plugin says it is done", r.ok && r.text === "cube(10);" && r.sessionId === "s1", JSON.stringify(r));
+  check("...with the CLI's progress on the way", notes.length === 2 && /writing… 200 characters/.test(notes[1]), notes.join(" | "));
+  const ask = sent.find((d) => d.type === "claude:ask");
+  check("the plugin is told to continue, never handed a session id or a path",
+    ask.resume === true && !("imagePaths" in ask) && ask.model === "sonnet" && ask.effort === "low");
+  check("each poll names the message it is waiting on",
+    sent.filter((d) => d.type === "claude:poll").every((d) => d.ask === ask.id && d.id !== ask.id));
+
+  const busy = await makeHost((d) => (d.type === "claude:hello" ? { ok: true }
+    : d.type === "claude:ask" ? { ok: false, error: "Still working on the previous message." } : null)).host;
+  const refused = await busy.claudeAsk({ prompt: "x" });
+  check("a refusal to start is passed straight back", refused.ok === false && /Still working/.test(refused.error));
+
+  check("on the plain website there is no host", (await run({})) === null);
+  check("the chat says which plugin version it needs when an older one is installed",
+    /Claude Code chat needs version 0\.4\.0 or newer of the BREPcode plugin/.test(HTML));
+  check("an older plugin, which never answers hello, is given four seconds and then left alone",
+    /call\("claude:hello", \{\}, 4000\)\.then\(\(r\) => \(r\?\.ok \? host : null\)\)/.test(src));
+}
+
+console.log("\nnothing leaves the OrcaSlicer tab, which has no Back button\n");
+{
+  // Orca loads every link a plugin page opens IN the tab (PluginPages.cpp,
+  // on_new_window): one click on Discord and BREPcode was gone until restart.
+  const at = HTML.indexOf("const leavesTheTab = (href, target) => {");
+  const src = HTML.slice(at, HTML.indexOf("\n      };", at) + 9).replace(/\r/g, "");
+  check("the link guard was found, inside the Orca-only block", at > 0 && HTML.lastIndexOf("if (orcaTab) {", at) > 0);
+  const leaves = new Function("location", `${src}\n return leavesTheTab;`)({ href: "https://brepcode.com/brep/index.html?host=orca", origin: "https://brepcode.com", pathname: "/brep/index.html" });
+  check("Discord goes to the user's browser", leaves("https://discord.gg/8fjQHDX8PQ", "_blank") === "https://discord.gg/8fjQHDX8PQ");
+  check("...and so does an outside link with no target at all", leaves("https://openrouter.ai/keys", "") === "https://openrouter.ai/keys");
+  check("...and mail", /^mailto:/.test(leaves("mailto:someone@example.com?subject=x", "") || ""));
+  check("...and a page of this site that asks for a new window", leaves("design-help.html", "_blank") === "https://brepcode.com/brep/design-help.html");
+  check("a link within the page stays", leaves("#curves", "") === null && leaves("index.html?m=abc", "") === null);
+  check("a download is not a navigation", leaves("blob:https://brepcode.com/1234", "") === null);
+  check("the rest of brepcode.com is elsewhere too: it has no way back",
+    leaves("/", "") === "https://brepcode.com/" && leaves("/m/abc123", "") === "https://brepcode.com/m/abc123");
+  // ...and the pages that ARE ours carry their own Back and Home, in case one
+  // is ever shown in the tab: Orca gives a plugin no way to draw on a page.
+  for (const [name, file, home] of [["the Design help page", "../viewer/design-help.html", "index.html?host=orca&app=1"],
+    ["a published model's page", "../site/published-page.html", "/brep/index.html?host=orca&app=1"]]) {
+    const page = readFileSync(new URL(file, import.meta.url), "utf8");
+    check(`${name} offers Back and Home inside OrcaSlicer, and only there`,
+      /if \(window\.orca\) \{/.test(page) && page.includes(`const HOME = "${home}";`)
+      && /add\("← Back"[\s\S]{0,120}history\.length > 1 \? history\.back\(\) : location\.assign\(HOME\)/.test(page)
+      && /add\("Home"[\s\S]{0,80}location\.assign\(HOME\)/.test(page));
+  }
+  check("clicks are caught before any other handler, and window.open goes the same way",
+    /document\.addEventListener\("click", \(e\) => \{[\s\S]{0,400}openOutside\(url\);\s*\n\s*\}, true\);/.test(HTML)
+    && /window\.open = \(href, target, \.\.\.rest\) => \{/.test(HTML));
+  check("a plugin too old to open links leaves the address on the clipboard instead",
+    /const t = setTimeout\(\(\) => \{ waitingLinks\.delete\(url\); copy\(\); \}, 2500\);/.test(HTML));
+}
+
+console.log("\nthe chat knows whether an AI is answering\n");
+{
+  check("'Connect an AI' is not offered to someone who has",
+    /const connected = aiConnected\(\);\s*\n\s*for \(const a of actions\) \{\s*\n\s*if \(connected && a\.act === "ai"\) continue;/.test(HTML));
+  check("the opening line names the AI that is connected", /is connected\.<\/b> Tested catalog designs come first/.test(HTML));
+  check("...and is rewritten when that changes, until the conversation starts",
+    /if \(!helloEl\?\.isConnected \|\| chatLog\.length\) return;/.test(HTML)
+    && /updateSpark\(\);\s*\n\s*refreshHello\(\);/.test(HTML));
+  check("the helper still introduces itself when it is alone", /I'm the built-in helper \(no AI, nothing to set up\)/.test(HTML));
+  check("a part that will not build is handed to the connected AI, not to the setup steps",
+    /\["Ask the AI to fix it"\]/.test(HTML));
+  check("Test sends a real message through the chosen provider",
+    /<button id="ai-test-btn"/.test(HTML) && /\$\("ai-test-btn"\)\.addEventListener\("click", testAiConnection\);/.test(HTML));
+  check("...in a conversation of its own, so it never becomes the chat's last one",
+    /resume: null, test: true \}\);/.test(HTML));
 }
 
 console.log(`\n${pass} passed, ${fail} failed\n`);
