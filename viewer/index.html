@@ -31777,7 +31777,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
     // Esc mid-turn puts the part back. Ahead of the focus check below, because
     // clicking a part focuses the editor and a drag is never typing.
     // Esc lets go of a Shift-click selection, wherever the focus is
-    document.addEventListener("keydown", (e) => {
+    window.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && multiSel.size > 1 && !drag && !document.querySelector("#shape-menu.open")) { clearHandles(); hint.innerHTML = "Selection cleared."; }
     }, true);
     document.addEventListener("keydown", (e) => {
