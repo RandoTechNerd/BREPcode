@@ -515,6 +515,33 @@ cpSync("node_modules/brep-io-kernel/LICENSE.md", join(OUT, "vendor/kernel/LICENS
 // to a 404 and the kernel fails to load at all, so this is not optional.
 cpSync("viewer/vendor/kernel/node-module-shim.js", join(OUT, "vendor/kernel/node-module-shim.js"));
 
+// ---- --external-main : the page's own script as a file (desktop build) ----
+// The app's main script is ~1 MB of JavaScript written inline in index.html.
+// An inline script is compiled from scratch on every launch; a script FILE
+// is one V8 can keep the compiled code for (desktop/main.cjs turns the code
+// cache on for app://), so the second launch onwards skips most of that
+// work. Desktop only: there the page and its files always come from the same
+// folder. On the website a page from one deployment can be served beside
+// files from another for a while, and the inline script is what keeps the
+// page and its main script the same build.
+if (process.argv.includes("--external-main")) {
+  const htmlPath = join(OUT, "index.html");
+  const html = readFileSync(htmlPath, "utf8");
+  const open = '<script type="module">';
+  let best = null;
+  for (let at = html.indexOf(open); at >= 0; at = html.indexOf(open, at + 1)) {
+    const end = html.indexOf("</script>", at);
+    if (end < 0) break;
+    if (!best || end - at > best.end - best.at) best = { at, end };
+  }
+  if (!best || best.end - best.at < 200000) throw new Error("--external-main: the page's main module script was not found");
+  const body = html.slice(best.at + open.length, best.end);
+  if (/<\/script/i.test(body)) throw new Error("--external-main: the main script holds a closing script tag");
+  writeFileSync(join(OUT, "app-main.js"), body);
+  writeFileSync(htmlPath, html.slice(0, best.at) + '<script type="module" src="./app-main.js"></script>' + html.slice(best.end + "</script>".length));
+  console.log(`  app-main.js: the page's main script as a file (${(body.length / 1024).toFixed(0)} KB), index.html is now ${((html.length - body.length) / 1024).toFixed(0)} KB`);
+}
+
 // ---- sw.js : the vendor cache (see viewer/sw.js) ----------------------
 // Named for a hash of every file under vendor/, so a build that changes any
 // of them ships a new worker and a fresh cache, and one that changes none
