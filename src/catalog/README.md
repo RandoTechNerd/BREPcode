@@ -61,6 +61,12 @@ A param: `{ default, min, max, unit, label, say, more, less }`.
 edge or corner radius ("round the edges" turns it up), `role: "holes"` for a count
 of screw or drill holes ("add another hole"). Without them the chat falls back to
 a generic fillet / a hole down the middle, which is cruder.
+`fit` marks a dial the user's printer fit sets (src/fit.js, the Fit chip):
+`fit: "H"` (gap of a hinge printed flat), `"V"` (gap of a hinge printed on its
+edge), `"C bar"` / `"C clip"` (the fit card's clip-hinge bar 1-5 and clip 6-10).
+The code line then ends in `(fit V)` and so on; every model placed in the app has
+those numbers set from the user's fit code, and the Fit chip can switch the one
+on screen. Defaults should be the Standard fit (H6 = 0.30, V7 = 0.35, C3-8).
 `fixed: true` keeps a size out of "scale it up" (anything matching a real
 object or a fit: screws, clearances, walls and device sizes are kept by default).
 

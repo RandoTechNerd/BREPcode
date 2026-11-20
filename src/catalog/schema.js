@@ -100,7 +100,9 @@ export function paramLines(family, values) {
     const range = p.unit === "choice" ? `[${p.choices.join(", ")}]`
       : p.step ? `[${p.min}:${p.step}:${p.max}]` : `[${p.min}:${p.max}]`;
     const unit = p.unit === "mm" ? ", mm" : p.unit === "deg" ? ", degrees" : "";
-    return `${decl.padEnd(pad)}// ${range} ${p.label}${unit}`;
+    // a fit tag lets the Fit chip set this number from the user's profile (src/fit.js)
+    const fit = p.fit ? ` (fit ${p.fit})` : "";
+    return `${decl.padEnd(pad)}// ${range} ${p.label}${unit}${fit}`;
   });
 }
 
@@ -138,6 +140,7 @@ export function validateFamily(f, { dslNames = [] } = {}) {
     need(!dslNames.includes(k), `param ${k} shadows the DSL word ${k}()`);
     need(UNITS.includes(p.unit), `param ${k}: unit must be one of ${UNITS.join("/")}`);
     need(typeof p.label === "string" && p.label.length > 2, `param ${k}: label`);
+    if (p.fit != null) need(["H", "V", "C bar", "C clip"].includes(p.fit), `param ${k}: fit must be H, V, "C bar" or "C clip"`);
     if (p.unit === "choice") {
       need(Array.isArray(p.choices) && p.choices.includes(p.default), `param ${k}: default must be one of its choices`);
     } else {
