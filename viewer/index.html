@@ -3518,6 +3518,9 @@
   <div id="ask-pin" class="ask-pin" hidden></div>
   <!-- right-click a shape to swap or colour it -->
   <div id="shape-menu">
+    <!-- several pieces picked with Shift-click: the colour, filament, material,
+         hide and delete rows below act on all of them -->
+    <div class="sm-title" id="sm-multi" hidden></div>
     <!-- the chat, anchored at the right-clicked spot (viewer/selection-context.js) -->
     <button class="sm-item" id="sm-ask" title="Open the chat about this exact spot: the AI is told the point, the face, its edges and the call that made it">Ask about this…</button>
     <button class="sm-item" id="sm-ask-only" hidden title="Open the chat about this exact spot: the AI is told the point, the face, its edges and the call that made it">Ask about only this…</button>
@@ -3569,8 +3572,12 @@
     <button class="sm-item" id="sm-rotate" title="Swap the handles for turning rings. W swaps them back.">
       Rotate this part <kbd>R</kbd>
     </button>
+    <button class="sm-item" id="sm-hide" title="Hides it from view so you can reach what is behind it. Nothing in the code changes, and it still exports.">
+      Hide this part 
+    </button>
+    <button class="sm-item" id="sm-showall" hidden title="Brings back every piece hidden with Hide">Show hidden parts</button>
     <button class="sm-item sm-danger" id="sm-delete" title="Cuts this shape out of the code. Ctrl+Z brings it back.">
-      Delete this part <kbd>Del</kbd>
+      <span id="sm-delete-label">Delete this part</span> <kbd>Del</kbd>
     </button>
   </div>
   <div id="yn-ask" role="dialog" aria-modal="true" aria-labelledby="yn-head">
@@ -9550,23 +9557,27 @@
       }
       recolorMeshes();
       noteColourOverride();
-      partPending = { part, look: { ...(partPending?.part === part ? partPending.look : {}), ...look } };
+      // one entry per part: several parts picked together (Shift-click) are
+      // all written in the same step
+      partPending ??= new Map();
+      partPending.set(part, { ...(partPending.get(part) || {}), ...look });
       clearTimeout(partTimer);
       partTimer = setTimeout(writePartLook, 350);
     }
     function writePartLook() {
-      const p = partPending;
+      const pend = partPending;
       partPending = null;
-      if (!p) return;
+      if (!pend?.size) return;
       let next = code.value;
-      for (const [prop, value] of Object.entries(p.look)) next = codemap.setPartProp(next, p.part, prop, value ?? null) ?? next;
+      for (const [part, look] of pend) for (const [prop, value] of Object.entries(look)) next = codemap.setPartProp(next, part, prop, value ?? null) ?? next;
+      const p = { parts: [...pend.keys()] };
       if (next === code.value) return;
       pushHistory(code.value);
       code.value = next;
       pushHistory();
       // the code holds it now; the on-screen overrides would hide its next edit
       rebuild().then(() => {
-        for (const fid of partFids(p.part)) { delete featureColors[fid]; delete featureFinish[fid]; }
+        for (const part of p.parts) for (const fid of partFids(part)) { delete featureColors[fid]; delete featureFinish[fid]; }
         recolorMeshes();
         noteColourOverride();
       }).catch(() => {});
@@ -9575,13 +9586,41 @@
     // to write, the piece's own call (setShapeColor / setShapeFinish) otherwise.
     // A colour picked on a part that has a material clears the material, or
     // the colour would not show (a material wins over a colour).
+    // The pieces a menu pick applies to: every piece of a Shift-click
+    // selection when the right-clicked one is in it, else just that one. Each
+    // comes with the assembly part it belongs to (or null).
+    const partOfFid = (fid) => {
+      if (!asm.active) return null;
+      const m = modelGroup.children.find((o) => o.userData.featureId === fid && o.userData.asm != null);
+      return m ? asm.instances[m.userData.asm]?.name ?? null : null;
+    };
+    const menuTargets = () => (multiSel.size > 1 && multiSel.has(shapeMenuFid) ? [...multiSel] : shapeMenuFid ? [shapeMenuFid] : []);
     function menuColor(hex) {
       if (!shapeMenuFid) return;
+      if (multiSel.size > 1 && multiSel.has(shapeMenuFid)) {
+        const parts = new Set();
+        for (const fid of menuTargets()) {
+          const part = partOfFid(fid);
+          if (partWritable(part)) { if (!parts.has(part)) { parts.add(part); queuePartLook(part, hex ? { color: hex, finish: null } : { color: null }); } }
+          else setShapeColor(fid, hex);
+        }
+        return;
+      }
       if (partWritable(shapeMenuPart)) queuePartLook(shapeMenuPart, hex ? { color: hex, finish: null } : { color: null });
       else setShapeColor(shapeMenuFid, hex);
     }
     function menuFinish(name) {
       if (!shapeMenuFid) return false;
+      if (multiSel.size > 1 && multiSel.has(shapeMenuFid)) {
+        const parts = new Set();
+        let written = lastLang === "brepscript";
+        for (const fid of menuTargets()) {
+          const part = partOfFid(fid);
+          if (partWritable(part)) { if (!parts.has(part)) { parts.add(part); queuePartLook(part, { finish: name || null }); } }
+          else { setShapeFinish(fid, name || null); written = written && !!featureMap?.[fid]; }
+        }
+        return written;
+      }
       if (partWritable(shapeMenuPart)) { queuePartLook(shapeMenuPart, { finish: name || null }); return true; }
       setShapeFinish(shapeMenuFid, name || null);
       return lastLang === "brepscript" && !!featureMap?.[shapeMenuFid];
@@ -9754,8 +9793,15 @@
     $("sm-delete").addEventListener("click", () => {
       const fid = shapeMenuFid;
       shapeMenu.classList.remove("open");
-      if (fid) deletePart(fid);
+      if (fid && multiSel.size > 1 && multiSel.has(fid)) deleteParts([...multiSel]);
+      else if (fid) deletePart(fid);
     });
+    $("sm-hide").addEventListener("click", () => {
+      const fids = menuTargets();
+      shapeMenu.classList.remove("open");
+      hideParts(fids);
+    });
+    $("sm-showall").addEventListener("click", () => { shapeMenu.classList.remove("open"); showAllParts(); });
     $("mat-autocolor").addEventListener("click", autoColorAll);
     $("mat-clearcolor").addEventListener("click", () => {
       for (const k of Object.keys(featureColors)) delete featureColors[k];
@@ -10037,6 +10083,15 @@
       if (!hit?.object.userData.featureId) { shapeMenu.classList.remove("open"); return; }
       askHit = { hit, ray: raycaster.ray.direction.clone() };
       paintAskRows();
+      {
+        const many = multiSel.size > 1 && multiSel.has(hit.object.userData.featureId) ? multiSel.size : 0;
+        $("sm-multi").hidden = !many;
+        $("sm-multi").textContent = many ? `${many} pieces selected: colour, filament, hide and delete apply to all of them` : "";
+        $("sm-delete-label").textContent = many ? `Delete these ${many} parts` : "Delete this part";
+        $("sm-hide").firstChild.textContent = many ? `Hide these ${many} parts ` : "Hide this part ";
+        $("sm-showall").hidden = !hiddenFids.size;
+        $("sm-rotate").hidden = !!many;
+      }
       shapeMenuFid = hit.object.userData.featureId;
       // in an assembly, the PART this piece belongs to: its look is written on
       // the part's entry in the code (writePartLook)
@@ -12842,6 +12897,7 @@ ${c.after}`;
         : `<b>${spec.sig}</b> — ${spec.hint}`;
     }
     function updateHint() {
+      if (multiSel.size > 1) return;   // the hint is saying what a multi selection does
       const pos = code.selectionStart, text = code.value;
 
       // Caret inside an enumerated value: show the whole set, so the options
@@ -14063,7 +14119,11 @@ ${joined}${SITE_TAIL}`), joined);
         lastTrace = trace;
         updateDims();
         // keep the selection's handles alive across rebuilds (ids are stable)
-        if (selected) spawnHandles(selected.fid);
+        if (multiSel.size > 1) showMulti();
+        else if (selected) spawnHandles(selected.fid);
+        // pieces hidden with Hide stay hidden while their call is still there
+        for (const f of [...hiddenFids]) if (!featureMap?.[f]) hiddenFids.delete(f);
+        applyHidden();
         designUI?.refresh();  // model browser + timeline, against the new map
         refreshSplit();       // redraw the stretch() cut plane against new bounds
         refreshOutlines();    // and re-trace the CAD edges on the new geometry
@@ -14381,9 +14441,9 @@ ${joined}${SITE_TAIL}`), joined);
         m.linewidth = width;
         if (w && h) m.resolution.set(w, h);
       }
-      const ids = new Set(patternIds(fid));
+      const ids = new Set(multiSel.size > 1 ? [...multiSel].flatMap((f) => patternIds(f)) : patternIds(fid));
       for (const m of modelGroup.children) {
-        if (!ids.has(m.userData.featureId) || !m.geometry) continue;
+        if (!ids.has(m.userData.featureId) || !m.geometry || !m.visible) continue;
         const edges = new THREE.EdgesGeometry(m.geometry, 20);
         const geo = new LineSegmentsGeometry().fromEdgesGeometry(edges);
         edges.dispose();
@@ -14597,6 +14657,55 @@ ${joined}${SITE_TAIL}`), joined);
     };
 
     let selected = null;   // { fid }
+    // SEVERAL PIECES AT ONCE. Shift-click adds a piece to the selection (or
+    // takes it off). With more than one picked, `selected` is the last one
+    // added and multiSel holds them all: a drag on any of them moves them
+    // together (one translate each, written in one undo step), and the
+    // right-click menu's colour, filament, material, hide and delete act on
+    // every one. The resize dots and turning rings are per piece, so they are
+    // not drawn for a multi selection. Esc, a click on empty space or a plain
+    // click on a piece goes back to one.
+    const multiSel = new Set();
+    const hiddenFids = new Set();    // pieces hidden from view with Hide (view only; they still export)
+    function showMulti() {
+      const keep = [...multiSel].filter((f) => featureMap?.[f]);
+      clearHandles();
+      if (keep.length < 2) { if (keep[0]) selectFeature(keep[0]); return; }
+      for (const f of keep) multiSel.add(f);
+      selected = { fid: keep[keep.length - 1] };
+      highlightMeshesOf(selected.fid);
+      hint.innerHTML = `<b>${keep.length} pieces selected.</b> Drag one to move them together (Shift-drag: up and down). Right-click for colour, filament, hide or delete on all of them. <b>Shift-click</b> adds or removes a piece, <b>Esc</b> clears.`;
+    }
+    function toggleMulti(fid) {
+      if (!featureMap?.[fid] || mapText !== code.value) return false;
+      if (!multiSel.size && selected?.fid) multiSel.add(selected.fid);
+      if (multiSel.has(fid)) multiSel.delete(fid); else multiSel.add(fid);
+      if (multiSel.size === 0) { clearHandles(); return true; }
+      showMulti();
+      return true;
+    }
+    function applyHidden() {
+      if (!hiddenFids.size) return;
+      for (const m of modelGroup.children) if (hiddenFids.has(m.userData.featureId)) m.visible = false;
+    }
+    function hideParts(fids) {
+      if (!fids.length) return;
+      for (const f of fids) for (const id of patternIds(f)) hiddenFids.add(id);
+      clearHandles();
+      applyHidden();
+      try { refreshOutlines(); syncCutCaps(); } catch { /* before the cut view exists */ }
+      hint.innerHTML = `Hid <b>${fids.length} piece${fids.length > 1 ? "s" : ""}</b> (view only: the code and the export still have ${fids.length > 1 ? "them" : "it"}). Right-click the model › <b>Show hidden parts</b> to bring ${fids.length > 1 ? "them" : "it"} back.`;
+    }
+    function showAllParts() {
+      if (!hiddenFids.size) return;
+      const ids = new Set(hiddenFids);
+      hiddenFids.clear();
+      for (const m of modelGroup.children) if (ids.has(m.userData.featureId)) m.visible = true;
+      // an assembly part switched off in the Parts card stays off
+      try { asm.applyExplode?.(); } catch { /* no assembly */ }
+      try { refreshOutlines(); syncCutCaps(); } catch { /* before the cut view exists */ }
+      hint.innerHTML = "Every hidden piece is back.";
+    }
 
     // One handle: a dot (face look for the grabber materials, corner look for
     // the balls) on an invisible hit sphere carrying the handle data. `dirs`
@@ -14615,6 +14724,7 @@ ${joined}${SITE_TAIL}`), joined);
 
     function clearHandles() {
       selected = null;
+      multiSel.clear();
       designUI?.onSelect(null);
       clearHighlight();
       clearEmphasis();
@@ -15144,6 +15254,7 @@ ${joined}${SITE_TAIL}`), joined);
       }
       try { syncCutCaps(); } catch { /* before the cut view exists */ }
       try { syncSkin(); } catch { /* before the model exists */ }
+      applyHidden();
       refreshHighlight();
     }
 
@@ -17236,11 +17347,32 @@ ${joined}${SITE_TAIL}`), joined);
         hint.innerHTML = `That shape is made inside <code>${mm.shared}()</code> and cannot be traced to one call of it, so a drag would move every shape it makes. Move it in the code.`;
         return;
       }
-      const { span, isCutter, meshes: dragMeshes } = mm;
+      let { span, isCutter, meshes: dragMeshes } = mm;
+      // Several pieces picked and this is one of them: they all move. Each
+      // keeps its own span (its translate is written on release); a piece
+      // inside another picked one (a hole in a picked plate) rides with it.
+      let spans = null;
+      if (multiSel.size > 1 && multiSel.has(fid)) {
+        const all = [];
+        for (const f of multiSel) {
+          const m2 = f === fid ? mm : moveMembersOf(f);
+          if (m2.shared || !m2.span) continue;
+          if (all.some((x) => x.span.start === m2.span.start && x.span.end === m2.span.end)) continue;
+          all.push(m2);
+        }
+        const outer = all.filter((a) => !all.some((b) => b !== a && b.span.start <= a.span.start && b.span.end >= a.span.end));
+        if (outer.length > 1) {
+          spans = outer.map((o) => o.span);
+          const solid = outer.filter((o) => !o.isCutter), cut = outer.filter((o) => o.isCutter);
+          dragMeshes = [...new Set(solid.flatMap((o) => o.meshes))];
+          isCutter = cut.length > 0;
+          var cutMeshes = [...new Set(cut.flatMap((o) => o.meshes))];
+        }
+      }
       let ghosts = null;
       if (isCutter) {
         ghosts = [];
-        for (const m of dragMeshes) {
+        for (const m of (spans ? cutMeshes : dragMeshes)) {
           const g = new THREE.Mesh(m.geometry, cutterGhostMat);
           g.position.copy(m.position);
           g.quaternion.copy(m.quaternion);
@@ -17251,12 +17383,12 @@ ${joined}${SITE_TAIL}`), joined);
         }
       }
       drag = {
-        mode: "move", fid, site, span,
+        mode: "move", fid, site, span, spans,
         start: point.clone(),
         planeZ: point.z,
         // the screen plane's normal, for a free move
         free: free ? camera.getWorldDirection(new THREE.Vector3()).negate() : null,
-        meshes: ghosts ? [] : dragMeshes,   // the model itself stays put for a cutter
+        meshes: ghosts && !spans ? [] : dragMeshes,   // the model itself stays put for a cutter
         ghosts,
         origins: ghosts ? ghosts.map((g) => g.position.clone()) : null,
         delta: new THREE.Vector3(),
@@ -17600,6 +17732,8 @@ ${joined}${SITE_TAIL}`), joined);
         if (!p) return;
         delta = p.sub(drag.start);
       } else if (e.shiftKey) {
+        // a Shift-click is a pick: it takes a real pull before it is a move
+        if (!drag.moved && downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 6) return;
         // vertical: move in Z only, from screen-Y motion
         const rect = renderer.domElement.getBoundingClientRect();
         const per = (downAt ? (downAt[1] - e.clientY) : 0) / rect.height;
@@ -17930,7 +18064,17 @@ ${joined}${SITE_TAIL}`), joined);
       } else {
         // drill point / fold into a translate() / wrap in one: design-move.js,
         // shared with Design mode's gizmo
-        const moved = moveText(text, drag.span, drag.delta);
+        // several pieces: one move each, last in the text first, so the
+        // spans before it are still where the map says
+        let moved;
+        if (drag.spans) {
+          let t = text, any = false;
+          for (const sp of [...drag.spans].sort((a, b) => b.start - a.start)) {
+            const r = moveText(t, sp, drag.delta);
+            if (r.how !== "none") { t = r.next; any = true; }
+          }
+          moved = { how: any ? "wrap" : "none", next: t };
+        } else moved = moveText(text, drag.span, drag.delta);
         if (moved.how === "none") { clearDragPreview(); return; }
         next = moved.next;
         if (moved.how === "drill") {
@@ -18106,6 +18250,12 @@ ${joined}${SITE_TAIL}`), joined);
       // pointerdown meant the press that STARTS an orbit deselected the part
       // before the drag had even happened: pick a shape, go to turn the view,
       // and its handles vanished under your hand.
+      // Shift-click adds the piece to the selection or takes it off; on empty
+      // space it keeps what is picked (a slip should not lose six picks)
+      if (e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (hit && toggleMulti(hit.object.userData.featureId)) return;
+        if (!hit && multiSel.size > 1) return;
+      }
       if (!hit) { clearHandles(); return; }
       if (selectFeature(hit.object.userData.featureId) && hit.object.userData.faceName) {
         designUI?.pickFace(hit.object, hit.point);
@@ -18166,8 +18316,34 @@ ${joined}${SITE_TAIL}`), joined);
       if (!selected || !featureMap || mapText !== code.value) return null;
       return featureMap[selected.fid] || null;
     }
+    // Several pieces in one step: each cut is worked out against the text as
+    // the cuts after it left it (last in the text first), and one Undo brings
+    // them all back.
+    function deleteParts(fids) {
+      if (!featureMap || mapText !== code.value) return false;
+      const sites = fids.map((f) => featureMap[f]).filter(Boolean).sort((a, b) => b.start - a.start);
+      const before = code.value;
+      let text = before, done = 0, refused = "", floor = Infinity;
+      for (const site of sites) {
+        if (site.end > floor) continue;                 // already inside something cut
+        const cut = deletionSpan(text, site);
+        if (cut.refuse) { refused = cut.refuse; continue; }
+        text = text.slice(0, cut.start) + text.slice(cut.end);
+        floor = cut.start; done++;
+      }
+      if (!done) { hint.innerHTML = refused || "Those pieces do not map back to calls in the code, so remove them in the editor."; return true; }
+      clearHandles();
+      shapeMenu.classList.remove("open");
+      pushHistory(before);
+      code.value = text;
+      code.dispatchEvent(new Event("input"));
+      pushHistory();
+      hint.innerHTML = `Deleted <b>${done} piece${done > 1 ? "s" : ""}</b>.${refused ? " " + refused : ""} <b>Ctrl+Z</b> or Undo brings ${done > 1 ? "them" : "it"} back.`;
+      return true;
+    }
     function deletePart(fid = selected?.fid) {
       if (!fid) return false;
+      if (multiSel.size > 1 && multiSel.has(fid)) return deleteParts([...multiSel]);
       const site = (featureMap && mapText === code.value) ? featureMap[fid] : null;
       if (!site) {
         hint.innerHTML = "Can't delete that piece from here: it doesn't map back to one call in the code (a loop, helper or module made it), so remove it in the editor.";
@@ -18322,6 +18498,7 @@ ${joined}${SITE_TAIL}`), joined);
       /^-?\d+(?:\.\d+)?$/.test(code.value.slice(code.selectionStart, code.selectionEnd));
 
     function highlightFromCaret() {
+      if (multiSel.size > 1) return;     // several pieces are picked: the caret does not collapse them to one
       const fid = featureIdAtCaret();
       if (!fid) return;
       if (!selected || selected.fid !== fid) spawnHandles(fid);
@@ -28942,6 +29119,8 @@ let SIMPLIFY_TARGET = 10000;
       return SC.forAgent(selCtx);
     };
     window.brepscript.askSpots = () => askSpots.length;
+    // the pieces picked (Shift-click), and the ones hidden with Hide
+    window.brepscript.selection = () => ({ primary: selected?.fid ?? null, fids: multiSel.size > 1 ? [...multiSel] : selected ? [selected.fid] : [], hidden: [...hiddenFids] });
     window.brepscript.selectionContext = () => (selCtx ? SC.forAgent(SC.relocate(selCtx, code.value)) : null);
     window.brepscript.clearSelectionContext = () => clearSelection();
     // where a world point lands on screen (client px): for tests that click on geometry
@@ -31370,6 +31549,10 @@ ${SC.describeSelectionContext(anchor)}` : "");
     }));
     // Esc mid-turn puts the part back. Ahead of the focus check below, because
     // clicking a part focuses the editor and a drag is never typing.
+    // Esc lets go of a Shift-click selection, wherever the focus is
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && multiSel.size > 1 && !drag && !document.querySelector("#shape-menu.open")) { clearHandles(); hint.innerHTML = "Selection cleared."; }
+    }, true);
     document.addEventListener("keydown", (e) => {
       if (e.key !== "Escape" || drag?.mode !== "rotate") return;
       e.preventDefault();
