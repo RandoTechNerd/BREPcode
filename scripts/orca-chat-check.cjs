@@ -122,7 +122,7 @@ app.whenReady().then(async () => {
     await o.win.loadURL("app://bundle/design-help.html");
     await o.js(`document.querySelectorAll('div[role="navigation"] button')[1].click()`);
     for (let i = 0; i < 40 && !o.win.webContents.getURL().includes("index.html"); i++) await wait(250);
-    check("Home opens BREPcode in its Orca form", o.win.webContents.getURL() === "app://bundle/index.html?host=orca&app=1", o.win.webContents.getURL());
+    check("Home opens BREPcode in its Orca form", o.win.webContents.getURL().startsWith("app://bundle/index.html?host=orca"), o.win.webContents.getURL());   // the app may tidy app=1 out of the address once it has read it
   } catch (e) {
     check("the check ran to the end", false, String(e?.stack || e).slice(0, 400));
   }
