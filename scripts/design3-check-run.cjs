@@ -893,28 +893,44 @@ module.exports = app.whenReady().then(async () => {
     await run(`document.querySelector("#dz-explode .x").click()`);
     await wait(300);
 
-    say("\nOrbit: no swivel at the top");
-    await run(`(() => { const { camera, controls } = brepscript; controls.target.set(30, 20, 24); camera.position.set(30, 20.001, 200); camera.up.set(0, 1, 0); controls.update(); })()`);
+    say("\nOrbit: a sideways drag turns the part, never spins it flat");
     await run(`document.querySelector('#dz-bar [data-tool="select"]').click()`);
-    const view = () => run(`(() => { const { camera, controls, THREE } = brepscript; const L = controls.target.clone().sub(camera.position).normalize();
-      const a = new THREE.Vector3(30, 20, 24).project(camera), z = new THREE.Vector3(30, 20, 34).project(camera);
-      return { lookZ: L.z, zUp: Math.atan2(z.y - a.y, z.x - a.x) * 180 / Math.PI }; })()`);
+    const place = (tiltDeg) => run(`(() => { const { camera, controls } = brepscript; const t = ${tiltDeg} * Math.PI / 180;
+      controls.target.set(30, 20, 24); camera.position.set(30, 20 - 180 * Math.cos(t), 24 + 180 * Math.sin(t)); camera.up.set(0, 0, 1); controls.update(); })()`);
+    // the camera's frame: where it looks, and which way is up the screen
+    const frame = () => run(`(() => { const { camera, controls, THREE } = brepscript; const L = controls.target.clone().sub(camera.position).normalize();
+      const U = camera.up.clone().addScaledVector(L, -camera.up.dot(L)).normalize(); const R = L.clone().cross(U);
+      return { L: L.toArray(), U: U.toArray(), R: R.toArray(), roll: Math.atan2(R.z, U.z) * 180 / Math.PI }; })()`);
+    // how much of the turn between two frames was a flat spin about the line of sight (0 none, 1 all)
+    const flatSpin = (a, b) => {
+      const M = [0, 1, 2].map((i) => [0, 1, 2].map((j) => b.R[i] * a.R[j] + b.U[i] * a.U[j] + b.L[i] * a.L[j]));
+      const ax = [M[2][1] - M[1][2], M[0][2] - M[2][0], M[1][0] - M[0][1]], n = Math.hypot(...ax) || 1;
+      return Math.abs(ax[0] * a.L[0] + ax[1] * a.L[1] + ax[2] * a.L[2]) / n;
+    };
     const orbit = async (from, to) => {
       await mouse("mouseMove", from[0], from[1]); await mouse("mouseDown", from[0], from[1]);
       for (let k = 1; k <= 10; k++) await mouse("mouseMove", from[0] + (to[0] - from[0]) * k / 10, from[1] + (to[1] - from[1]) * k / 10);
       await mouse("mouseUp", to[0], to[1]); await wait(300);
     };
-    const ov0 = await view();
-    await orbit([420, 820], [540, 820]);
-    const ov1 = await view();
-    check("looking straight down, a sideways drag tumbles the part (the view tilts) instead of spinning it flat", ov1.lookZ > ov0.lookZ + 0.1, JSON.stringify([ov0, ov1]));
-    check("…and the part stays upright (world Z up the screen, within 15°)", Math.abs(ov1.zUp - 90) < 15, JSON.stringify(ov1));
-    await orbit([420, 880], [420, 760]);
-    const ov2 = await view();
-    check("tilted back to the side: Z straight up the screen (level, no roll left over)", Math.abs(ov2.zUp - 90) < 2, JSON.stringify(ov2));
-    await orbit([420, 820], [560, 820]);
-    const ov3 = await view();
-    check("…and from the side a sideways drag is the turntable (still level)", Math.abs(ov3.zUp - 90) < 2, JSON.stringify(ov3));
+    for (const tiltDeg of [50, 60, 75, 89]) {
+      await place(tiltDeg);
+      const f0 = await frame();
+      await orbit([540, 820], [420, 820]);
+      const f1 = await frame();
+      check(`tilted ${tiltDeg}°, a sideways drag turns the part about the screen's vertical (no flat spin)`, flatSpin(f0, f1) < 0.1, flatSpin(f0, f1).toFixed(3));
+    }
+    await place(29);
+    await orbit([420, 820], [700, 820]);
+    const fl = await frame();
+    check("from the side a sideways drag is the turntable (Z stays straight up the screen)", Math.abs(fl.roll) < 1, JSON.stringify(fl.roll));
+    await place(89);
+    await orbit([540, 820], [420, 820]);
+    await orbit([420, 760], [420, 880]);
+    const fr = await frame();
+    await run(`document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Home", bubbles: true }))`);
+    await wait(900);
+    const fh = await frame();
+    check("a view tumbled over the top stays as left (no levelling spin), and Home stands it up", Math.abs(fr.roll) > 20 && Math.abs(fh.roll) < 1, JSON.stringify([fr.roll, fh.roll]));
 
     say("\nWindows and the look");
     await run(`document.getElementById("open-btn").click()`);

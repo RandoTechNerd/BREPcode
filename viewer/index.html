@@ -6131,16 +6131,26 @@
       // last known one until the view is clearly one way up
       if (Math.abs(camera.up.z) > 0.02) spinSign = camera.up.z > 0 ? 1 : -1;
       spinUp.set(0, 0, spinSign);
-      // NO SWIVEL AT THE TOP. Looking (nearly) straight down or up, a turn
-      // about world Z only spins the picture flat on the screen: the part
-      // swivelled clockwise under a sideways drag instead of turning. So as
-      // the view nears a pole the sideways axis slides from world Z to the
-      // screen's own vertical (camera.up), and the drag tumbles the part
-      // round as it does from the side. Level views are the turntable as
-      // before; the blend runs from 55° to 80° of tilt.
+      // NO FLAT SPIN. Seen from above, a turn about world Z mostly swirls the
+      // picture flat on the screen (at 50 degrees of tilt, three quarters of
+      // it), when the drag was asking the part to turn. So the sideways axis
+      // slides from world Z to the screen's own vertical (camera.up) as the
+      // view tilts: a turntable up to 30 degrees, a trackball from 50.
+      //
+      // The trackball rolls the picture (world Z stops pointing up the
+      // screen), and the only way to undo a roll is to spin the picture flat,
+      // which is the very thing being avoided. Levelling on every mouse move
+      // did exactly that: from 45 to 70 degrees it fought the blend and put
+      // the swirl straight back. So a rolled view now STAYS rolled and keeps
+      // turning about the screen's vertical at any tilt; Home and the view
+      // cube stand it up again. Only a roll too small to see (under ~10
+      // degrees, in a near-level view) is eased out, spread over the drag, so
+      // ordinary orbiting from the side never drifts off level.
       const steep = Math.abs(look.z);
-      const w0 = Math.min(1, Math.max(0, (steep - 0.82) / (0.985 - 0.82)));
-      const w = w0 * w0 * (3 - 2 * w0);
+      const ramp = (v, a, b) => { const t = Math.min(1, Math.max(0, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+      const levelUp = new THREE.Vector3(0, 0, spinSign).addScaledVector(look, -look.z * spinSign);
+      const roll = levelUp.lengthSq() > 1e-6 ? camera.up.angleTo(levelUp.normalize()) : Math.PI / 2;
+      const w = Math.max(ramp(steep, 0.5, 0.766), ramp(roll, 0.17, 0.4));
       if (w > 0) spinUp.multiplyScalar(1 - w).addScaledVector(camera.up, w).normalize();
       turn(spinUp, -dx * k);
       // tilt about the camera's own right-hand axis, with no clamp
@@ -6150,15 +6160,11 @@
         right.normalize();
         turn(right, -dy * k);
       }
-      // ...and level again: a tumble near the top leaves the picture rolled
-      // (world Z no longer straight up the screen). Away from the pole the up
-      // vector eases back to world Z as it was (the same sign, so a view
-      // rolled over the top stays the way up it is); right at the pole,
-      // where "up" has no direction to level to, it is left alone.
       if (w < 1) {
         look.copy(controls.target).sub(camera.position).normalize();
-        const level = new THREE.Vector3(0, 0, spinSign).addScaledVector(look, -look.z * spinSign);
-        if (level.lengthSq() > 1e-6) camera.up.lerp(level.normalize(), 1 - w);
+        levelUp.set(0, 0, spinSign).addScaledVector(look, -look.z * spinSign);
+        const ease = (1 - w) * (1 - Math.exp(-Math.hypot(dx, dy) / 40));
+        if (levelUp.lengthSq() > 1e-6) camera.up.lerp(levelUp.normalize(), ease);
       }
       camera.up.normalize();
       controls.update();
@@ -31323,37 +31329,11 @@ ${SC.describeSelectionContext(anchor)}` : "");
     };
 
     // WebMCP: the same tools, offered to an AI agent working IN the browser
-    // (document.modelContext, a W3C community draft; a Chrome origin trial in
-    // 2026). The desktop app reaches Claude Code / Claude Desktop through
-    // agent/mcp-server.mjs; this is the web page's equivalent, so a browser
-    // agent can call set_code instead of typing into the editor. As of mid
-    // 2026 no mainstream agent calls these yet, so it is feature-detected and
-    // costs nothing where it is missing. Descriptions match the MCP server's.
-    {
-      const mc = document.modelContext || navigator.modelContext;
-      if (mc?.registerTool) {
-        const S = { type: "string" };
-        const tools = [
-          ["get_state", "What is in the BREPcode editor right now: the code, the model name, the build status and message, the model's size in mm, the named parameters with their values, and selection: the spot the user right-clicked to ask about (point, normal, face, edges, the call that made it and its body), or null. Call this first, and again after the user may have typed.", {}, [], true],
-          ["set_code", "Replace the editor's contents and build it: the model on screen changes. Returns get_state's fields; status.kind 'err' means the build FAILED and status.text says why. Goes through the undo stack, so the user can Ctrl+Z it. Source can be BREPcode DSL, OpenSCAD or JSCAD, in millimetres.", { code: { ...S, description: "the complete new source" }, name: { ...S, description: "optional model name, used for exported filenames" } }, ["code"]],
-          ["edit_code", "Change part of the editor's code without rewriting it: exact find-and-replace edits, applied in order, then a build. Prefer this to set_code for changes to an existing model. Each 'old' must match the current code exactly once, or nothing changes and the error says why. Returns get_state's fields plus edited. Undoable.", { edits: { type: "array", minItems: 1, items: { type: "object", properties: { old: { ...S, description: "exact text in the editor now" }, new: { ...S, description: "its replacement" } }, required: ["old", "new"] } } }, ["edits"]],
-          ["build", "Rebuild whatever is in the editor now, without changing it.", {}, []],
-          ["set_param", "Turn one of the model's named parameters (the sliders the user sees) and rebuild. Cheaper than rewriting the source for a dimension change.", { name: { ...S, description: "the parameter name from get_state.params" }, value: { description: "the new value" } }, ["name", "value"]],
-          ["set_view", "Point the camera at a named angle.", { view: { ...S, enum: ["home", "top", "front", "right", "left", "up", "down", "opposite"] } }, ["view"]],
-          ["fit", "Frame the model in the viewport.", {}, []],
-        ];
-        for (const [name, description, properties, required, readOnly] of tools) {
-          try {
-            Promise.resolve(mc.registerTool({
-              name, description,
-              inputSchema: { type: "object", properties, required },
-              ...(readOnly ? { annotations: { readOnlyHint: true } } : {}),
-              execute: async (input) => JSON.stringify(await window.__brepAgent.run({ ...(input || {}), action: name })),
-            })).catch(() => { /* an older or stricter draft: the page works the same without it */ });
-          } catch { /* ditto */ }
-        }
-      }
-    }
+    // (viewer/webmcp.js). Feature-detected: where the browser has no
+    // document.modelContext this registers nothing and costs one small file.
+    import("./webmcp.js").then(({ offerTools }) => {
+      window.__brepWebMCP = offerTools(document.modelContext || navigator.modelContext, window.__brepAgent.run);
+    }).catch(() => { /* the page works the same without it */ });
 
     // A share link and a handoff both carry their own model, so both must be
     // checked BEFORE the default build — otherwise the visitor watches a

@@ -164,7 +164,9 @@ const CSS = `
 #bcshelf .sh-threads .hot { stroke: rgba(255,255,255,.42); }
 #bcshelf .sh-threads2 { position: absolute; left: 0; top: 0; width: 100%; height: 100%; z-index: 6; pointer-events: none; overflow: visible; }
 #bcshelf .sh-threads2 line { stroke: rgba(255,255,255,.42); stroke-width: 1; transition: opacity .35s; }
-#bcshelf.narrow .sh-threads, #bcshelf.narrow .sh-threads2 { display: none; }
+#bcshelf.narrow .sh-threads2 { display: none; }
+#bcshelf.narrow .sh-threads path { stroke: rgba(180,200,255,.15); }
+#bcshelf.narrow.rows .sh-threads { display: none; }
 
 #bcshelf .ball { position: absolute; left: 0; top: 0; border-radius: 50%; cursor: pointer; transition: transform .5s cubic-bezier(.3,1.25,.5,1), opacity .35s, filter .35s;
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.25), inset -10px -14px 30px rgba(0,0,0,.35), 0 10px 40px rgba(0,0,0,.45); }
@@ -220,8 +222,16 @@ const CSS = `
 #bcshelf .hub .bub { position: relative; margin: 12px auto 0; width: max-content; max-width: 260px; background: #f3f7ff; color: #0b1220; padding: 7px 12px;
   border-radius: 12px; font-size: 12.5px; font-weight: 600; }
 #bcshelf .hub .bub::before { content: ""; position: absolute; left: 50%; top: -6px; margin-left: -6px; border: 6px solid transparent; border-top: 0; border-bottom-color: #f3f7ff; }
-#bcshelf.narrow .hub .bw { height: 70px; } #bcshelf.narrow .hub .bw img { max-height: 70px; }
-#bcshelf.narrow .ball .lbl { width: 90px; font-size: 11.5px; transform: translate(-50%, 5px); }
+/* a phone: he is small in the middle of the web, so every ball fits on the one screen */
+#bcshelf.narrow .hub .bw { height: 56px; } #bcshelf.narrow .hub .bw img { max-height: 56px; max-width: 120px; }
+#bcshelf.narrow .hub .t { font-size: 16px; margin-top: 1px; } #bcshelf.narrow .hub .s { font-size: 11px; line-height: 1.25; }
+#bcshelf.narrow .hub .bub { max-width: 100%; margin-top: 8px; }
+#bcshelf.narrow.tight .hub .s { display: none; }   /* a short phone: his two rows hold him, the title and the bubble */
+#bcshelf.narrow.rows .hub .bw { height: 70px; } #bcshelf.narrow.rows .hub .bw img { max-height: 70px; }
+#bcshelf.narrow .ball:active { filter: brightness(1.2); }
+#bcshelf.narrow .ball .back { display: none; }
+#bcshelf.narrow.listing .sh-stage { overflow: hidden; }
+#bcshelf.narrow .ball .lbl { width: var(--lw, 90px); font-size: 11.5px; transform: translate(-50%, 5px); }
 #bcshelf.narrow .ball .lbl small { font-size: 10px; }
 
 #bcshelf .node { position: absolute; left: 0; top: 0; z-index: 8; width: 0; height: 0; transition: transform .5s cubic-bezier(.25,1.3,.45,1), opacity .3s; opacity: 0; pointer-events: none; }
@@ -278,6 +288,22 @@ const CSS = `
 #bcshelf .row .op { margin-left: auto; flex: none; color: #3cc8bd; font-weight: 700; font-size: 12.5px; opacity: 0; transition: opacity .15s; }
 #bcshelf .row:hover .op, #bcshelf .row.hover .op, #bcshelf .row:focus-visible .op { opacity: 1; }
 #bcshelf .sh-empty { color: var(--dim); padding: 12px 4px; }
+/* a phone: the list is the whole screen under a strip with the way back and the ball. Rows are
+   thumb-sized, the drawing is bigger, and a chevron stands in for the hover-only "Open" */
+#bcshelf.narrow .sh-list { bottom: 0; padding: 0 2px calc(24px + env(safe-area-inset-bottom, 0px)); overscroll-behavior: contain; -webkit-overflow-scrolling: touch; scrollbar-width: none; }
+#bcshelf.narrow .sh-list::-webkit-scrollbar { display: none; }
+#bcshelf.narrow .sh-list h2 { margin: 0 0 1px; font-size: 21px; }
+#bcshelf.narrow .sh-list .lc { margin-bottom: 10px; font-size: 12.5px; }
+#bcshelf.narrow .row { gap: 12px; min-height: 72px; padding: 8px 6px 8px 8px; margin-bottom: 8px; -webkit-tap-highlight-color: transparent; }
+#bcshelf.narrow .row:active { background: rgba(255,255,255,.13); border-color: rgba(255,255,255,.25); }
+#bcshelf.narrow .row > span:nth-child(2) { flex: 1; min-width: 0; }
+#bcshelf.narrow .row .rt { width: 56px; height: 56px; border-radius: 15px; }
+#bcshelf.narrow .row .rt svg { inset: 6px; width: 44px; height: 44px; }
+#bcshelf.narrow .row b { font-size: 15px; line-height: 1.2; margin-bottom: 2px; }
+#bcshelf.narrow .row .rs { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+#bcshelf.narrow .row .op { opacity: 1; font-size: 0; width: 18px; text-align: center; }
+#bcshelf.narrow .row .op::before { content: "›"; font-size: 24px; line-height: 1; font-weight: 400; color: #8fe9df; }
+#bcshelf.narrow .sh-back { left: 10px; top: 8px; padding: 9px 14px 9px 10px; }
 
 #bcshelf .sh-flush { position: absolute; inset: 0; z-index: 90; pointer-events: none; display: grid; place-items: center; opacity: 0; transition: opacity .25s; }
 #bcshelf .sh-flush.on { opacity: 1; pointer-events: auto; background: radial-gradient(circle at 50% 50%, rgba(7,11,22,.2), rgba(7,11,22,.85) 70%); }
@@ -323,8 +349,11 @@ const CSS = `
 #bcshelf .sh-count { position: absolute; right: 20px; bottom: 14px; color: var(--dim); font-size: 12px; z-index: 40; pointer-events: none; }
 #bcshelf.narrow .sh-count { display: none; }
 @media (prefers-reduced-motion: reduce) { #bcshelf .hub .bw img, #bcshelf .sh-flush .wp g { animation: none; } #bcshelf * { transition-duration: .01s !important; } }
-@media (max-width: 760px) { #bcshelf .sh-tabs .u { display: none; } #bcshelf .sh-top { padding: 8px 12px; gap: 8px 10px; }
+@media (max-width: 760px) { #bcshelf .sh-tabs .u { display: none; } #bcshelf .sh-top { padding: 8px 12px; gap: 8px 8px; }
   #bcshelf .sh-logo { font-size: 16px; } #bcshelf .sh-search { order: 5; width: 100%; margin-left: 0; } #bcshelf .sh-x { margin-left: auto; } }
+/* a phone: the name, the three shelves and the close button share one line */
+@media (max-width: 460px) { #bcshelf .sh-logo { font-size: 15px; } #bcshelf .sh-tabs { padding: 3px; gap: 2px; } #bcshelf .sh-tabs button { padding: 7px 10px; font-size: 12.5px; } }
+@media (max-width: 365px) { #bcshelf .sh-logo { display: none; } }
 `;
 
 const pal = (h) => [0, 1, 2, 3, 4].map((i) => `hsl(${(h + i * 26) % 360} ${62 + i * 7}% ${44 + i * 7}%)`);
@@ -467,7 +496,7 @@ function build(pageKey, hooks, opts = {}) {
     state = "web"; open = null; sel = null; listed = null;
     for (const b of balls) { b.el.remove(); b.nodes.forEach((nd) => nd.el.remove()); }
     hub?.remove(); spacer?.remove();
-    threads.innerHTML = ""; threads2.innerHTML = ""; root.classList.remove("focus"); list.classList.remove("on", "solo"); backOn(false); list.innerHTML = ""; big.classList.remove("on"); threads.style.opacity = "";
+    threads.innerHTML = ""; threads2.innerHTML = ""; root.classList.remove("focus", "listing"); list.classList.remove("on", "solo"); backOn(false); list.innerHTML = ""; big.classList.remove("on"); threads.style.opacity = "";
     orbit = key !== "models";
     hub = document.createElement("div");
     hub.className = "hub";
@@ -499,7 +528,7 @@ function build(pageKey, hooks, opts = {}) {
     el.innerHTML = conSVG(g.key) + `<div class="lbl">${esc(g.label)}<small>${g.ids.length} ${g.ids.length === 1 ? "model" : "models"}</small></div><button type="button" class="back" tabindex="-1">&larr; back to all</button>`;
     stage.appendChild(el);
     const line = document.createElementNS(NS, "path"); threads.appendChild(line);
-    const b = { g, r, el, line, x: 0, y: 0, nodes: [] };
+    const b = { g, r, r0: pageKeyNow === "models" ? 22 + Math.sqrt(n) * 7.5 : 40 + Math.sqrt(n) * 10, el, line, x: 0, y: 0, nodes: [] };
     el.addEventListener("pointerenter", (e) => {
       if (state !== "web" || e.pointerType !== "mouse" || narrow()) return;
       // a bloom too big for this window would run off it: the click (the list) is the way in
@@ -515,11 +544,19 @@ function build(pageKey, hooks, opts = {}) {
   }
 
   // ---------------------------------------------------------------- layout
+  function sizeBall(b, r) {
+    if (b.r === r) return;
+    b.r = r;
+    b.el.style.width = b.el.style.height = `${2 * r}px`;
+    b.el.style.margin = `${-r}px 0 0 ${-r}px`;
+  }
   function place() {
     const w = W(), h = H();
     root.classList.toggle("narrow", narrow());
     stage.style.top = `${top.offsetHeight}px`;
     if (narrow()) return placeGrid();
+    root.classList.remove("rows", "tight"); hub.style.width = "";
+    balls.forEach((b) => sizeBall(b, b.r0));
     const cx = w / 2, cy = h / 2 + 4;
     hub.classList.toggle("small", h < 640);
     spacer.style.height = "1px";
@@ -556,17 +593,69 @@ function build(pageKey, hooks, opts = {}) {
     settle();
     if (state === "list") placeList();
   }
-  // a phone: Breppy at the top, the balls in a scrolling grid under him
+  // A phone: the web still, drawn to fit. Breppy is small in the middle and every ball is on the
+  // one screen round him, no scrolling: a ring when there are a few, otherwise a grid with the
+  // middle left open for him. A screen too short for that (a phone on its side) gets him at the
+  // top and the balls in rows that scroll.
   function placeGrid() {
-    const w = W(), cols = Math.max(3, Math.floor((w - 12) / 92)), cw = (w - 12) / cols, ch = 108, y0 = 196;
+    const w = W(), h = H(), N = balls.length;
     hub.classList.add("small"); hub.classList.remove("watch");
-    hubTo(w / 2, 96);
-    balls.forEach((b, i) => {
-      b.x = 6 + cw * (i % cols + 0.5); b.y = y0 + ch * Math.floor(i / cols) + b.r;
-      if (b !== listed) b.el.style.transform = `translate(${b.x}px, ${b.y}px)`;
+    const at = (b, x, y) => {
+      b.x = x; b.y = y;
+      if (b !== listed) b.el.style.transform = `translate(${x}px, ${y}px)`;
       b.nodes.forEach((nd) => nd.el.classList.remove("on"));
+    };
+    const thread = (hx, hy) => balls.forEach((b) => {
+      const mx = (hx + b.x) / 2 + (b.y - hy) * 0.1, my = (hy + b.y) / 2 - (b.x - hx) * 0.1;
+      b.line.setAttribute("d", `M${hx} ${hy}Q${mx} ${my} ${b.x} ${b.y}`);
     });
-    spacer.style.height = `${y0 + ch * Math.ceil(balls.length / cols) + 20}px`;
+    threads.querySelectorAll(".web").forEach((e) => e.remove());
+    let rowsMode = false, tall = 1, tight = false;
+    root.style.removeProperty("--lw");
+    if (N <= 8 && h >= 430) {
+      const r = 30, cx = w / 2, cy = h / 2 - 8;
+      const rx = Math.min(w / 2 - 50, 210), ry = Math.max(Math.min(h / 2 - 66, rx * 1.5), 130);
+      const a0 = -Math.PI / 2 + (N % 4 ? 0 : Math.PI / N);      // four or eight: none level with him, where his words are
+      balls.forEach((b, i) => { sizeBall(b, r); const a = a0 + (i / N) * Math.PI * 2; at(b, cx + Math.cos(a) * rx, cy + Math.sin(a) * ry - 10); });
+      // he is as wide as the balls (and their names) beside him leave room for
+      let half = 95;
+      for (const b of balls) if (b.y - r < cy + 74 && b.y + r + 34 > cy - 74) half = Math.min(half, Math.abs(b.x - cx) - 49);
+      hub.style.width = `${Math.round(Math.max(2 * half, 112))}px`;
+      hubTo(cx, cy); thread(cx, cy - 20);
+    } else {
+      const cols = w < 560 ? 4 : 6, cw = Math.min((w - 8) / cols, 132), x0 = (w - cols * cw) / 2;
+      let rows = 4; while (cols * rows - 4 < N) rows += 2;
+      const fit = h / rows;
+      if (N <= 8 || fit < 74) rowsMode = true;
+      else {
+        const rh = Math.min(fit, 124), y0 = Math.max(0, (h - rows * rh) / 2 - 6);
+        const r = Math.round(Math.max(20, Math.min(32, cw * 0.33, (rh - 34) / 2)));
+        tight = rh < 86;
+        root.style.setProperty("--lw", `${Math.floor(Math.min(cw - 2, 96))}px`);
+        const hole = (c, rw) => (c === cols / 2 - 1 || c === cols / 2) && (rw === rows / 2 - 1 || rw === rows / 2);
+        const cells = [];
+        for (let rw = 0; rw < rows; rw++) for (let c = 0; c < cols; c++) if (!hole(c, rw)) cells.push([c, rw]);
+        const lastRow = cells.length - cols, k = N - lastRow;      // the last row holds what is left, centred
+        balls.forEach((b, i) => {
+          sizeBall(b, r);
+          const [c, rw] = cells[i];
+          const cc = i >= lastRow ? (cols - k) / 2 + (i - lastRow) : c;
+          at(b, x0 + cw * (cc + 0.5), y0 + rh * rw + (rh - 2 * r - 30) / 2 + r);
+        });
+        const hx = w / 2, hy = y0 + rows * rh / 2;
+        hub.style.width = `${Math.round(2 * cw - 6)}px`;
+        hubTo(hx, hy); thread(hx, hy - 24);
+      }
+    }
+    if (rowsMode) {
+      const cols = Math.max(3, Math.floor((w - 12) / 92)), cw = (w - 12) / cols, ch = 108, y0 = 196;
+      hub.style.width = "";
+      hubTo(w / 2, 96);
+      balls.forEach((b, i) => { sizeBall(b, 27); at(b, 6 + cw * (i % cols + 0.5), y0 + ch * Math.floor(i / cols) + 27); });
+      tall = y0 + ch * Math.ceil(N / cols) + 20;
+    }
+    root.classList.toggle("rows", rowsMode); root.classList.toggle("tight", tight);
+    spacer.style.height = `${tall}px`;
     if (state === "list") placeList();
   }
 
@@ -747,7 +836,7 @@ function build(pageKey, hooks, opts = {}) {
     if (open) { const o = open; o.nodes.forEach((nd) => { nd.el.classList.remove("on", "sel", "back"); nd.t.style.opacity = 0; }); o.el.classList.remove("open"); o.line.classList.remove("hot"); }
     if (listed && listed !== b) { listed.el.classList.remove("listed"); listed.ls = 0; }
     open = null; sel = null; state = "list"; listed = b;
-    root.classList.remove("focus");
+    root.classList.remove("focus"); root.classList.add("listing");
     balls.forEach((o) => { o.el.classList.toggle("gone", o !== b); o.el.classList.remove("dim", "open", "away"); o.nodes.forEach((nd) => { nd.el.classList.add("gone"); nd.el.classList.remove("on"); }); });
     b?.el.classList.add("listed");
     threads.style.opacity = 0; hub.classList.add("gone");
@@ -786,8 +875,9 @@ function build(pageKey, hooks, opts = {}) {
     const w = W(), h = H(), b = listed;
     stage.scrollTop = 0;
     if (narrow()) {
-      list.style.left = "12px"; list.style.width = `${w - 24}px`; list.style.top = "56px";
-      if (b) b.el.style.transform = `translate(${w - 52}px, 52px) scale(.8)`;
+      // a strip along the top holds the way back and the ball; the list has everything under it
+      list.style.left = "10px"; list.style.width = `${w - 20}px`; list.style.top = "56px";
+      if (b) b.el.style.transform = `translate(${w - 36}px, 28px) scale(${(21 / b.r).toFixed(3)})`;
       spacer.style.height = "1px";
       return;
     }
@@ -801,6 +891,7 @@ function build(pageKey, hooks, opts = {}) {
     if (state !== "list") return;
     const b = listed;
     state = "web"; listed = null;
+    root.classList.remove("listing");
     list.classList.remove("on", "solo");
     backOn(false);
     balls.forEach((o) => { o.el.classList.remove("gone", "listed"); o.nodes.forEach((nd) => nd.el.classList.remove("dimn", "gone")); });

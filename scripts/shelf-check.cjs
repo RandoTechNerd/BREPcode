@@ -396,11 +396,47 @@ app.whenReady().then(() => server.listen(0, "127.0.0.1", async () => {
     r = await run(`({ narrow: document.getElementById("bcshelf").classList.contains("narrow"),
       inView: [...document.querySelectorAll("#bcshelf .ball")].every((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }) })`);
     check("a phone gets the grid", r.narrow && r.inView, JSON.stringify(r));
+    await wait(900);
+    // the web drawn to fit: Breppy small in the middle, every ball and its name on the one screen
+    r = await run(`(() => {
+      const root = document.getElementById("bcshelf"), st = root.querySelector(".sh-stage"), top = st.getBoundingClientRect().top;
+      const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+      const boxes = [...root.querySelectorAll(".ball")].map((b) => [b.getBoundingClientRect(), b.querySelector(".lbl").getBoundingClientRect()]);
+      const all = boxes.flat(), hub = root.querySelector(".hub"), him = hub.querySelector("img").getBoundingClientRect();
+      const words = [...hub.querySelectorAll(".t, .s, .bub")].filter((e) => e.offsetHeight).map((e) => e.getBoundingClientRect());
+      let over = 0;
+      boxes.forEach((a, i) => boxes.forEach((b, j) => { if (i < j && a.some((x) => b.some((y) => hit(x, y)))) over++; }));
+      return { balls: boxes.length, scrolls: st.scrollHeight > st.clientHeight + 1,
+        onScreen: all.every((q) => q.left >= 0 && q.right <= innerWidth && q.top >= top && q.bottom <= innerHeight), over,
+        himH: Math.round(him.height), himMid: Math.abs(him.left + him.width / 2 - innerWidth / 2) < 6 && Math.abs(him.top + him.height / 2 - (top + innerHeight) / 2) < 110,
+        himClear: all.every((q) => !hit(q, him) && !words.some((t) => hit(q, t))), bar: root.querySelector(".sh-top").offsetHeight };
+    })()`);
+    check("a phone: every ball on the one screen, none overlapping, no scrolling", r.balls === 19 && r.onScreen && !r.over && !r.scrolls, JSON.stringify(r));
+    check("a phone: Breppy is small, in the middle, clear of the balls", r.himH <= 60 && r.himMid && r.himClear, JSON.stringify(r));
+    check("a phone: the name, the shelves and the close button share a line", r.bar <= 104, JSON.stringify(r));
     await shot("10-phone-grid");
+    await go("/access/"); await wait(900);
+    r = await run(`(() => { const root = document.getElementById("bcshelf"), top = root.querySelector(".sh-stage").getBoundingClientRect().top;
+      const all = [...root.querySelectorAll(".ball")].flatMap((b) => [b.getBoundingClientRect(), b.querySelector(".lbl").getBoundingClientRect()]);
+      return { balls: all.length / 2, onScreen: all.every((q) => q.left >= 0 && q.right <= innerWidth && q.top >= top && q.bottom <= innerHeight), rows: root.classList.contains("rows") }; })()`);
+    check("a phone: a small shelf is a ring round him", r.balls === 4 && r.onScreen && !r.rows, JSON.stringify(r));
+    await shot("10b-phone-ring");
+    await go("/models/");
     await run(`__sh.ball("Accessibility").click(); true`); await wait(1200);
-    r = await run(`({ rows: document.querySelectorAll("#bcshelf .row").length, w: document.querySelector("#bcshelf .sh-list").getBoundingClientRect().width })`);
+    r = await run(`(() => { const root = document.getElementById("bcshelf"), l = root.querySelector(".sh-list"), row = l.querySelector(".row"), st = root.querySelector(".sh-stage");
+      const rr = row.getBoundingClientRect(), ball = root.querySelector(".ball.listed").getBoundingClientRect(), back = root.querySelector(".sh-back").getBoundingClientRect(), lr = l.getBoundingClientRect();
+      return { rows: l.querySelectorAll(".row").length, w: lr.width, rowH: rr.height, thumb: row.querySelector(".rt").offsetWidth, arrow: getComputedStyle(row.querySelector(".op")).opacity,
+        stripClear: ball.bottom <= lr.top + 1 && back.bottom <= lr.top + 1 && ball.right <= innerWidth, oneScroller: st.scrollHeight <= st.clientHeight + 1 && l.scrollHeight > l.clientHeight }; })()`);
     check("a tap goes straight to the list, full width", r.rows === 14 && r.w > 340, JSON.stringify(r));
+    check("a phone list: thumb-sized rows, the arrow showing, one thing that scrolls, the ball and the way back above it", r.rowH >= 68 && r.thumb >= 56 && r.arrow === "1" && r.stripClear && r.oneScroller, JSON.stringify(r));
     await shot("11-phone-list");
+    win.setContentSize(360, 640);
+    await go("/models/"); await wait(900);
+    r = await run(`(() => { const root = document.getElementById("bcshelf"), st = root.querySelector(".sh-stage"), top = st.getBoundingClientRect().top;
+      const all = [...root.querySelectorAll(".ball")].flatMap((b) => [b.getBoundingClientRect(), b.querySelector(".lbl").getBoundingClientRect()]);
+      return { onScreen: all.every((q) => q.left >= 0 && q.right <= innerWidth && q.top >= top && q.bottom <= innerHeight), scrolls: st.scrollHeight > st.clientHeight + 1 }; })()`);
+    check("a small phone still fits every ball", r.onScreen && !r.scrolls, JSON.stringify(r));
+    await shot("12-small-phone");
   } catch (e) {
     check("no exceptions", false, e.stack || e);
   }

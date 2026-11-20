@@ -123,7 +123,7 @@ const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "c
   // the Section view (lazy, from the Toolbox): the cut's lengths, angles and gaps
   "section.js",
   // click-a-strand shaving, loaded when the tool is first used
-  "shave.js", "stagefit.js", "logbook.js",
+  "shave.js", "stagefit.js", "logbook.js", "webmcp.js",
   // FizzCore bubble infill + the drop menu, loaded on first drop / toolbox use
   "fizz.js",
   // the first-visit welcome and the ?tool= link cards

@@ -404,9 +404,11 @@ at its end), `npm run test:design3` (Electron, real mouse clicks, screenshots).
 - **Create → Primitive** (`features.js` `primitiveCall` / `primitiveText`):
   box, cylinder, cone, sphere, torus as a New body beside the model, or on a
   clicked face joined or cut (sunk) into that body.
-- **Orbit:** near a pole the sideways drag axis blends from world Z to the
-  screen's vertical (no flat swivel), then the up vector re-levels away from
-  the pole; the up-sign test has a dead zone.
+- **Orbit:** the sideways drag axis blends from world Z (turntable, up to
+  30° of tilt) to the screen's vertical (trackball, from 50°), so a drag
+  never spins the part flat. A rolled view stays rolled (levelling it is a
+  flat spin); only a roll under ~10° in a near-level view is eased out. Home
+  and the view cube stand it up. The up-sign test has a dead zone.
 - Light-mode AR button, a 26 px resize corner that lights up, and a rainbow
   build bar with the time (and time left once a fraction is known).
 
