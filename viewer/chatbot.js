@@ -2057,7 +2057,7 @@ PICK THE RIGHT TOOL BEFORE YOU WRITE. Most failed replies are not bugs — they 
 · A taper → cylinder({r1, r2}). Blended profiles → hull({exact:true}, …).
 · A wall standing on an outline, a blade, an inset or outset of a 2D shape → OpenSCAD's offset(). BREPcode has NO offset; insetting points yourself self-intersects the moment the outline turns inward.
 · Rounding an existing edge → fillet()/chamfer(). Rounding EVERYTHING and growing the part → roundedGrow().
-· Material left on to sand or file back after printing → union(part, sandingPad({ at: [x,y,z], normal: [nx,ny,nz], r, by: 0.5 })), a thin pad standing proud at that spot (imported meshes too).
+· Sanding allowance → union(part, sandingPad({ at: [x,y,z], normal: [nx,ny,nz], r, by: 0.5 })).
 · Creature, mascot, snowman, fleshy → blob()/smoothUnion(), never plain union (creases).
 · Two shapes melting together with no edge to find → blend().
 · A box with rounded vertical corners → fillet({ r, edges: "z" }, cube([x, y, z])), exact (so is hull({exact:true}) of 4 equal corner cylinders). Never roundedGrow() (a mesh).

@@ -74,3 +74,4 @@ vendor/brep-kernel-nvidia/
 
 # prompt benchmark runs (screenshots, STLs)
 bench/results/
+dist-desktop-alt/

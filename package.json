@@ -26,6 +26,7 @@
     "test:agent": "electron scripts/agent-check.cjs",
     "build:native": "node build-native.mjs",
     "desktop:build": "node build-native.mjs && node build-nvidia.mjs --clean && node build-site.mjs --no-zip && electron-builder --win --config electron-builder.yml",
+    "desktop:build:installer": "electron-builder --win nsis --config electron-builder.yml --prepackaged dist-desktop/win-unpacked -c.directories.output=dist-desktop-alt -c.nsis.oneClick=true -c.nsis.perMachine=false -c.nsis.artifactName=BREPcode-Setup.exe",
     "desktop:build:public": "node build-native.mjs && node build-nvidia.mjs --clean && node build-site.mjs --no-zip && electron-builder --win --config electron-builder.yml -c.extraMetadata.brepcodeAgentDefault=false",
     "test:parts": "node build-site.mjs && electron scripts/parts-check.cjs",
     "test:desktop": "electron test/desktop-smoke.cjs",
