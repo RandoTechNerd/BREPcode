@@ -6855,11 +6855,40 @@
     controls.addEventListener("start", () => { endViewDrag?.(); endViewDrag = bg.foreground("view drag"); });
     controls.addEventListener("end", () => { endViewDrag?.(); endViewDrag = null; });
 
+    // DRAW WHEN SOMETHING CHANGED. The loop used to redraw the whole scene on
+    // every animation frame for as long as the window was open: every face is
+    // its own mesh with its own edge lines, a studio stage adds a shadow pass
+    // and see-through plastic a refraction pass, so an idle window on a
+    // laptop sat at full GPU load doing nothing (and took that time from
+    // typing and from the build handing over its meshes). Now a frame is
+    // drawn while the camera is moving, for a moment after any input or
+    // message from the kernel, and whenever anything else on the page asks
+    // for an animation frame (an explode sliding, a gizmo being dragged).
+    // With nothing happening it still draws five times a second, so a change
+    // nothing announced (a texture arriving, a timer) is on screen within a
+    // fifth of a second at worst.
+    const rawRAF = window.requestAnimationFrame.bind(window);
+    let wakeUntil = performance.now() + 5000, lastDraw = 0;
+    const wake = (ms = 400) => { const t = performance.now() + ms; if (t > wakeUntil) wakeUntil = t; };
+    window.brepscriptWake = wake;
+    window.__brepRawRAF = rawRAF;
+    window.requestAnimationFrame = (cb) => { wake(150); return rawRAF(cb); };
+    for (const ev of ["pointerdown", "pointermove", "pointerup", "wheel", "keydown", "keyup", "input", "change", "resize", "focus", "touchstart", "touchmove", "dragover", "drop", "visibilitychange"]) {
+      addEventListener(ev, () => wake(), { capture: true, passive: true });
+    }
+    controls.addEventListener("change", () => wake(250));
+    let idleFrames = 0;
+    window.brepscriptFrames = () => idleFrames;     // frames drawn so far (the idle check reads it)
+
     (function loop() {
-      requestAnimationFrame(loop);
+      rawRAF(loop);
       if (camGlide && designUI?.sketching?.()) camGlide = null;   // a sketch squared the view on
       if (camGlide) camGlide(performance.now());
-      controls.update();
+      const camMoved = controls.update();
+      const now = performance.now();
+      if (!(camGlide || camMoved || now < wakeUntil || now - lastDraw > 200)) return;
+      lastDraw = now;
+      idleFrames++;
       fadeAxisLabels();
       measureRescale();       // markers and labels hold their size on screen
       sizeHandleDots?.();     // …and so do the selection's handle dots
@@ -10252,6 +10281,7 @@
       askPins.forEach((d, i) => { if (askSpots.length > 1) d.dataset.n = i + 1; else delete d.dataset.n; });
       if ($("sm-ask-only")) paintAskRows();
       // one loop, however many times a spot is pinned
+      window.brepscriptWake?.();
       if (selCtx) { if (!pinTracking) { pinTracking = true; requestAnimationFrame(trackPin); } }
       else askPin.hidden = true;
     }
@@ -10282,7 +10312,7 @@
           } catch { /* a pin that cannot be tested is shown */ }
         }
       });
-      requestAnimationFrame(trackPin);
+      (window.__brepRawRAF || requestAnimationFrame)(trackPin);   // the pins follow the view; they do not keep it drawing
     }
     async function askAboutHit(hit, ray, opts) {
       await pinSelection(hit, ray, opts);
@@ -13487,6 +13517,7 @@ ${joined}${SITE_TAIL}`), joined);
     // The X only means anything while something is running, and only offers to
     // put things back when there IS something to put back.
     const setStatus = (cls, msg) => {
+      window.brepscriptWake?.(1200);   // whatever this reports usually changed the picture
       if (cls !== "busy") clearHistGhost();
       status.className = cls;
       statusText.textContent = msg;
@@ -13527,9 +13558,12 @@ ${joined}${SITE_TAIL}`), joined);
       for (const m of modelGroup.children) tris += (m.geometry?.attributes?.position?.count || 0) / 3;
       if (!tris || tris > HIST_TRI_CAP) return;
       dropHistShot(src);
+      // faces share a material per feature: one copy of each, not one per face
+      const mats = new Map();
+      const copy = (x) => { if (!x) return x; let c = mats.get(x); if (!c) { c = x.clone(); mats.set(x, c); } return c; };
       histShots.set(src, modelGroup.children.filter((m) => m.isMesh && m.geometry && m.visible).map((m) => ({
         geometry: m.geometry.clone(),
-        material: Array.isArray(m.material) ? m.material.map((x) => x.clone()) : m.material?.clone(),
+        material: Array.isArray(m.material) ? m.material.map(copy) : copy(m.material),
         matrix: m.matrixWorld.clone(),
       })));
       while (histShots.size > HIST_SHOTS) dropHistShot(histShots.keys().next().value);
@@ -15427,7 +15461,9 @@ ${joined}${SITE_TAIL}`), joined);
       try { syncCutCaps(); } catch { /* before the cut view exists */ }
       try { syncSkin(); } catch { /* before the model exists */ }
       applyHidden();
-      refreshHighlight();
+      // the selection outline moves with its piece; tracing its edges again on
+      // every tick of the slider was the slow part of an explode
+      for (const o of highlightGroup.children) if (o.userData.source) o.position.copy(o.userData.source.position);
     }
 
     // Translucent stand-in for a cutter being dragged, so the hole's future
@@ -15701,6 +15737,7 @@ ${joined}${SITE_TAIL}`), joined);
 
     // Every frame: hold the rings at RING_PX on screen however far the camera is.
     ringRescale = () => {
+      if (!handleGroup.children.length) return;      // no rings: no layout read every frame
       const rect = renderer.domElement.getBoundingClientRect();
       const h = Math.max(1, rect.height);
       const fov = (camera.fov ?? 50) * Math.PI / 180;

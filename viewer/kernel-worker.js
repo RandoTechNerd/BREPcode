@@ -615,7 +615,7 @@ self.onmessage = async ({ data, ports }) => {
       let fallback = null;
       let fallbackKind = null;
       const postSplit = (out) => {
-        builds.set(key, { split: out, json: data.json, solids: out.solids });
+        builds.set(key, { split: out, json: data.json, solids: out.solids, engine, kernel: data.kernel ?? null });
         const { payload, transfer } = splitPayload(out);
         self.postMessage({
           id, ok: true, solids: payload, engine: out.lane, stats: out.stats,
@@ -623,6 +623,26 @@ self.onmessage = async ({ data, ports }) => {
           total: out.stats.exactFeatures + out.stats.meshFeatures, reason: "",
         }, transfer);
       };
+      // THE SAME MODEL AGAIN. A comment, a blank line, a renamed variable or a
+      // colour leaves the history the kernel is given byte for byte the same;
+      // building it again gave the same solids after the same wait. Only an
+      // exact result on the same kernel is reused: a mesh or fallback result
+      // may be one the next build would better (a kernel still loading).
+      {
+        const last = builds.get(key);
+        if (key === "model" && last?.split && typeof data.json === "string" && last.json === data.json
+            && last.engine === engine && last.kernel === (data.kernel ?? null)
+            && last.split.lane === "exact" && !last.split.stats?.smlibLoading && !last.split.stats?.printOnly) {
+          trace("build reused: same history");
+          const { payload, transfer } = splitPayload(last.split);
+          self.postMessage({
+            id, ok: true, solids: payload, engine: last.split.lane, stats: { ...last.split.stats, reused: true },
+            incremental: false, rebuilt: 0,
+            total: last.split.stats.exactFeatures + last.split.stats.meshFeatures, reason: "",
+          }, transfer);
+          return;
+        }
+      }
       // A model of separate parts (a group()) builds part by part: each one
       // goes to the page the moment it is done, and on the desktop the parts
       // spread over the window's pool of native kernels. Same engine, same
