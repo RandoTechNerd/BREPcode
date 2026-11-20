@@ -365,7 +365,9 @@ console.log("\nthe viewer: wiring, Code mode untouched\n");
     "handle-dots.js", "design-edit.js"];
   check("every design-*.js module is in VIEWER_JS", files.every((f) => build.includes(`"${f}"`)));
   check("every design-*.js module exists", files.every((f) => existsSync(new URL(`../viewer/${f}`, import.meta.url))));
-  check("the body drag writes through moveText", /const moved = moveText\(text, drag\.span, drag\.delta\)/.test(html));
+  check("the body drag writes through moveText", /moved = moveText\(text, drag\.span, drag\.delta\)/.test(html));
+  check("...and several picked pieces each get their own move, last in the text first", /for \(const sp of \[\.\.\.drag\.spans\]\.sort\(\(a, b\) => b\.start - a\.start\)\)/.test(html) && /const multiSel = new Set\(\);/.test(html));
+  check("a hole is a hole because the build subtracted it, not because of where its text sits", /const isCutter = !span\.whole && isNegativeFid\(fid, encl\);/.test(html) && /codeNegatives\.has\(fid\)/.test(html));
   check("the body drag and the gizmo share moveMembersOf", /moveMembersOf\(fid, site\)/.test(html) && /moveMembers: \(fid\) =>/.test(html));
   check("the gizmo's press stands the body drag aside", /designUI\?\.gizmoOwnsPointer\(\)/.test(html));
   check("spawnHandles / clearHandles tell the shell", /designUI\?\.onSelect\(fid\)/.test(html) && /designUI\?\.onSelect\(null\)/.test(html));
@@ -713,7 +715,7 @@ console.log("\nPhase 2: wiring\n");
   check("fix (b): the hint talks dots, not squares and balls", !/drag a <b>square<\/b>|corner ball<\/b>/.test(html) && /double-click<\/b> a dot to type the numbers/.test(html));
   check("fix (c): no plane squares or centre block on the move gizmo", /translate: \["XY", "YZ", "XZ", "XYZ"\]/.test(gizmo));
   check("Ask about this: re-pinning a spot keeps one pin-tracking loop", /if \(!pinTracking\) \{ pinTracking = true; requestAnimationFrame\(trackPin\); \}/.test(html)
-    && /askPin\.hidden = true; pinTracking = false; return;/.test(html));
+    && /for \(const d of askPins\) d\.hidden = true; pinTracking = false; return;/.test(html));
   // macOS and Linux fire contextmenu on the press, before any drag: the menu
   // must wait for the release there, or every right-drag pan opens it
   check("right-click menu: a contextmenu during the press waits for the release, and opens only if the pointer stayed put",
@@ -1010,6 +1012,24 @@ return difference(across([[0, 0], [40, 0], [40, 30], [0, 30]], 40, 0), ...cuts);
   }
 
   check("glitter has a sharp flash as well as its glow", /SIMULATED SPARKLE/.test(html) && /float fire = pow\(wave, 14\.0\);/.test(html));
+}
+
+// ---- holes: the plate in a variable, positions written with names
+{
+  const M = await import("../viewer/design-move.js");
+  const t = "const plate = cube([80, 50, 4]);\nreturn difference(plate, translate([10, 10, -1], cylinder({ r: 2, h: 6 })), translate([70, 10, -1], cylinder({ r: 2, h: 6 })));";
+  const i1 = t.indexOf("cylinder");
+  const sp = dragSpanFor(t, { start: i1, end: t.indexOf("))", i1) + 1, kind: "cylinder" });
+  check("the first hole of difference(plate, ...) is a hole, not the body (the plate is a name)", sp.whole === false && sp.start === i1);
+  const t2 = "return difference(cube([80, 50, 4]), translate([10, 10, -1], cylinder({ r: 2, h: 6 })));";
+  const c2 = t2.indexOf("cube");
+  check("...and the first ARGUMENT still drags the whole difference", dragSpanFor(t2, { start: c2, end: c2 + 15, kind: "cube" }).whole === true);
+  const named = "translate([hx, margin + 4, -1], cylinder({ r: 2, h: 6 }))";
+  const n1 = named.indexOf("cylinder");
+  const r1 = M.moveText(named, { start: n1, end: named.length - 1 }, { x: -10, y: -4, z: 0 });
+  check("a move folds into a translate written with names: hx - 10, and margin + 4 - 4 is margin", r1.how === "fold" && r1.next === "translate([hx - 10, margin, -1], cylinder({ r: 2, h: 6 }))", r1.next);
+  const r2 = M.moveText(r1.next, { start: r1.start, end: r1.end }, { x: 4, y: 0, z: 0 });
+  check("...and a second drag adjusts the same number instead of stacking another", r2.next === "translate([hx - 6, margin, -1], cylinder({ r: 2, h: 6 }))", r2.next);
 }
 
 console.log(`\n${pass} passed, ${fail} failed\n`);

@@ -65,6 +65,7 @@ export function instanceSpan(site) {
 
 export const soleChild = (text, end) => /^\s*,?\s*\)/.test(text.slice(end));
 const WRAP_HEAD = /translate\(\s*\[\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\]\s*,\s*$/;
+const NAMED_HEAD = /translate\(\s*\[([^\[\]]*)\]\s*,\s*$/;
 const DRILL_HEAD = /^drill\(\s*\[\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*,\s*(-?[\d.]+)\s*\]/;
 
 // moveText(text, span, delta) -> { next, how, start, end }
@@ -96,6 +97,27 @@ export function moveText(text, span, delta, { step = 0.1 } = {}) {
     const lead = `translate([${nv.join(", ")}], `;
     const start = wrap.index + lead.length;
     return { next: head.slice(0, wrap.index) + lead + text.slice(span.start), how: "fold", start, end: start + body.length };
+  }
+  // The same fold when the position is written with names or sums
+  // (translate([hx, margin + 4, -1], …)): the move is added to each component
+  // as "+ 3" / "- 2.5", and a number already trailing there is adjusted, so
+  // dragging twice does not leave "+ 3 + 2". The names keep their meaning.
+  const named = soleChild(text, span.end) ? NAMED_HEAD.exec(head) : null;
+  if (named) {
+    const parts = named[1].split(",").map((x) => x.trim());
+    if (parts.length === 3 && parts.every((x) => x && /^[\w.$\s+\-*/()]+$/.test(x))) {
+      const nv = parts.map((x, i) => {
+        if (!d[i]) return x;
+        if (/^-?[\d.]+$/.test(x)) return String(tidy(+x + d[i]));
+        const tail = /^(.*\S)\s*([+-])\s*([\d.]+)$/.exec(x);
+        let base = x, add = d[i];
+        if (tail && !/[*/]\s*$/.test(tail[1])) { base = tail[1]; add = tidy((tail[2] === "-" ? -1 : 1) * +tail[3] + d[i]); }
+        return !add ? base : `${base} ${add < 0 ? "-" : "+"} ${Math.abs(add)}`;
+      });
+      const lead2 = `translate([${nv.join(", ")}], `;
+      const start2 = named.index + lead2.length;
+      return { next: head.slice(0, named.index) + lead2 + text.slice(span.start), how: "fold", start: start2, end: start2 + body.length };
+    }
   }
   const lead = `translate([${d.join(", ")}], `;
   const start = span.start + lead.length;

@@ -6,6 +6,7 @@ import { catalogOf, editCatalog, capabilities } from "../src/catalog/edit.js";
 import { catalogStats, FAMILIES, SPECS, CATEGORIES } from "../src/catalog/index.js";
 import { EXACT_CORE } from "../src/exactlane.js";
 import { turnInPlace } from "./rotategizmo.js";
+import { moveText } from "./design-move.js";
 // SEARCH/REPLACE edit blocks in a reply (the #edits section), applied by the chat.
 export { applyEdits, parseEditBlocks, hasEditBlocks, stripEditBlocks } from "../src/codeedit.js";
 
@@ -202,7 +203,9 @@ function wrapCurrent(currentCode, wrap) {
   const src = currentCode.trim();
   if (!src) return null;
   const at = topLevelReturn(src);
-  if (at >= 0 && /\b(const|let|var)\b/.test(src)) {
+  // any code that ends in its own top-level return is statements, whether or
+  // not it declares anything first: wrapping "return x;" whole is not code
+  if (at >= 0) {
     return src.slice(0, at) + `return ${wrap(`(${src.slice(at + 6).trim().replace(/;\s*$/, "")})`)};`;
   }
   return wrap(`(\n${src}\n)`);
@@ -260,6 +263,95 @@ function statementEnd(src, i) {
     else if (depth === 0 && c === ";") return i;
   }
   return src.length;
+}
+
+// ---- "move the holes 10 mm left", without an LLM -------------------------
+// A hole is a cutter: an argument after the first of a difference(), or a
+// drill(). Moving "the holes" means moving THOSE, each by its own translate
+// (design-move.js, the same writer a drag in the window uses), never the
+// part they are cut from. It used to fall into the transform below and move
+// the whole model, holes and all, then report success.
+//
+// Returns { code, reply }, or { reply, cantDo } when the holes are there but
+// not as separate calls (made in a loop, a variable, a library call), so a
+// connected AI takes it; null when the message is not about moving holes.
+const HOLE_MOVE = /\b(move|shift|slide|nudge|raise|lower)\b/;
+export function cutterSpans(code) {
+  const out = [];
+  for (const m of code.matchAll(/\bdifference\s*\(/g)) {
+    const open = m.index + m[0].length - 1;
+    let depth = 0, argStart = open + 1, n = 0, end = -1;
+    const args = [];
+    for (let i = open; i < code.length; i++) {
+      const ch = code[i];
+      if (ch === '"' || ch === "'" || ch === "`") { const q = ch; for (i++; i < code.length && code[i] !== q; i++) if (code[i] === "\\") i++; continue; }
+      if (ch === "/" && code[i + 1] === "/") { while (i < code.length && code[i] !== "\n") i++; continue; }
+      if (ch === "(" || ch === "[" || ch === "{") depth++;
+      else if (ch === ")" || ch === "]" || ch === "}") {
+        if (--depth === 0) { args.push([argStart, i]); end = i; break; }
+      } else if (ch === "," && depth === 1) { args.push([argStart, i]); argStart = i + 1; }
+    }
+    if (end < 0) continue;
+    for (const [a0, b0] of args.slice(1)) {
+      // trim the blanks and comment lines round the argument
+      let a = a0, b = b0;
+      for (;;) {
+        const lead = /^(\s+|\/\/[^\n]*\n)/.exec(code.slice(a, b));
+        if (!lead) break;
+        a += lead[0].length;
+      }
+      while (b > a && /\s/.test(code[b - 1])) b--;
+      if (b <= a) continue;                                    // a trailing comma
+      n++;
+      const text = code.slice(a, b);
+      // translate([..], child): the move goes into that translate, so the span is its child
+      const tr = /^translate\(\s*\[[^\[\]]*\]\s*,\s*/.exec(text);
+      if (tr && text.endsWith(")")) out.push({ start: a + tr[0].length, end: b - 1, n });
+      else if (/^(drill|cylinder|cube|sphere|screwHole|threadedHole|dowelHole|keyholeSlot|linearExtrude|rotate|scale|mirror|hull|union|fillet|chamfer)\s*\(/.test(text)) out.push({ start: a, end: b, n });
+      else out.push({ start: a, end: b, n, opaque: true });    // a name, a spread, a helper call
+    }
+  }
+  return out;
+}
+export function moveHoles(lower, currentCode) {
+  if (!/\bholes?\b/.test(lower) || !HOLE_MOVE.test(lower)) return null;
+  if (/\b(make|create|add|put|drill)\b/.test(lower)) return null;      // "add a hole and move it" is authorship
+  const num = lower.replace(/\b(m\d+(\.\d+)?)\b/g, " ").match(/(-?\d+\.?\d*)\s*(mm|cm|in(?:ch(?:es)?)?\b|")?/);
+  let d = num ? parseFloat(num[1]) : 10;
+  if (num?.[2] === "cm") d *= 10;
+  else if (num?.[2] && /^(in|")/.test(num[2])) d *= 25.4;
+  const dir =
+    /\bup\b|\braise\b|\bhigher\b/.test(lower) ? [0, 0, d]
+    : /\bdown\b|\blower\b/.test(lower) ? [0, 0, -d]
+    : /\bleft\b/.test(lower) ? [-d, 0, 0]
+    : /\bright\b/.test(lower) ? [d, 0, 0]
+    : /\bback\b|\baway\b/.test(lower) ? [0, d, 0]
+    : /\bforward\b|\bcloser\b|\bfront\b/.test(lower) ? [0, -d, 0]
+    : /\b(in|along)\s+\+?x\b/.test(lower) ? [d, 0, 0]
+    : /\b(in|along)\s+\+?y\b/.test(lower) ? [0, d, 0]
+    : null;
+  const all = cutterSpans(currentCode);
+  if (!all.length) return { reply: "I can't see a hole in this model's code to move: nothing is subtracted from it with difference() or drill().", cantDo: true };
+  if (!dir) return { reply: "Which way, and how far? For example: “move the holes 10 mm left” (left / right / back / forward / up / down).", asked: true };
+  // one named hole ("the first hole", "the left hole") is a choice a reader of
+  // the model has to make: leave that to an AI unless there is only one hole
+  const one = /\b(first|second|third|last|left|right|top|bottom|front|rear|middle|centre|center|this|that|one)\s+holes?\b|\bhole\s*(\d+|one|two|three)\b/.test(lower) && !/\bholes\b/.test(lower);
+  if (one && all.length > 1) return { reply: `There are ${all.length} holes. I can move them all together (“move the holes ${d} mm left”); to move just one, drag it in the window, or connect an AI and I'll pass this on.`, cantDo: true };
+  const movable = all.filter((c) => !c.opaque);
+  if (!movable.length) {
+    return { reply: "The holes in this model are made together (in a loop, a variable or a library call), so there is no one line per hole for me to move. Drag a hole in the window (they move as a set), change the dial that places them, or connect an AI and ask again.", cantDo: true };
+  }
+  let code = currentCode;
+  for (const sp of [...movable].sort((a, b) => b.start - a.start)) {
+    code = moveText(code, sp, { x: dir[0], y: dir[1], z: dir[2] }).next;
+  }
+  const way = dir[2] > 0 ? "up" : dir[2] < 0 ? "down" : dir[0] < 0 ? "left" : dir[0] > 0 ? "right" : dir[1] > 0 ? "back" : "forward";
+  const skipped = all.length - movable.length;
+  return {
+    code,
+    reply: `Done: moved ${movable.length === 1 ? "the hole" : `${movable.length} holes`} ${Math.abs(d)} mm ${way}. The part itself stayed where it was.`
+      + (skipped ? ` ${skipped} more ${skipped === 1 ? "is" : "are"} made in a loop or a variable, so I left ${skipped === 1 ? "it" : "them"}.` : "") + " (◀ undoes it.)",
+  };
 }
 
 function tryTransform(lower, currentCode, box = null) {
@@ -1553,6 +1645,9 @@ function respondOne(text, state = {}, currentCode = "", dims = null) {
   }
 
   // ---- natural-language transforms on the current model ------------------
+  // holes first: "move the holes" is about the cutters, not the part
+  const holesMoved = moveHoles(lower, currentCode);
+  if (holesMoved) return holesMoved;
   const transformed = tryTransform(lower, currentCode, boxOf(dims));
   if (transformed) return transformed;
 

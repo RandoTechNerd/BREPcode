@@ -1082,7 +1082,17 @@ export function enclosingBooleanSpan(text, pos) {
 export function dragSpanFor(text, site) {
   const op = enclosingBooleanSpan(text, site.start);
   if (op) {
-    const first = primitiveSites(text).find((s) => s.start > op.open && s.start < op.end);
+    // ...which means the first ARGUMENT, not the first primitive in the text:
+    // in difference(plate, translate(.., cylinder(..))) the plate is a name,
+    // and the cylinder is the first primitive written there but it is a hole
+    let depth = 0, firstEnd = op.end - 1;
+    for (let i = op.open + 1; i < op.end - 1; i++) {
+      const ch = text[i];
+      if (ch === "(" || ch === "[" || ch === "{") depth++;
+      else if (ch === ")" || ch === "]" || ch === "}") depth--;
+      else if (ch === "," && depth === 0) { firstEnd = i; break; }
+    }
+    const first = primitiveSites(text).find((s) => s.start > op.open && s.start < firstEnd);
     if (first && first.start === site.start) {
       return { start: op.start, end: op.end, label: `${op.op}(…)`, whole: true };
     }

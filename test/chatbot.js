@@ -2052,6 +2052,36 @@ console.log("\nhearing a newcomer\n");
   }
 }
 
+// ---- "move the holes": the cutters move, the part stays
+{
+  const PLATE = `return difference(
+  cube([80, 50, 4]),
+  // cutter
+  translate([10, 10, -1], cylinder({ r: 2, h: 6 })),
+  translate([70, 10, -1], cylinder({ r: 2, h: 6 })),
+  drill([40, 25, 4], [0, 0, 1], { d: 3, through: true }),
+);`;
+  const dims = { x: 80, y: 50, z: 4 };
+  const r = CB.respond("move the holes 10 mm left", {}, PLATE, dims);
+  check("move the holes: each cutter's own position changes", /translate\(\[0, 10, -1\]/.test(r.code) && /translate\(\[60, 10, -1\]/.test(r.code) && /drill\(\[30, 25, 4\]/.test(r.code), r.code);
+  check("...and the part is not wrapped in a translate (it used to move the whole model)", /^return difference\(/.test(r.code) && /cube\(\[80, 50, 4\]\)/.test(r.code) && /3 holes 10 mm left/.test(r.reply), r.reply);
+  let ok = false;
+  try { ok = !!build(r.code); } catch { ok = false; }
+  check("...the result builds", ok);
+  const up = CB.respond("raise the holes 3", {}, PLATE, dims);
+  check("up and down work the same way", /translate\(\[10, 10, 2\]/.test(up.code) && /drill\(\[40, 25, 7\]/.test(up.code), up.code);
+  const one = CB.respond("move the left hole 5mm right", {}, PLATE, dims);
+  check("one named hole among several is not guessed at", one.code === undefined && one.cantDo && /3 holes/.test(one.reply), one.reply);
+  const ask = CB.respond("move the holes", {}, PLATE, dims);
+  check("no direction: it asks rather than moving something", ask.code === undefined && /Which way/.test(ask.reply));
+  const LOOP = "const holes = []; for (let x = 10; x < 80; x += 20) holes.push(translate([x, 10, -1], cylinder({ r: 2, h: 6 })));\nreturn difference(cube([80, 50, 4]), ...holes);";
+  const lp = CB.respond("move the holes 10 mm left", {}, LOOP, dims);
+  check("holes made in a loop: says why it cannot, and leaves it to an AI", lp.code === undefined && lp.cantDo && /loop/.test(lp.reply), lp.reply);
+  const it = CB.respond("move it 10 mm left", {}, PLATE, dims);
+  check("'move it' still moves the part, and a bare return stays valid code", /^return translate\(\[-10, 0, 0\], \(difference\(/.test(it.code), it.code);
+  check("cutterSpans: three cutters, none opaque; a spread is opaque", CB.cutterSpans(PLATE).length === 3 && CB.cutterSpans(PLATE).every((c) => !c.opaque) && CB.cutterSpans(LOOP).every((c) => c.opaque));
+}
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);
 

@@ -16920,6 +16920,8 @@ ${joined}${SITE_TAIL}`), joined);
     // What moving the shape fid writes and drags along: the span the move
     // edits (dragSpanFor), the shapes that ride with it, and whether it is a
     // cutter. Shared by the body drag and Design mode's gizmo.
+    const isNegativeFid = (fid, encl) => (lastTrace?.some?.((t) => t.id === fid)
+      ? codeNegatives.has(fid) : !!encl && encl.op === "difference");
     function moveMembersOf(fid, site = featureMap?.[fid]) {
       // made by a helper: the helper call that made it, not the helper's body
       const inst = instanceSpan(site);
@@ -16942,7 +16944,11 @@ ${joined}${SITE_TAIL}`), joined);
       // cutter instead, which is honest about what the boolean will do
       // without re-running it every frame.
       const encl = enclosingBooleanSpan(code.value, (inst ?? site).start);
-      const isCutter = !span.whole && !!encl && encl.op === "difference";
+      // The build knows which shapes were subtracted (the trace marks them),
+      // wherever the text puts them: holes gathered in a union(), built in a
+      // loop or held in a variable are still holes. The text is only the
+      // fallback, for a shape the trace does not list.
+      const isCutter = !span.whole && isNegativeFid(fid, encl);
       const meshes = modelGroup.children.filter((m) => fids.includes(m.userData.featureId));
       return { site, span, fids, isCutter, meshes };
     }
@@ -17118,7 +17124,7 @@ ${joined}${SITE_TAIL}`), joined);
             // A cutter turns as a ghost, same as a cutter being moved: turning
             // the inside faces of its hole would tear the wall out of the part.
             const encl = enclosingBooleanSpan(code.value, T.site.start);
-            const isCutter = !T.span.whole && encl && encl.op === "difference";
+            const isCutter = !T.span.whole && isNegativeFid(H.fid, encl);
             const dragMeshes = modelGroup.children.filter((m) => T.fids.includes(m.userData.featureId));
             let ghosts = null;
             if (isCutter) {
