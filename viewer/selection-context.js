@@ -89,7 +89,16 @@ export function relocate(ctx, text) {
     const b = bodySpan(text, "f", { sites: { f: feature } });
     if (b) body = { start: b.start, end: b.end, name: b.name, line: text.slice(0, b.start).split("\n").length, code: text.slice(b.start, b.end), stale: false };
   }
-  return { ...ctx, feature, body };
+  // the other spots tagged for the same question move with it
+  return { ...ctx, feature, body, ...(ctx.more?.length ? { more: ctx.more.map((m) => relocate(m, text)) } : {}) };
+}
+
+// spotsOf(ctx) -> every spot tagged for the question, first one first, each
+// without the list (so any single-spot function can take one).
+export function spotsOf(ctx) {
+  if (!ctx) return [];
+  const { more, ...first } = ctx;
+  return [first, ...(more || []).map(({ more: _m, ...c }) => c)];
 }
 
 const clip = (s, n = 600) => (s.length > n ? `${s.slice(0, n)}…` : s);
@@ -98,6 +107,7 @@ const clip = (s, n = 600) => (s.length > n ? `${s.slice(0, n)}…` : s);
 // message: what was pointed at, and how an edit there is written.
 export function describeSelectionContext(ctx) {
   if (!ctx) return "";
+  if (ctx.more?.length) return describeSpots(spotsOf(ctx));
   const L = [];
   L.push(`THE USER IS POINTING AT A SPOT ON THE MODEL (they right-clicked it and chose "Ask about this"). "Here", "this", "this face" in their message mean this spot:`);
   if (ctx.point) L.push(`- point: ${vec(ctx.point, 100)} mm (world, Z up)`);
@@ -124,9 +134,40 @@ export function describeSelectionContext(ctx) {
   return L.join("\n");
 }
 
+// Several spots tagged for ONE question: each is listed, numbered as the pins
+// on the model are, and the words of the message are read against all of them.
+function describeSpots(spots) {
+  const L = [];
+  L.push(`THE USER IS POINTING AT ${spots.length} SPOTS ON THE MODEL (they right-clicked each and chose "Ask about this"; the pins are numbered 1 to ${spots.length}). "Here", "these", "each", "both", "all of them" in their message mean every one of these spots; "the first", "spot 2" mean that one:`);
+  spots.forEach((c, i) => {
+    L.push(`Spot ${i + 1}:`);
+    if (c.point) L.push(`- point: ${vec(c.point, 100)} mm (world, Z up)`);
+    if (c.normal) L.push(`- surface normal there: ${vec(c.normal, 10000)} (pointing out of the part; the ${facing(c.normal)} face)`);
+    if (c.face) L.push(`- face: ${c.face}`);
+    if (c.edges.length) L.push(`- edges around that face: ${c.edges.map((e) => JSON.stringify(e)).join(", ")}`);
+    if (c.feature) {
+      L.push(`- made by the call on line ${c.feature.line}${c.feature.stale ? " (the code has changed since; find it by its text)" : ""}:`);
+      L.push("  ```\n  " + clip(c.feature.code, 400).replace(/\n/g, "\n  ") + "\n  ```");
+    }
+    if (c.body && !(c.feature && c.body.start === c.feature.start && c.body.end === c.feature.end)) {
+      L.push(`- part of the body that starts on line ${c.body.line} (its outermost call, \`${c.body.name}(\`…)`);
+    }
+  });
+  L.push(`Edit THOSE calls or their bodies, not the whole model. A feature on a body goes around or into the body's outermost call:`
+    + ` a hole at a spot is drill(point, normal, { d, depth | through: true }) with that spot's point and normal,`
+    + ` added as one more argument of its body's difference(…) (or wrap the body in difference(body, drill(…)) when it is not one);`
+    + ` rounding a spot's edges is fillet({ r, edges: [that spot's names] }, body). A request that does not name a spot applies to every spot. Keep every other line as it is.`);
+  return L.join("\n");
+}
+
 // forAgent(ctx) -> the plain JSON an agent sees in get_state.selection.
+// With several spots tagged it is the first, and `also` holds the rest.
 export function forAgent(ctx) {
   if (!ctx) return null;
+  if (ctx.more?.length) {
+    const [first, ...rest] = spotsOf(ctx);
+    return { ...forAgent(first), also: rest.map((c) => forAgent(c)) };
+  }
   const s = (x) => (x ? { line: x.line, start: x.start, end: x.end, name: x.name, code: clip(x.code, 2000), stale: !!x.stale } : null);
   return {
     version: ctx.version, kind: ctx.kind, mode: ctx.mode,
@@ -141,6 +182,7 @@ export function forAgent(ctx) {
 // The short label on the chat chip and the marker's title.
 export function selectionLabel(ctx) {
   if (!ctx) return "";
+  if (ctx.more?.length) return `${ctx.more.length + 1} spots`;
   const what = ctx.feature?.name || "the model";
   const side = facing(ctx.normal);
   return `${side && side !== "slanted" ? `${side} face of ` : ""}${what}${ctx.feature ? `, line ${ctx.feature.line}` : ""}`;
@@ -158,6 +200,8 @@ export function parseHoleRequest(t) {
   // the depth first, and out of the way, so "5 mm hole 8 mm deep" is d 5
   const deep = new RegExp(String.raw`${NUM}\s*(?:mm\s*)?deep|depth\s*(?:of\s*)?${NUM}`).exec(s);
   if (deep) s = s.replace(deep[0], " ");
+  // "2 holes here" is a count, not a 2 mm hole
+  s = s.replace(/\b\d+\s+(?=holes\b)/, " ");
   let d = null;
   const m = /\bm(\d+(?:\.\d+)?)\b/.exec(s);          // M3: a clearance hole for that screw
   const rad = new RegExp(String.raw`radius\s*(?:of\s*)?${NUM}|${NUM}\s*(?:mm\s*)?radius`).exec(s);
@@ -176,7 +220,7 @@ export function parseHoleRequest(t) {
 export function parseEdgeRequest(t) {
   const s = t.toLowerCase();
   const kind = /\b(fillet|round(?:ed)?|soften)\b/.test(s) ? "fillet" : /\b(chamfer|bevel)/.test(s) ? "chamfer" : null;
-  if (!kind || !/\bedge|corner|this|here|face\b/.test(s)) return null;
+  if (!kind || !/\b(?:edges?|corners?|this|these|here|faces?|each|all)\b/.test(s)) return null;
   const n = new RegExp(String.raw`${NUM}\s*(?:mm)?`).exec(s);
   return { kind, amount: n ? +n[1] : kind === "fillet" ? 2 : 1 };
 }
@@ -185,6 +229,44 @@ export function parseEdgeRequest(t) {
 // The reply edits the body the spot belongs to, never the whole model.
 export function selectionEdit(ctx, message, code) {
   if (!ctx?.point) return null;
+  // several spots, one request: the same edit at each, one after another, each
+  // read against the code the one before it left
+  if (ctx.more?.length && parseHoleRequest(message)) {
+    // holes on the same body go into ONE difference(), each as one more
+    // argument, rather than a difference wrapped round a difference
+    const hole = parseHoleRequest(message);
+    let cur = code, done = 0, last = null, miss = 0;
+    const grown = new Map();                     // a body's first text -> what it has grown into
+    for (const spot of spotsOf(ctx)) {
+      const c = relocate(spot, cur);
+      let body = c.body && !c.body.stale ? c.body : null;
+      const key = spot.body?.code;
+      const g = key && grown.get(key);
+      if (g) { const at = cur.indexOf(g); if (at >= 0 && cur.indexOf(g, at + 1) < 0) body = { start: at, end: at + g.length }; }
+      if (!body || !c.normal) { miss++; continue; }
+      const point = c.point.map((v) => Math.round(v * 10) / 10);
+      const r = addTool(cur, body, holeCall({ ...hole, point, normal: c.normal }));
+      if (key) grown.set(key, r.next.slice(body.start, body.end + (r.next.length - cur.length)));
+      cur = r.next; done++; last = r;
+    }
+    if (!done) return { reply: "I can't find the calls that made those spots in the code any more. Right-click them again and ask." };
+    const what = hole.kind === "counterbore" ? "counterbored " : hole.kind === "countersink" ? "countersunk " : "";
+    return { code: cur, start: last.start, end: last.end,
+      reply: `Added a ${round(hole.d)} mm ${what}${hole.through ? "through " : `${round(hole.depth)} mm deep `}hole at each of ${done} spots.${miss ? ` ${miss} spot${miss > 1 ? "s" : ""} I could not find in the code any more.` : ""}` };
+  }
+  if (ctx.more?.length) {
+    let cur = code, done = 0, last = null, miss = 0;
+    for (const spot of spotsOf(ctx)) {
+      const r = selectionEdit(spot, message, cur);
+      if (!r) return null;                       // not something done without an AI: all of it goes to one
+      if (r.code === undefined) { miss++; continue; }
+      cur = r.code; done++; last = r;
+    }
+    if (!done) return { reply: "I can't find the calls that made those spots in the code any more. Right-click them again and ask." };
+    const what = parseHoleRequest(message) ? `Added a ${round(parseHoleRequest(message).d)} mm hole at each of ${done} spots`
+      : `${parseEdgeRequest(message)?.kind === "chamfer" ? "Bevelled" : "Rounded"} the edges around ${done} faces`;
+    return { code: cur, start: last.start, end: last.end, reply: `${what}.${miss ? ` ${miss} spot${miss > 1 ? "s" : ""} I could not find in the code any more.` : ""}` };
+  }
   const c = relocate(ctx, code);
   const body = c.body && !c.body.stale ? c.body : null;
   const hole = parseHoleRequest(message);
@@ -214,6 +296,10 @@ export function selectionEdit(ctx, message, code) {
 
 // What the built-in assistant says about a pinned spot it cannot edit itself.
 export function anchorHelp(ctx) {
+  if (ctx.more?.length) {
+    return `Those are ${ctx.more.length + 1} spots. Without an AI connected I can put a hole at each ("a 5 mm hole here", "M3 holes 8 mm deep")`
+      + ` or round / bevel the edges of each face ("round these edges 2 mm"). For anything else, connect an AI in ⚙: it gets every spot with your message.`;
+  }
   const where = selectionLabel(ctx);
   const edges = ctx.edges.length ? ` Its edges: ${ctx.edges.slice(0, 6).join(", ")}${ctx.edges.length > 6 ? "…" : ""}.` : "";
   return `That spot is the ${where}, at ${vec(ctx.point || [0, 0, 0])}.${edges} Without an AI connected I can put a hole there`

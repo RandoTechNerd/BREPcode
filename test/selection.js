@@ -157,5 +157,27 @@ console.log("\nThe built-in assistant at the spot: a hole, a round\n");
   check("the help for what it cannot do names the spot", /top face of cube, line 2/.test(SC.anchorHelp(ctx)) && /connect an AI/.test(SC.anchorHelp(ctx)));
 }
 
+// ---- several spots tagged for ONE question
+{
+  const text = "const base = cube([80, 50, 6]);\nconst post = translate([40, 25, 6], cylinder({ r: 9, h: 24 }));\nreturn union(base, post);";
+  const u = text.indexOf("union("), e = text.lastIndexOf(")") + 1;
+  const mk = (p) => SC.makeSelectionContext({ text, point: p, normal: [0, 0, 1], edges: ["top"], fid: "f", feature: { start: 13, end: 30 }, body: { start: u, end: e } });
+  const many = { ...mk([10, 10, 6]), more: [mk([70, 40, 6]), mk([40, 25, 30])] };
+  check("three spots: spotsOf lists them in pin order, each on its own", SC.spotsOf(many).length === 3 && SC.spotsOf(many).every((c) => !c.more) && SC.spotsOf(many)[2].point[2] === 30);
+  check("...the chip says how many", SC.selectionLabel(many) === "3 spots");
+  const told = SC.describeSelectionContext(many);
+  check("...the AI is told every spot, numbered, and that the request means all of them",
+    /POINTING AT 3 SPOTS/.test(told) && /Spot 1:/.test(told) && /Spot 3:/.test(told) && /\[70, 40, 6\]/.test(told) && /applies to every spot/.test(told));
+  const ag = SC.forAgent(many);
+  check("...an agent gets the first spot and the rest in `also`", ag.point[0] === 10 && ag.also.length === 2 && ag.also[1].point[2] === 30);
+  const r = SC.selectionEdit(many, "put a 4 mm hole here", text);
+  check("...'a hole here' drills each of them, all in one difference()",
+    r && (r.code.match(/drill\(/g) || []).length === 3 && (r.code.match(/difference\(/g) || []).length === 1 && /each of 3 spots/.test(r.reply), r?.code);
+  const moved = SC.relocate(many, "// a comment\n" + text);
+  check("...and every spot follows the code when it moves", moved.body.start === u + 13 && moved.more.every((m) => m.body.start === u + 13 && !m.body.stale));
+  check("a count is not a diameter: '2 holes here' is the default 5 mm", SC.parseHoleRequest("put 2 holes here").d === 5 && SC.parseHoleRequest("2 holes 3 mm").d === 3);
+  check("'others' does not read as 'here' or 'this'", SC.parseEdgeRequest("round the others") === null && SC.parseEdgeRequest("round these edges 2 mm")?.amount === 2);
+}
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

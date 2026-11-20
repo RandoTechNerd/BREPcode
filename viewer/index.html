@@ -1962,6 +1962,16 @@
     #chat-img-chip { display: flex; align-items: center; gap: 6px; padding: 3px 10px;
       font-size: 12px; color: var(--muted3); }
     #chat-img-chip img { height: 26px; border-radius: 4px; }
+    #ai-doctor-btn { background: none; border: none; color: var(--icon, var(--muted3)); cursor: pointer; padding: 4px 6px; border-radius: 6px; }
+    #ai-doctor-btn:hover { color: var(--icon-hover, var(--text)); background: rgba(255,255,255,.07); }
+    #ai-apply-row { gap: 6px; align-items: center; flex-wrap: wrap; }
+    #ai-apply.pending { background: var(--accent); color: #fff; border-color: transparent; }
+    .ai-doc { line-height: 1.5; }
+    .ai-doc .st { display: flex; gap: 7px; margin: 3px 0; }
+    .ai-doc .st > i { font-style: normal; width: 1.1em; flex: none; text-align: center; font-weight: 700; }
+    .ai-doc .st.ok > i { color: #4fc27a; } .ai-doc .st.bad > i { color: #ff6b6b; } .ai-doc .st.warn > i { color: #f0b23c; }
+    .ai-doc .fix { margin: 2px 0 4px 1.6em; color: var(--muted3); }
+    .ai-doc .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
     /* "Ask about this…": the chip over the chat input and the pin on the model */
     #chat-ask-chip { display: flex; align-items: center; gap: 6px; padding: 4px 10px;
       font-size: 12px; color: var(--muted3); border-top: 1px solid var(--border); }
@@ -1971,14 +1981,27 @@
       cursor: pointer; font-size: 14px; padding: 0 3px; }
     .pin-dot { width: 9px; height: 9px; border-radius: 50%; flex: none;
       background: var(--accent); box-shadow: 0 0 0 2px rgba(255,255,255,.85); }
-    #ask-pin { position: fixed; z-index: 30; width: 14px; height: 14px; margin: -7px 0 0 -7px;
+    .ask-pin { position: fixed; z-index: 30; width: 14px; height: 14px; margin: -7px 0 0 -7px;
       border-radius: 50%; background: var(--accent); pointer-events: none;
       box-shadow: 0 0 0 2px #fff, 0 0 0 4px rgba(0,0,0,.35), 0 2px 8px rgba(0,0,0,.5); }
-    #ask-pin::after { content: ""; position: absolute; inset: -8px; border-radius: 50%;
+    .ask-pin::after { content: ""; position: absolute; inset: -8px; border-radius: 50%;
       border: 2px solid var(--accent); opacity: .7; animation: ask-pin-ring 1.6s ease-out infinite; }
-    #ask-pin[hidden] { display: none; }
+    .ask-pin[hidden] { display: none; }
+    /* several spots for one question: each pin carries its number, and one the
+       part hides from this side is faint rather than drawn through it */
+    .ask-pin[data-n] { width: 18px; height: 18px; margin: -9px 0 0 -9px; }
+    .ask-pin[data-n]::before { content: attr(data-n); position: absolute; inset: 0; display: grid; place-items: center;
+      font: 700 11px/1 system-ui, sans-serif; color: #fff; }
+    .ask-pin.behind { opacity: .3; }
+    .ask-pin.behind::after { animation: none; opacity: 0; }
+    #chat-ask-chip { flex-wrap: wrap; }
+    #chat-ask-chip .ask-tag { display: inline-flex; align-items: center; gap: 4px; padding: 1px 4px 1px 7px; border-radius: 999px;
+      border: 1px solid var(--border); color: var(--text); }
+    #chat-ask-chip .ask-tag i { font-style: normal; font-weight: 700; color: var(--accent-soft2, var(--accent)); }
+    #chat-ask-chip .ask-tag button { margin-left: 0; font-size: 12px; }
+    #sm-ask-only[hidden] { display: none; }
     @keyframes ask-pin-ring { from { transform: scale(.5); opacity: .8; } to { transform: scale(1.4); opacity: 0; } }
-    @media (prefers-reduced-motion: reduce) { #ask-pin::after { animation: none; } }
+    @media (prefers-reduced-motion: reduce) { .ask-pin::after { animation: none; } }
     #chat-img-chip button { background: none; border: none; color: var(--muted3);
       cursor: pointer; font-size: 14px; padding: 0 3px; }
 
@@ -3492,11 +3515,12 @@
     </div>
   </div>
 
-  <div id="ask-pin" hidden></div>
+  <div id="ask-pin" class="ask-pin" hidden></div>
   <!-- right-click a shape to swap or colour it -->
   <div id="shape-menu">
     <!-- the chat, anchored at the right-clicked spot (viewer/selection-context.js) -->
     <button class="sm-item" id="sm-ask" title="Open the chat about this exact spot: the AI is told the point, the face, its edges and the call that made it">Ask about this…</button>
+    <button class="sm-item" id="sm-ask-only" hidden title="Open the chat about this exact spot: the AI is told the point, the face, its edges and the call that made it">Ask about only this…</button>
     <div class="sm-sep"></div>
     <div id="sm-swap-block">
       <div class="sm-title">Change this shape to…</div>
@@ -4057,6 +4081,14 @@
         <div>
           <!-- a drawn cog rather than the ⚙ glyph: the entity renders tiny and
                sits below the ×'s baseline; an SVG matches its weight and line -->
+          <!-- "Is my AI working?": one click runs the whole chain (which AI,
+               is it reachable, does a real message come back) and says what to
+               fix, in the chat -->
+          <button id="ai-doctor-btn" title="Check the AI connection: tests it and tells you what to fix" aria-label="Check the AI connection">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 12h4.5l2.5-7 4.5 14 2.5-7H22" />
+            </svg>
+          </button>
           <button id="gear-btn" title="AI settings">
             <svg viewBox="0 0 24 24" width="15" height="15" fill="none"
                  stroke="currentColor" stroke-width="2.4">
@@ -4166,6 +4198,14 @@
         </div>
         <div class="row" id="openai-web-note" style="display:none">
           <span class="note" style="flex:1"></span>
+        </div>
+        <!-- THE CONFIRM. Choosing a provider, a model or a key above only
+             tries it (the mark beside the key says whether it answers); this
+             button is what puts it in use, says so, and closes the panel. -->
+        <div class="row" id="ai-apply-row">
+          <button id="ai-apply" class="hist-btn" title="Save this choice, check that it answers, and go back to the chat">Use this AI</button>
+          <button id="ai-test" class="hist-btn" title="Send one tiny message and report exactly what works and what does not">Check connection</button>
+          <span class="note" id="ai-apply-note" style="flex:1" aria-live="polite"></span>
         </div>
         <!-- What the model should answer IN, how hard it should swing on the
              first reply, and which decorative passes are part of the job at
@@ -9996,6 +10036,7 @@
       const hit = pickModel(raycaster)[0];
       if (!hit?.object.userData.featureId) { shapeMenu.classList.remove("open"); return; }
       askHit = { hit, ray: raycaster.ray.direction.clone() };
+      paintAskRows();
       shapeMenuFid = hit.object.userData.featureId;
       // in an assembly, the PART this piece belongs to: its look is written on
       // the part's entry in the code (writePartLook)
@@ -10021,9 +10062,23 @@
     // connected AI (its prompt) and an agent over MCP (get_state.selection).
     // It is a menu action, never a gesture: Alt-drag stays the free move and
     // every drag and hold stays free for what Design mode does with them.
+    // SEVERAL SPOTS, ONE QUESTION. With a spot already pinned the menu row adds
+    // the next one to the same question ("Ask about this too"): the pins are
+    // numbered, the chip lists them, and each can be taken off on its own.
+    // askSpots is every spot in the order tagged; selCtx stays the object the
+    // single-spot paths read: the first spot, carrying the rest as selCtx.more.
     let askHit = null, selCtx = null, SC = null;
+    let askSpots = [];
+    const ASK_MAX = 9;
+    const syncSel = () => { selCtx = askSpots.length ? (askSpots.length > 1 ? { ...askSpots[0], more: askSpots.slice(1) } : askSpots[0]) : null; };
     const askPin = $("ask-pin");
-    async function pinSelection(hit, ray = null) {
+    const askPins = [askPin];
+    function paintAskRows() {
+      const n = askSpots.length;
+      $("sm-ask").lastChild.textContent = n ? (n >= ASK_MAX ? " Ask about this… (replaces the oldest spot)" : ` Ask about this too… (spot ${n + 1})`) : " Ask about this…";
+      $("sm-ask-only").hidden = !n;
+    }
+    async function pinSelection(hit, ray = null, { add = false } = {}) {
       SC ??= await import("./selection-context.js");
       const mesh = hit.object;
       mesh.updateMatrixWorld(true);
@@ -10046,7 +10101,7 @@
           body = F.bodySpan(code.value, fid, { sites, trace: lastTrace, runText: lastRunText });
         } catch { body = null; }
       }
-      selCtx = SC.makeSelectionContext({
+      const ctx = SC.makeSelectionContext({
         mode: document.body.classList.contains("design-mode") ? "design" : "code",
         text: code.value,
         point: [hit.point.x, hit.point.y, hit.point.z], normal,
@@ -10055,12 +10110,27 @@
         feature: site ? { start: site.start, end: site.end, name: site.kind } : null,
         body,
       });
+      if (add) { askSpots.push(ctx); if (askSpots.length > ASK_MAX) askSpots.shift(); }
+      else askSpots = [ctx];
+      syncSel();
       paintAsk();
       return selCtx;
     }
-    function clearSelection() {
-      selCtx = null;
+    function clearSelection(i = null) {
+      if (i == null) askSpots = []; else askSpots.splice(i, 1);
+      syncSel();
       paintAsk();
+    }
+    // A pin belongs to the model it was put on. After a build, a spot that is
+    // no longer anywhere near the model (a new design, an opened file) is
+    // dropped, or it would ride along with every later message as "edit this".
+    function pruneAskPins() {
+      if (!askSpots.length) return;
+      const bb = new THREE.Box3().setFromObject(modelGroup);
+      if (bb.isEmpty()) return;
+      bb.expandByScalar(Math.max(1, bb.getSize(new THREE.Vector3()).length() * 0.02));
+      const keep = askSpots.filter((c) => !c.point || bb.containsPoint(pinV.set(...c.point)));
+      if (keep.length !== askSpots.length) { askSpots = keep; syncSel(); paintAsk(); }
     }
     // The chip over the chat input says what the next message is about; the
     // pin follows the point as the view turns.
@@ -10068,42 +10138,74 @@
       const chip = $("chat-ask-chip");
       chip.hidden = !selCtx;
       if (selCtx) {
-        $("chat-ask-label").innerHTML = `Asking about <b>${esc(SC.selectionLabel(selCtx))}</b>`;
+        $("chat-ask-label").innerHTML = askSpots.length > 1
+          ? `Asking about <b>${askSpots.length} spots</b> ` + askSpots.map((c, i) => `<span class="ask-tag" title="${esc(SC.selectionLabel(c))}"><i>${i + 1}</i>${esc(SC.selectionLabel(c).replace(/, line \d+$/, ""))}<button data-ask-off="${i}" title="Take spot ${i + 1} off the question" aria-label="Take spot ${i + 1} off the question">✕</button></span>`).join(" ")
+          : `Asking about <b>${esc(SC.selectionLabel(selCtx))}</b>`;
+        $("chat-ask-clear").title = askSpots.length > 1 ? "Stop asking about these spots" : "Stop asking about that spot";
         chatInput.dataset.placeholder ??= chatInput.placeholder;
         chatInput.placeholder = "e.g. put a 5 mm hole here · round these edges 2 mm · what is this?";
       } else if (chatInput.dataset.placeholder != null) {
         chatInput.placeholder = chatInput.dataset.placeholder;
       }
-      askPin.title = selCtx ? SC.selectionLabel(selCtx) : "";
+      askPin.title = selCtx ? SC.selectionLabel(askSpots[0]) : "";
+      // one marker per spot, numbered once there is more than one
+      while (askPins.length < askSpots.length) { const d = document.createElement("div"); d.className = "ask-pin"; d.hidden = true; askPin.after(d); askPins.push(d); }
+      while (askPins.length > Math.max(1, askSpots.length)) askPins.pop().remove();
+      askPins.forEach((d, i) => { if (askSpots.length > 1) d.dataset.n = i + 1; else delete d.dataset.n; });
+      if ($("sm-ask-only")) paintAskRows();
       // one loop, however many times a spot is pinned
       if (selCtx) { if (!pinTracking) { pinTracking = true; requestAnimationFrame(trackPin); } }
       else askPin.hidden = true;
     }
     const pinV = new THREE.Vector3();
     let pinTracking = false;
+    let pinTick = 0;
+    const pinRay = new THREE.Raycaster(), pinDir = new THREE.Vector3();
     function trackPin() {
-      if (!selCtx?.point) { askPin.hidden = true; pinTracking = false; return; }
+      if (!selCtx?.point) { for (const d of askPins) d.hidden = true; pinTracking = false; return; }
       const rect = renderer.domElement.getBoundingClientRect();
-      pinV.set(...selCtx.point).project(camera);
-      const off = pinV.z > 1 || Math.abs(pinV.x) > 1.02 || Math.abs(pinV.y) > 1.02;
-      askPin.hidden = off || !rect.width;
-      if (!off) {
-        askPin.style.left = `${rect.left + (pinV.x + 1) / 2 * rect.width}px`;
-        askPin.style.top = `${rect.top + (1 - pinV.y) / 2 * rect.height}px`;
-      }
+      // is the part in front of the spot from here? A ray per pin, a few times a second
+      const look = pinTick++ % 12 === 0;
+      askSpots.forEach((c, i) => {
+        const el = askPins[i];
+        if (!el || !c.point) return;
+        pinV.set(...c.point).project(camera);
+        const off = pinV.z > 1 || Math.abs(pinV.x) > 1.02 || Math.abs(pinV.y) > 1.02;
+        el.hidden = off || !rect.width;
+        if (off) return;
+        el.style.left = `${rect.left + (pinV.x + 1) / 2 * rect.width}px`;
+        el.style.top = `${rect.top + (1 - pinV.y) / 2 * rect.height}px`;
+        if (look) {
+          try {
+            pinRay.setFromCamera(new THREE.Vector2(pinV.x, pinV.y), camera);
+            const far = pinDir.set(...c.point).distanceTo(pinRay.ray.origin);
+            const h = pickModel(pinRay)[0];
+            el.classList.toggle("behind", !!h && h.distance < far - Math.max(0.3, far * 0.004));
+          } catch { /* a pin that cannot be tested is shown */ }
+        }
+      });
       requestAnimationFrame(trackPin);
     }
-    async function askAboutHit(hit, ray) {
-      await pinSelection(hit, ray);
+    async function askAboutHit(hit, ray, opts) {
+      await pinSelection(hit, ray, opts);
       if (!chatCard.classList.contains("open")) chatBtn.click();
       await ensureChat();
       chatInput.focus();
     }
     $("sm-ask").addEventListener("click", () => {
       shapeMenu.classList.remove("open");
+      // with a spot already pinned this one joins the same question
+      if (askHit) askAboutHit(askHit.hit, askHit.ray, { add: askSpots.length > 0 });
+    });
+    $("sm-ask-only").addEventListener("click", () => {
+      shapeMenu.classList.remove("open");
       if (askHit) askAboutHit(askHit.hit, askHit.ray);
     });
     $("chat-ask-clear").addEventListener("click", () => { clearSelection(); chatInput.focus(); });
+    $("chat-ask-label").addEventListener("click", (e) => {
+      const b = e.target.closest("[data-ask-off]");
+      if (b) { clearSelection(+b.dataset.askOff); chatInput.focus(); }
+    });
 
     // -------------------------------------------- view navigator (gizmo)
     // Rotates the camera around the model in 45° steps (Z-up aware): left/right
@@ -13979,6 +14081,7 @@ ${joined}${SITE_TAIL}`), joined);
           ` · ${["x", "y", "z"].map((a) => (bb.max[a] - bb.min[a]).toFixed(1)).join(" × ")} mm`;
         lastBuiltSource = typed;
         try { snapHistShot(typed); } catch { /* a cache miss later is all it costs */ }
+        try { pruneAskPins(); } catch { /* the pins stay */ }
         // A measurement is a claim about geometry that no longer exists. Its
         // endpoints are world-space points, so they would happily keep drawing
         // a confident "12.50 mm" across a model that has changed underneath
@@ -26994,6 +27097,7 @@ let SIMPLIFY_TARGET = 10000;
         if (ccFound && !aiCfg.provider) {
           aiProvider.value = "claude-code";
           aiProvider.dispatchEvent(new Event("change"));
+          applyAiChoice({ quiet: true, close: false });
           const note = $("cc-firstrun");
           if (note) {
             note.hidden = false;
@@ -27784,6 +27888,10 @@ let SIMPLIFY_TARGET = 10000;
       localStorage.setItem("brepcode-ai", JSON.stringify({
         provider: aiProvider.value, model, key: aiKey.value, gem: aiGem.value,
         baseUrl: aiBase.value,
+        // each provider's own key (or server URL) and model, so going back to
+        // one finds them, and one provider's key is never tried on another
+        keys: (() => { try { aiKeys[aiProvider.value] = aiKey.value; if (model) aiModelBy[aiProvider.value] = model; return aiKeys; } catch { return undefined; } })(),
+        models: (() => { try { return aiModelBy; } catch { return undefined; } })(),
         language: aiLanguage.value, approach: aiApproach.value,
         harness, askDims: aiAskDims.checked, botName: aiBotName.value,
         emailTo: $("email-to").value,
@@ -27943,7 +28051,7 @@ let SIMPLIFY_TARGET = 10000;
         // remember what this key can really call — offline/blipped page loads
         // reuse it instead of downgrading to the curated guess
         try { localStorage.setItem(modelCacheKey(provider), JSON.stringify(models)); } catch { /* full */ }
-        saveAiCfg();
+        if (!aiPending) saveAiCfg();
         if (announce) {
           const NAME = { gemini: "Gemini", claude: "Claude", openai: "OpenAI" };
           addMsg("bot", provider === "local"
@@ -27967,16 +28075,66 @@ let SIMPLIFY_TARGET = 10000;
       }
     }
 
+    // ---- trying is not choosing -------------------------------------------
+    // Every control in the picker used to save and announce the moment it was
+    // touched: walking down the Provider list left a "Couldn't connect" bubble
+    // per stop, and the key in the box was tried against whichever provider
+    // came next (as a server address, when that was Local). Now a change only
+    // TRIES the choice, quietly: the mark by the key says whether it answers.
+    // "Use this AI" puts it in use, checks it once, says so and closes the
+    // panel. Closing the panel or sending a message also keeps the choice
+    // (silently), so nothing anyone picked is ever lost.
+    let aiPending = false;
+    const aiKeys = { ...(aiCfg.keys || {}) }, aiModelBy = { ...(aiCfg.models || {}) };
+    if (aiCfg.provider && aiCfg.key && aiKeys[aiCfg.provider] == null) aiKeys[aiCfg.provider] = aiCfg.key;
+    let aiPrevProvider = aiProvider.value;
+    const aiName = () => $("chat-mode").textContent;
+    function markAiPending(on) {
+      aiPending = on;
+      $("ai-apply").classList.toggle("pending", on);
+      if (on) $("ai-apply-note").textContent = "Not in use yet.";
+    }
+    async function applyAiChoice({ quiet = false, close = true } = {}) {
+      markAiPending(false);
+      saveAiCfg();
+      const note = $("ai-apply-note");
+      note.textContent = quiet ? "" : "Checking…";
+      try { await verifyConnection(false); } catch { /* the mark says so */ }
+      if (CHAT) fillHousePicker();
+      const p = aiProvider.value;
+      const needsKey = p !== "builtin" && p !== "claude-code" && p !== "browser" && p !== "local";
+      const bad = aiCheck.className === "bad" || (needsKey && !aiKey.value.trim());
+      if (quiet) return !bad;
+      if (bad) {
+        note.innerHTML = needsKey && !aiKey.value.trim() ? "Saved, but it needs a key before it can answer."
+          : `Saved, but it did not answer. <a href="#" id="ai-apply-why">See what is wrong</a>`;
+        $("ai-apply-why")?.addEventListener("click", (e) => { e.preventDefault(); aiDoctor(); });
+        return false;
+      }
+      note.textContent = `Now using ${aiName()}.`;
+      if (close) {
+        $("chat-settings").classList.remove("open");
+        addMsg("bot", p === "builtin" ? "Now using the built-in assistant: free, no key, works offline. It handles simple edits and the catalog."
+          : `✓ Now using ${aiName()}. Ask away.`);
+        chatInput.focus();
+      }
+      return true;
+    }
+    $("ai-apply").addEventListener("click", () => applyAiChoice());
+    $("ai-test").addEventListener("click", () => { if (aiPending) { markAiPending(false); saveAiCfg(); } aiDoctor(); });
+
     let keyTimer = null;
     aiKey.addEventListener("input", () => {
       clearTimeout(keyTimer);
-      keyTimer = setTimeout(() => { saveAiCfg(); verifyConnection(true); }, 900);
+      markAiPending(true);
+      keyTimer = setTimeout(() => { verifyConnection(false); }, 900);
     });
     aiKey.addEventListener("change", () => {
       clearTimeout(keyTimer);
-      saveAiCfg();
-      verifyConnection(true);
+      markAiPending(true);
+      verifyConnection(false);
     });
+    aiKey.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); clearTimeout(keyTimer); applyAiChoice(); } });
     // ---- in-browser model (WebLLM): loaded only when asked ---------------
     // The module itself is lazy — ~6MB of engine JS that nobody who never
     // picks this provider should pay for. The WEIGHTS on top of that are a
@@ -28101,23 +28259,210 @@ let SIMPLIFY_TARGET = 10000;
       }
     }
     aiProvider.addEventListener("change", () => {
-      fillModelOptions(aiProvider.value);
+      // the box holds the LAST provider's key: put it away under that name and
+      // bring out this provider's own (or nothing)
+      aiKeys[aiPrevProvider] = aiKey.value;
+      if (aiModel.value) aiModelBy[aiPrevProvider] = aiModel.value;
+      aiKey.value = aiKeys[aiProvider.value] ?? "";
+      aiPrevProvider = aiProvider.value;
+      fillModelOptions(aiProvider.value, aiModelBy[aiProvider.value]);
       reflectProviderUI();
-      saveAiCfg();
-      verifyConnection(true);
+      markAiPending(true);
+      verifyConnection(false);
       if (CHAT) fillHousePicker();     // shown only while the house AI answers
     });
-    aiBase.addEventListener("change", () => { reflectProviderUI(); saveAiCfg(); verifyConnection(true); });
+    aiBase.addEventListener("change", () => { reflectProviderUI(); markAiPending(true); verifyConnection(false); });
     reflectProviderUI();
     aiModel.addEventListener("change", () => {
-      saveAiCfg();
+      markAiPending(true);
       // picking a different in-browser model changes what Load would fetch
       if (aiProvider.value === "browser") paintBrowserLoadRow();
     });
     saveAiCfg();
     // (model list + stored-key re-verify happen in ensureChat on first open)
-    $("gear-btn").addEventListener("click", () => $("chat-settings").classList.toggle("open"));
-    $("cs-close").addEventListener("click", () => $("chat-settings").classList.remove("open"));
+    // closing the panel keeps what was picked (quietly); the button is the
+    // version that checks it and says so
+    const closeAiPanel = () => { $("chat-settings").classList.remove("open"); if (aiPending) applyAiChoice({ quiet: true, close: false }); };
+    $("gear-btn").addEventListener("click", () => {
+      if ($("chat-settings").classList.contains("open")) closeAiPanel();
+      else { $("chat-settings").classList.add("open"); $("ai-apply-note").textContent = aiPending ? "Not in use yet." : `Using ${aiName()}.`; }
+    });
+    $("cs-close").addEventListener("click", closeAiPanel);
+
+    // ---- "Is my AI working?" ------------------------------------------------
+    // One click on the pulse in the chat header (or Check connection in ⚙)
+    // walks the whole chain and writes the result in the chat: which AI is
+    // chosen, whether its server or program is there, whether the key is
+    // taken, and whether ONE REAL MESSAGE comes back, timed. Each failure
+    // carries the fix for that exact failure, and a button that does it.
+    let doctorBusy = false;
+    async function aiDoctor() {
+      if (doctorBusy) return;
+      doctorBusy = true;
+      try {
+        if (!chatCard.classList.contains("open")) chatBtn.click();
+        await ensureChat();
+        const el = addMsg("bot", "");
+        el.classList.add("ai-doc");
+        const rows = [], acts = [];
+        const MARK = { ok: "✓", bad: "✗", warn: "!", busy: "…", info: "·" };
+        const paint = () => {
+          el.innerHTML = `<b>AI connection check</b>` + rows.map((r) => `<div class="st ${r.k}"><i>${MARK[r.k]}</i><span>${r.t}</span></div>${r.fix ? `<div class="fix">${r.fix}</div>` : ""}`).join("")
+            + (acts.length ? `<div class="acts">${acts.map((a, i) => `<button class="hist-btn" data-act="${i}">${esc(a.label)}</button>`).join("")}</div>` : "");
+          el.querySelectorAll("[data-act]").forEach((b) => b.addEventListener("click", () => acts[+b.dataset.act].run()));
+          $("chat-msgs").scrollTop = $("chat-msgs").scrollHeight;
+        };
+        const add = (k, t, fix = "") => { const r = { k, t, fix }; rows.push(r); paint(); return r; };
+        const set = (r, k, t, fix = "") => { Object.assign(r, { k, t, fix }); paint(); };
+        const openSettings = { label: "Open AI settings", run: () => { $("chat-settings").classList.add("open"); } };
+        const again = { label: "Check again", run: () => aiDoctor() };
+
+        const provider = aiProvider.value, model = aiModel.value.trim(), key = aiKey.value.trim();
+        const desktop = !!window.brepcodeDesktop;
+        const NAME = { builtin: "the built-in assistant", "claude-code": "Claude Code (your Claude subscription)", gemini: "Google Gemini", claude: "Anthropic Claude", openai: "OpenAI / OpenAI-compatible", local: "a local model server", browser: "a model in this browser (WebGPU)" };
+        add("info", `Chosen: <b>${esc(NAME[provider] || provider)}</b>${model && provider !== "builtin" ? `, model <b>${esc(model)}</b>` : ""}.`);
+
+        if (provider === "builtin") {
+          add("ok", "The built-in assistant is working. It needs no connection: it does simple edits, sizes and the catalog, but it cannot design a new part from a description.");
+          add("info", "No AI is connected, so there is nothing more to test.", "Connect one for real design help: Claude Code in the desktop app (no key), a free in-browser model, a Gemini / Claude / OpenRouter key, or a local server.");
+          acts.push({ label: "Connect an AI", run: () => offerConnectAI("Pick one and I will set it up:") }, openSettings);
+          paint();
+          return;
+        }
+        if (provider !== "local" && provider !== "browser" && navigator.onLine === false) {
+          add("bad", "This computer reports no internet connection.", "Reconnect, then check again. A local model (LM Studio, Ollama) or the in-browser model works offline.");
+          acts.push(again, openSettings); paint();
+          return;
+        }
+
+        // ---- is the thing there at all
+        const t0 = performance.now();
+        const secs = () => `${((performance.now() - t0) / 1000).toFixed(1)} s`;
+        let reachable = false;
+        if (provider === "claude-code") {
+          const r = add("busy", "Looking for Claude Code on this computer…");
+          if (!desktop) {
+            set(r, "bad", "Claude Code only works in the BREPcode desktop app.", "On the website pick another AI (the in-browser model and Gemini are free to try), or open the desktop app.");
+            acts.push(openSettings); paint(); return;
+          }
+          const info = await window.brepcodeDesktop.claudeInfo?.().catch((e) => ({ error: String(e) }));
+          if (!info?.found) {
+            set(r, "bad", "Claude Code is not installed (or not on the PATH).", `Install it from <b>claude.com/code</b>, run <code>claude</code> once in a terminal to sign in, then restart BREPcode.${info?.error ? ` <span class="note">(${esc(String(info.error).slice(0, 120))})</span>` : ""}`);
+            acts.push(again, openSettings); paint(); return;
+          }
+          set(r, "ok", `Claude Code is installed${info.version ? ` (${esc(info.version)})` : ""}.`);
+          reachable = true;
+        } else if (provider === "browser") {
+          const r = add("busy", "Checking this browser's GPU…");
+          const w = await getWebllm();
+          const gpu = await w.webgpuInfo();
+          if (!gpu.ok) {
+            set(r, "bad", `This browser cannot run a model on its GPU: ${esc(gpu.why || "no WebGPU")}.`, "Use Chrome or Edge on a desktop or laptop, update the graphics driver, or pick another AI.");
+            acts.push(openSettings); paint(); return;
+          }
+          set(r, "ok", "This browser can run models on its GPU.");
+          if (w.loadedBrowserModel() !== aiModel.value) {
+            add("warn", "The model is not loaded yet.", "Press Load (a one-time download, about 1 GB for the default, cached afterwards). Sending a message also loads it.");
+            acts.push({ label: "Load the model", run: () => { $("chat-settings").classList.add("open"); $("browser-load-btn").click(); } }, again);
+            paint(); return;
+          }
+          add("ok", "The model is loaded and ready. Nothing you type leaves this computer.");
+          acts.push(again); paint(); return;
+        } else {
+          if (provider !== "local" && !key) {
+            add("bad", "No API key is entered.", "Paste your key in AI settings. Gemini has a free tier (aistudio.google.com); OpenRouter keys work under OpenAI with its Base URL.");
+            acts.push(openSettings); paint(); return;
+          }
+          // a key that plainly belongs to another provider
+          const LOOKS = { gemini: /^AIza/, claude: /^sk-ant-/, openai: /^sk-/ };
+          if (provider !== "local" && LOOKS[provider] && !LOOKS[provider].test(key)) {
+            const other = /^AIza/.test(key) ? "Google Gemini" : /^sk-ant-/.test(key) ? "Anthropic Claude" : /^sk-or-/.test(key) ? "OpenRouter (pick OpenAI and set Base URL to OpenRouter)" : /^https?:/.test(key) ? "a server address (pick Local model)" : null;
+            add("warn", `That does not look like a ${esc(NAME[provider])} key.`, other ? `It looks like it is for ${other}.` : "Check it was copied whole, with no spaces.");
+          }
+          const where = provider === "local" ? esc(CHAT.localBase(key)) : provider === "openai" && aiBase.value.trim() ? esc(aiBase.value.trim()) : esc(NAME[provider]);
+          const r = add("busy", `Asking ${where} for its models…`);
+          try {
+            const { url, options } = CHAT.buildModelsRequest({ provider, key, baseUrl: aiBase.value });
+            const resp = await aiFetch(url, options);
+            let json = null; try { json = await resp.json(); } catch { /* not JSON */ }
+            if (!resp.ok) throw Object.assign(new Error(json?.error?.message || json?.error || `HTTP ${resp.status}`), { status: resp.status });
+            const models = CHAT.extractModels(provider, json);
+            if (!models.length) throw new Error("it answered, but offered no usable models");
+            set(r, "ok", `Reached it: ${models.length} model${models.length === 1 ? "" : "s"} available.`);
+            if (model && !models.includes(model)) add("warn", `The chosen model <b>${esc(model)}</b> is not in its list.`, `Pick one it offers in AI settings, for example <b>${esc(models[0])}</b>.`);
+            reachable = true;
+          } catch (e) {
+            const msg = String(e?.message || e), st = e?.status;
+            let fix;
+            if (provider === "local") {
+              fix = `Nothing answered at ${where}. Is LM Studio's server switched on (Developer tab), or Ollama running? The address needs its port and <code>/v1</code>.`
+                + (desktop ? "" : ` On the website the server must also allow this page: for Ollama set <code>OLLAMA_ORIGINS=*</code>, for Lemonade <code>LEMONADE_ALLOWED_ORIGINS=https://brepcode.com</code>, then restart it. The desktop app has no such limit.`);
+              acts.push({ label: "Show setup steps", run: () => showLocalSetupHelp(msg.slice(0, 80)) });
+            } else if (st === 401 || st === 403 || /api key|unauthori|permission|invalid.*key/i.test(msg)) fix = "The key was refused. Make a new key, paste it whole, and check the account it belongs to is active.";
+            else if (st === 429 || /quota|rate|credit|billing|insufficient/i.test(msg)) fix = "The account is out of quota or credit, or is being rate-limited. Wait a minute, or check billing with the provider.";
+            else if (st >= 500) fix = "The provider is having trouble right now. Try again in a minute, or switch model.";
+            else fix = "The request never arrived: check the internet connection, a VPN or work firewall, or an ad-blocker blocking the provider's address." + (desktop ? "" : " On a locked-down work network the desktop app often gets through where the website does not.");
+            set(r, "bad", `Could not reach it: ${esc(msg.slice(0, 160))}`, fix);
+            acts.push(again, openSettings); paint(); return;
+          }
+          if (provider === "openai" && !openaiChatPossible()) {
+            add("bad", "OpenAI lists its models to a web page but refuses to chat with one (its own rule).", "Use the desktop app, or set Base URL to OpenRouter (works in a browser).");
+            acts.push(openSettings); paint(); return;
+          }
+        }
+
+        // ---- one real message, timed
+        if (reachable) {
+          const r = add("busy", "Sending one test message…");
+          const t1 = performance.now();
+          const took = () => (performance.now() - t1) / 1000;
+          try {
+            let text = "";
+            if (provider === "claude-code") {
+              const a = await window.brepcodeDesktop.claudeAsk({ system: "You are a connection test. Answer in one word.", prompt: "Reply with the single word OK.",
+                model: model === "default" ? "" : model, effort: "low", resume: null, imagePaths: [] });
+              if (!a?.ok) throw new Error(a?.error || "Claude Code did not answer");
+              text = a.text || "";
+            } else {
+              const { url, options } = CHAT.buildApiRequest({ provider, model, key, baseUrl: aiBase.value.trim() },
+                [{ role: "user", text: "Connection test. Reply with the single word OK." }], { stream: false, lowReasoning: true });
+              const ctl = new AbortController();
+              const kill = setTimeout(() => ctl.abort(), 90000);
+              let resp;
+              try { resp = await aiFetch(url, { ...options, signal: ctl.signal }); } finally { clearTimeout(kill); }
+              let json = null; try { json = await resp.json(); } catch { /* not JSON */ }
+              if (!resp.ok) throw Object.assign(new Error(json?.error?.message || json?.error || `HTTP ${resp.status}`), { status: resp.status });
+              text = CHAT.extractApiText(provider, json) || "";
+            }
+            const s1 = took();
+            if (!text.trim()) set(r, "warn", `It answered in ${s1.toFixed(1)} s, but with no text.`, "Usually a thinking model that spent its whole budget thinking. Try a different model.");
+            else if (s1 > 25) set(r, "warn", `It works, but slowly: the reply took ${s1.toFixed(1)} s.`, provider === "local" ? "The model is big for this computer. Try a smaller one (a 7B coder model), or check it is running on the GPU." : "Lower Effort in AI settings, or pick a faster model (Sonnet or Haiku, Gemini Flash).");
+            else set(r, "ok", `A real message came back in ${s1.toFixed(1)} s. The AI connection is working.`);
+          } catch (e) {
+            const msg = String(e?.message || e), st = e?.status;
+            let fix = "Try again; if it keeps failing, pick another model in AI settings.";
+            if (provider === "claude-code" && /sign|log ?in|auth|credential|token/i.test(msg)) {
+              fix = "Claude Code is installed but not signed in.";
+              if (window.brepcodeDesktop?.claudeLogin) acts.push({ label: "Sign in to Claude", run: async () => { try { await window.brepcodeDesktop.claudeLogin(); } catch { /* the window says why */ } aiDoctor(); } });
+            } else if (provider === "claude-code" && /model|not found|unknown/i.test(msg)) fix = "This Claude Code version does not know that model. Pick <b>default</b> or <b>sonnet</b> in AI settings, or update Claude Code.";
+            else if (e?.name === "AbortError") fix = "No reply within 90 seconds. Pick a faster model or lower Effort.";
+            else if (st === 404 || /not found|does not exist|no such model|unknown model/i.test(msg)) fix = "The server does not have that model. Pick one from the Model list in AI settings.";
+            else if (st === 401 || st === 403) fix = "The key can list models but may not chat. Check the key's permissions, or make a new one.";
+            else if (st === 429 || /quota|rate|credit|billing|insufficient|overloaded/i.test(msg)) fix = "Out of quota or credit, or rate-limited. Wait a minute, check billing, or pick a cheaper model.";
+            else if (provider === "local") fix = "The server is up but the model did not answer. Load a model in LM Studio / run it in Ollama, and pick that exact name in the Model list.";
+            set(r, "bad", `The test message failed: ${esc(msg.slice(0, 200))}`, fix);
+          }
+          add("info", `<span class="note">Whole check: ${secs()}.</span>`);
+          acts.push(again, openSettings);
+          paint();
+        }
+      } catch (e) {
+        addMsg("bot", `The connection check itself hit an error: ${String(e?.message || e).slice(0, 160)}`);
+      } finally { doctorBusy = false; }
+    }
+    $("ai-doctor-btn").addEventListener("click", () => aiDoctor());
+    window.brepscript = window.brepscript || {};
+    window.brepscript.aiDoctor = aiDoctor;
 
     // ---- hidden shared key: triple-tap "API key" -> password -> unlock -----
     // A key you locked with lockbox lives (encrypted) in locked-key.js. Tapping
@@ -28589,12 +28934,14 @@ let SIMPLIFY_TARGET = 10000;
     }
     // "Ask about this…" without the menu (tests, agents): pin the spot under
     // client (x, y), open the chat on it; returns what get_state.selection shows
-    window.brepscript.askAbout = async (x, y) => {
+    // { add: true } tags one more spot for the same question
+    window.brepscript.askAbout = async (x, y, opts) => {
       const hit = pickModelAt(x, y);
       if (!hit) return null;
-      await askAboutHit(hit, raycaster.ray.direction.clone());
+      await askAboutHit(hit, raycaster.ray.direction.clone(), opts);
       return SC.forAgent(selCtx);
     };
+    window.brepscript.askSpots = () => askSpots.length;
     window.brepscript.selectionContext = () => (selCtx ? SC.forAgent(SC.relocate(selCtx, code.value)) : null);
     window.brepscript.clearSelectionContext = () => clearSelection();
     // where a world point lands on screen (client px): for tests that click on geometry
@@ -29130,6 +29477,8 @@ let SIMPLIFY_TARGET = 10000;
     }
 
     async function sendChat() {
+      // a choice tried in ⚙ but not confirmed is what the selects show, so it is what answers: keep it
+      if (aiPending) { markAiPending(false); saveAiCfg(); }
       const raw = chatInput.value.trim();
       if (!raw) return;
       // "/m/name" opens that model whichever way it is sent (Enter has its own
@@ -29228,9 +29577,10 @@ let SIMPLIFY_TARGET = 10000;
       // moved to where that code is now (the user may have typed since)
       const anchor = selCtx ? SC.relocate(selCtx, code.value) : null;
       if (anchor) {
-        selCtx = anchor;
+        askSpots = SC.spotsOf(anchor); syncSel();
         const where = SC.selectionLabel(anchor);
-        chatLog[chatLog.length - 1].text += `
+        chatLog[chatLog.length - 1].text += anchor.more?.length ? `
+(pointing at ${where}: ${askSpots.map((c) => SC.vec(c.point)).join(", ")})` : `
 (pointing at the ${where}, ${SC.vec(anchor.point)})`;
         if (userEl) {
           const tag = document.createElement("div");
@@ -31194,6 +31544,8 @@ ${SC.describeSelectionContext(anchor)}` : "");
           // (viewer/selection-context.js), or null. "Here" / "this" in what
           // they say to you means this point, face and call.
           selection: selCtx ? SC.forAgent(SC.relocate(selCtx, code.value)) : null,
+          // every spot tagged for the question, in pin order (selection is the first, with the rest in selection.also)
+          selections: selCtx ? SC.spotsOf(SC.relocate(selCtx, code.value)).map((c) => SC.forAgent(c)) : [],
         };
       },
 

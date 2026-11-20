@@ -26,7 +26,7 @@ const VIEWS = ["home", "top", "front", "right", "left", "up", "down", "opposite"
 // name, description, properties, required, readOnly
 export const TOOLS = [
   { name: "get_state", readOnly: true,
-    description: "What is in the BREPcode editor right now: the code, the model name, the build status and message, the model's size in mm, the named parameters with their values, and selection: the spot the user right-clicked to ask about (point, normal, face, edges, the call that made it and its body), or null. Call this first, and again after the user may have typed.",
+    description: "What is in the BREPcode editor right now: the code, the model name, the build status and message, the model's size in mm, the named parameters with their values, and selection: the spot the user right-clicked to ask about (point, normal, face, edges, the call that made it and its body), or null. selections: every spot tagged for the same question, in pin order. Call this first, and again after the user may have typed.",
     properties: {}, required: [] },
   { name: "set_code",
     description: "Replace the editor's contents and build it: the model on screen changes. Returns get_state's fields; status.kind 'err' means the build FAILED and status.text says why. Goes through the undo stack, so the user can Ctrl+Z it. Source can be BREPcode DSL, OpenSCAD or JSCAD, in millimetres.",
