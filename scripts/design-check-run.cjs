@@ -89,13 +89,18 @@ module.exports = app.whenReady().then(async () => {
 
   try {
     await win.loadURL(URL_);
-    await run(`localStorage.setItem("brepcode-welcomed", "1"); localStorage.setItem("brepcode.ribbon", "0")`);
+    await run(`localStorage.setItem("brepcode-welcomed", "1"); localStorage.setItem("brepcode.ribbon", "0"); localStorage.removeItem("brepcode-prefs")`);
     await win.loadURL(URL_ + "?mode=design");
     for (let i = 0; i < 120 && !(await run("!!window.brepscript?.design").catch(() => false)); i++) await wait(250);
     await wait(2500);
     await setCode(PEGS);
     check("the model builds", await built(`brepscript.design().steps.length >= 7`));
     await wait(800);
+    // Design mode keeps the camera where it is across rebuilds, and this
+    // one was framed on the starter model: frame the plate, so its dots are
+    // all inside the window.
+    await run(`window.__brepAgent?.run({ action: "set_view", view: "home" })`);
+    await wait(600);
 
     say("\nshell");
     const st = await run(`brepscript.design()`);

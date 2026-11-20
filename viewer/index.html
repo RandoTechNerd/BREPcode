@@ -17205,7 +17205,29 @@ ${joined}${SITE_TAIL}`), joined);
       }
       dragPointer = null;
       pressOnStage(e);
-      if (drag) dragPointer = { id: e.pointerId, x: e.clientX, y: e.clientY };
+      if (drag) {
+        dragPointer = { id: e.pointerId, x: e.clientX, y: e.clientY };
+        // Keep the drag ours when the pointer leaves the view (over a panel,
+        // past the window's edge): without this the moves stopped there and
+        // the release was never heard, leaving the part mid-drag.
+        try { renderer.domElement.setPointerCapture(e.pointerId); } catch { /* a replayed or gone pointer */ }
+      }
+    });
+    // …and where capture is not to be had, a release anywhere still ends it
+    addEventListener("pointerup", (e) => {
+      if (!drag || e.target === renderer.domElement) return;
+      if (dragPointer && e.pointerId !== dragPointer.id) return;
+      if (drag.moved && drag.mode !== "rotate") {
+        handleDots.hideLabel();
+        dragPointer = null;
+        controls.enabled = true;
+        clearGhosts();
+        dragMeshesHome(drag);
+        unstretchBoxPreview(drag.meshes);
+        commitDrag();
+        drag = null;
+        downAt = null;
+      } else abandonDrag();
     });
 
     // The browser pulling a pointer out from under a drag (a palm, a system

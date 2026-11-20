@@ -72,7 +72,9 @@ module.exports = app.whenReady().then(async () => {
     // cache: the check would test old code
     await win.webContents.session.clearStorageData({ storages: ["serviceworkers", "cachestorage"] });
     await win.loadURL(URL_);
-    await run(`localStorage.setItem("brepcode-welcomed", "1"); localStorage.setItem("brepcode.ribbon", "1")`);
+    await run(`localStorage.setItem("brepcode-welcomed", "1"); localStorage.setItem("brepcode.ribbon", "1");
+      // the tool bar along the top, the layout these clicks were laid out for (it ships down the left since 01f1200)
+      localStorage.setItem("brepcode-prefs", JSON.stringify({ toolbarSide: "top" }))`);
     await win.loadURL(URL_ + "?mode=design");
     for (let i = 0; i < 120 && !(await run("!!window.brepscript?.openSketch").catch(() => false)); i++) await wait(250);
     await wait(2500);
@@ -784,7 +786,8 @@ module.exports = app.whenReady().then(async () => {
     await wait(400);
     let cs = await clipState();
     check("Cut X: every part is clipped, with a cap per mesh", cs.clipped === cs.n && cs.caps === cs.n, JSON.stringify(cs));
-    check("…at the middle of the model by default (x = 19)", cs.consts.every((c) => c === "19"), JSON.stringify(cs.consts));
+    // which half is taken off depends on where the camera stands (the near one): 19 or -19
+    check("…at the middle of the model by default (x = 19)", cs.consts.every((c) => /^-?19$/.test(c)), JSON.stringify(cs.consts));
     await shot("31-cut-x");
     await run(`(() => { const r = document.querySelector('#dz-explode input[data-k="k"]'); r.value = "100"; r.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     await wait(300);
@@ -856,12 +859,21 @@ module.exports = app.whenReady().then(async () => {
     check("…Cylinder: the fields become Radius and Height", await run(`[...document.querySelectorAll("#dz-dlg label.f > span")].map((x) => x.textContent).join("|")`).then((t) => /Radius/.test(t) && /Height/.test(t) && !/Width/.test(t)));
     await run(`(() => { const i = document.querySelector('#dz-dlg input[data-k="r"]'); i.value = "4"; i.dispatchEvent(new Event("input", { bubbles: true })); })()`);
     await wait(1500);
-    await click(await toScreen([15, 10, 10]));
+    // The dialog opens beside the code card, which by now is open, so it can
+    // sit right over the middle of the box: click a spot on the top face that
+    // no window covers.
+    let topAt = null;
+    for (const q of [[15, 10, 10], [8, 10, 10], [22, 10, 10], [15, 5, 10], [15, 15, 10], [5, 5, 10], [25, 15, 10], [5, 15, 10], [25, 5, 10]]) {
+      const s2 = await toScreen(q);
+      if (await run(`document.elementFromPoint(${s2[0]}, ${s2[1]})?.tagName === "CANVAS"`)) { topAt = s2; break; }
+    }
+    check("…a spot on the box's top is clear of the windows", !!topAt);
+    await click(topAt ?? await toScreen([15, 10, 10]));
     await wait(2500);
-    check("…a click on the box's top: there, joined to it", /^return union\(cube\(\[30, 20, 10\]\), translate\(\[1[45](\.\d)?, 10, 10\], cylinder\(\{ r: 4, h: 20 \}\)\)\);/.test((await codeText()).trim()), await codeText());
+    check("…a click on the box's top: there, joined to it", /^return union\(cube\(\[30, 20, 10\]\), translate\(\[\d+(\.\d)?, \d+(\.\d)?, 10\], cylinder\(\{ r: 4, h: 20 \}\)\)\);/.test((await codeText()).trim()), await codeText());
     await run(`document.querySelector('#dz-dlg .seg[data-k="op"] button[data-v="cut"]').click()`);
     await wait(2500);
-    check("…Cut: sunk into the face, a hole", /^return difference\(cube\(\[30, 20, 10\]\), translate\(\[1[45](\.\d)?, 10, -10\], cylinder/.test((await codeText()).trim()), await codeText());
+    check("…Cut: sunk into the face, a hole", /^return difference\(cube\(\[30, 20, 10\]\), translate\(\[\d+(\.\d)?, \d+(\.\d)?, -10\], cylinder/.test((await codeText()).trim()), await codeText());
     await shot("34-primitive-cut");
     await run(`document.querySelector("#dz-dlg .ok").click()`);
     await wait(1500);

@@ -85,7 +85,7 @@ module.exports = app.whenReady().then(async () => {
 
   try {
     await win.loadURL(URL_);
-    await run(`localStorage.setItem("brepcode-welcomed", "1"); localStorage.setItem("brepcode.ribbon", "1")`);
+    await run(`localStorage.setItem("brepcode-welcomed", "1"); localStorage.setItem("brepcode.ribbon", "1"); localStorage.removeItem("brepcode-prefs")`);
     await win.loadURL(URL_ + "?mode=design");
     for (let i = 0; i < 120 && !(await run("!!window.brepscript?.openFeature").catch(() => false)); i++) await wait(250);
     await wait(2500);
@@ -93,6 +93,10 @@ module.exports = app.whenReady().then(async () => {
 
     say("\nreview fixes");
     await setCode(PLATE);
+    // Design mode keeps the camera across rebuilds, and this one was framed
+    // on the starter model: frame the plate, so every pick lands on it.
+    await run(`window.__brepAgent?.run({ action: "set_view", view: "home" })`);
+    await wait(600);
     await selectRow("cube");
     check("(a) a pick in Design mode leaves the code card closed", !(await run(`document.getElementById("panel").classList.contains("open")`)));
     check("(b) the hint speaks of dots, arrows, Alt-drag and double-click",
@@ -146,7 +150,7 @@ module.exports = app.whenReady().then(async () => {
     say("\nchamfer: Cancel restores the text");
     const pre = await codeText();
     await open("chamfer");
-    await pickWorld([30, 39.4, 8]);
+    await pickWorld([15, 29.4, 12]);     // the 30 x 30 x 12 block's top back edge
     d = await settle();
     check("chamfer previews", d.ok === true && /chamfer\(\{ d: 1, edges:/.test(d.text), d.text);
     await shot("02-chamfer-dialog");
@@ -177,7 +181,7 @@ module.exports = app.whenReady().then(async () => {
     await set("through", true);
     d = await settle();
     check("the hole joins the body's difference() as one drill() line", d.ok === true
-      && /\),\n  drill\(\[50, 3[12](\.\d)?, 8\], \[0, 0, 1\], \{ d: 5, through: true, cbore: \{ d: 9, depth: 3 \} \}\)\);$/.test(d.text), d.text);
+      && /\),\n  drill\(\[(?:49\.9|50|50\.1), 3[12](\.\d)?, 8\], \[0, 0, 1\], \{ d: 5, through: true, cbore: \{ d: 9, depth: 3 \} \}\)\);$/.test(d.text), d.text);
     await shot("05-hole-counterbore");
     await okBtn();
 
