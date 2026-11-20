@@ -6519,9 +6519,30 @@
       try { const c = JSON.parse(localStorage.getItem("brepcode-grid") || "{}").color; return /^#[0-9a-f]{6}$/i.test(c) ? c : null; } catch { return null; }
     })();
     function gridTheme(t) {
-      if (!gridColor) return t;
+      // a stage with its own floor colours (the showcase: a grid you can read
+      // against its dark backdrop) supplies them unless a colour was picked
+      if (!gridColor) {
+        let sg = null;
+        try { sg = STAGES[mat.stage]?.gridCols; } catch { /* the first theme is applied before the stages exist */ }
+        return sg ? { ...t, grid1: sg[0], grid2: sg[1] } : t;
+      }
       const major = new THREE.Color(gridColor), minor = major.clone().lerp(new THREE.Color(t.bg), 0.55);
       return { ...t, grid1: major.getHex(), grid2: minor.getHex(), axis: major.clone().lerp(new THREE.Color(0xffffff), 0.35).getHex() };
+    }
+    // The X and Y axes through the origin, in the colours every CAD package
+    // uses (X red, Y green), drawn over the floor's own centre lines. In the
+    // helper's frame world X is local x and world Y is local -z.
+    function addGridAxes() {
+      grid.children.filter((c) => c.userData.gridAxes).forEach((c) => { c.geometry.dispose(); c.material.dispose(); grid.remove(c); });
+      for (const [a, b, col] of [[[-100, 0, 0], [100, 0, 0], 0xd0525e], [[0, 0, -100], [0, 0, 100], 0x4fb56c]]) {
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.Float32BufferAttribute([...a, ...b], 3));
+        const l = new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: col, transparent: true, opacity: 0.8, depthWrite: false }));
+        l.userData.gridAxes = true;
+        l.renderOrder = 1;
+        l.raycast = () => {};
+        grid.add(l);
+      }
     }
     // just the floor, in the colours it should have now
     function rebuildGrid() {
@@ -6539,6 +6560,7 @@
       }
       scene.add(grid);
       addGrid3D(t);
+      addGridAxes();
       buildAxisLabels();
     }
     function applyTheme(name) {
@@ -6558,6 +6580,7 @@
       }
       scene.add(grid);
       addGrid3D(t);
+      addGridAxes();
       buildAxisLabels();                        // colours come from the theme
       localStorage.setItem("brepcode-theme", name);
       document.querySelectorAll(".theme-chip").forEach((c) =>
@@ -8272,7 +8295,7 @@
       // object rather than a diagram: the room reflected in it (env), a clear
       // gloss coat (gloss), its own soft shadow on the floor, and a backdrop
       // that falls away to the corners (edge) so the eye goes to the part.
-      showcase: { label: "Showcase, dark with grid", bg: "#1b1e24", edge: "#07080a", shadow: 0.55, sky: 0.04, direct: 0.5, ambient: 0.1, ground: "#101114", ink: null, grid: true, env: 0.55, gloss: 0.6 },
+      showcase: { label: "Showcase, dark with grid", bg: "#1b1e24", edge: "#07080a", shadow: 0.55, sky: 0.04, direct: 0.42, ambient: 0.1, ground: "#101114", ink: null, grid: true, gridCols: [0x46526e, 0x2a3142], rim: 0.45, env: 0.5, gloss: 0.6 },
     };
     // The backdrop: one triangle pair behind everything, lit in the middle and
     // dark at the corners. It draws only while the background IS the stage's
@@ -8374,6 +8397,7 @@
         keyLight.intensity *= st.direct;
         ambientLight.intensity *= st.ambient ?? st.direct * 0.8;   // a stage lit by the room needs little flat light
         fillLight.intensity *= st.direct;
+        rimLight.intensity *= st.rim ?? 1;   // a stage whose room already lights the edges asks for less rim
         stageSky.groundColor.set(st.ground);
         stageFloor.material.opacity = st.shadow;
         // A stage brings its own backdrop, and one without a grid hides the
@@ -8417,6 +8441,8 @@
           updateDims();
         }
       } catch { /* no dimensions drawn yet: the next build inks them */ }
+      // the floor's colours belong to the stage (gridTheme): redraw it when the stage changes
+      if (stageWas !== mat.stage && (st?.gridCols || STAGES[stageWas]?.gridCols)) { try { rebuildGrid(); } catch { /* before the first grid */ } }
       if (st) {
         // a stage that keeps the grid: as the Grid tab has it
         if (st.grid && stageWas !== mat.stage) window.brepscriptApplyGrid?.();

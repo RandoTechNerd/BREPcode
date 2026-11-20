@@ -97,7 +97,10 @@ function conSVG(key) {
 
 // every model the shelves know: the catalog's families and the generators
 const MODELS = new Map();
-for (const f of FAMILIES) MODELS.set(f.id, { id: f.id, cat: f.category, title: f.title, summary: f.summary || "" });
+// hay: everything a search may match that the card does not show (the names people call it by,
+// its keywords, the ready-made sizes), lower case
+for (const f of FAMILIES) MODELS.set(f.id, { id: f.id, cat: f.category, title: f.title, summary: f.summary || "",
+  hay: [f.id, f.category, ...(f.names || []), ...(f.nouns || []), ...(f.keywords || []), ...(f.things || []).flatMap((t) => [t.title, ...(t.names || [])])].filter(Boolean).join(" ").toLowerCase() });
 for (const g of GEN) MODELS.set(g.id, { ...g, gen: true, cat: "tools" });
 
 export const PAGES = {
@@ -465,7 +468,7 @@ function build(pageKey, hooks, opts = {}) {
         <button type="button" data-p="lab">Lab<span class="u">/lab</span></button>
       </div>
       <label class="sh-search"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg>
-        <input type="search" placeholder="Search ${MODELS.size} models" autocomplete="off" aria-label="Search the models (Enter lists them)"></label>
+        <input type="search" placeholder="Search ${MODELS.size} models" autocomplete="off" aria-label="Search the models: matches are listed as you type"></label>
       <button type="button" class="sh-x" title="Close (Esc)" aria-label="Close the shelf and go to BREPcode">&times;</button>
     </div>
     <div class="sh-stage"><div class="sh-dim" aria-hidden="true"></div><button type="button" class="sh-back" tabindex="-1" aria-label="Back to all the categories"><svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 3L5 8l5 5"/></svg><span>All</span></button><svg class="sh-big" viewBox="0 0 100 100" aria-hidden="true"></svg><svg class="sh-threads" aria-hidden="true"></svg><svg class="sh-threads2" aria-hidden="true"></svg><div class="sh-list"></div></div>
@@ -832,7 +835,8 @@ function build(pageKey, hooks, opts = {}) {
 
   // ---------------------------------------------------------------- list
   // b: the ball that turned into the list; null for search results
-  async function openList(b, group = b?.g) {
+  // typing: the list is search results being typed into: no focus taken from the box, no fly-in
+  async function openList(b, group = b?.g, { typing = false } = {}) {
     if (open) { const o = open; o.nodes.forEach((nd) => { nd.el.classList.remove("on", "sel", "back"); nd.t.style.opacity = 0; }); o.el.classList.remove("open"); o.line.classList.remove("hot"); }
     if (listed && listed !== b) { listed.el.classList.remove("listed"); listed.ls = 0; }
     open = null; sel = null; state = "list"; listed = b;
@@ -844,7 +848,7 @@ function build(pageKey, hooks, opts = {}) {
     const h = HUE[group.key] ?? 200;
     const rows = group.ids.map((id, i) => {
       const m = MODELS.get(id);
-      return `<button type="button" class="row" data-id="${esc(id)}" style="transition-delay:${Math.min(i, 14) * 35}ms">
+      return `<button type="button" class="row" data-id="${esc(id)}" style="transition-delay:${typing ? 0 : Math.min(i, 14) * 35}ms">
         <span class="rt" style="background:${grad(h, 145)}"><svg viewBox="0 0 100 100" aria-hidden="true"><path d="${m.d || ""}"/></svg></span>
         <span><b>${esc(m.title)}${m.gen ? " &middot; generator" : ""}</b><span class="rs">${esc(capFirst(m.summary))}</span></span><span class="op" aria-hidden="true">Open &rarr;</span></button>`;
     }).join("");
@@ -867,7 +871,7 @@ function build(pageKey, hooks, opts = {}) {
     await artFor(group.ids);
     if (state !== "list") return;
     list.querySelectorAll(".row").forEach((r) => { const m = MODELS.get(r.dataset.id); if (m.d) r.querySelector(".rt path").setAttribute("d", m.d); });
-    list.querySelector(".row")?.focus({ preventScroll: true });
+    if (!typing) list.querySelector(".row")?.focus({ preventScroll: true });
   }
   const artRoom = () => innerWidth - list.getBoundingClientRect().right - 40;
   const artX = () => { const r = list.getBoundingClientRect(); return (r.right + innerWidth) / 2; };
@@ -890,6 +894,8 @@ function build(pageKey, hooks, opts = {}) {
   function closeList() {
     if (state !== "list") return;
     const b = listed;
+    // leaving search results clears the search, or its balls would stay dimmed with no list to explain why
+    if (!b && q.value) { q.value = ""; clearTimeout(searchT); }
     state = "web"; listed = null;
     root.classList.remove("listing");
     list.classList.remove("on", "solo");
@@ -1058,26 +1064,54 @@ function build(pageKey, hooks, opts = {}) {
   });
 
   // ---------------------------------------------------------------- search, keys, glitter
-  // The search looks through every model, whatever shelf is showing; the balls of this shelf
-  // that hold a match light up, and Enter lists all the matches.
-  const hits = (id, s) => { const m = MODELS.get(id); return (m.title + " " + m.summary).toLowerCase().includes(s); };
+  // The search looks through every model, whatever shelf is showing, and lists every match as
+  // you type: titles first, then what a model is also called (its names, keywords and sizes).
+  // Every word typed has to be found somewhere in the model.
+  const words = (s) => s.toLowerCase().split(/[\s,]+/).filter(Boolean);
+  const hits = (id, s) => { const m = MODELS.get(id), t = (m.title + " " + m.summary).toLowerCase() + " " + (m.hay || ""); return words(s).every((w) => t.includes(w)); };
+  function found(s) {
+    const ws = words(s);
+    if (!ws.length) return [];
+    const rank = (id) => { const t = MODELS.get(id).title.toLowerCase(); return ws.every((w) => t.includes(w)) ? (t.startsWith(ws[0]) ? 0 : 1) : 2; };
+    return [...MODELS.keys()].filter((id) => hits(id, s)).map((id, i) => [rank(id), i, id]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2]);
+  }
   function applySearch() {
     const s = q.value.trim().toLowerCase();
     if (state !== "web") return 0;
     balls.forEach((b) => { const h = s && b.g.ids.some((id) => hits(id, s)); b.el.classList.toggle("match", !!h); b.el.classList.toggle("dim", !!s && !h); });
-    return s ? [...MODELS.keys()].filter((id) => hits(id, s)).length : 0;
+    return s ? found(s).length : 0;
+  }
+  let searchT = 0;
+  function listFound(typing) {
+    const s = q.value.trim();
+    if (!s) return;
+    if (state === "bloom") closeBloom(true);
+    openList(null, { key: "search", label: `"${s}"`, ids: found(s) }, { typing });
   }
   q.addEventListener("input", () => {
-    const n = applySearch(), s = q.value.trim();
-    if (state === "web") say(s ? `${n} ${n === 1 ? "model matches" : "models match"} "${s}". Press Enter to list them.` : (narrow() ? "Tap a ball to see its models." : page.say));
+    const s = q.value.trim();
+    clearTimeout(searchT);
+    if (!s) {
+      // an emptied box puts the shelf back (a list opened from a ball is not the search's to close)
+      if (state === "list" && !listed) closeList();
+      applySearch();
+      if (state === "web") say(narrow() ? "Tap a ball to see its models." : page.say);
+      return;
+    }
+    const n = applySearch();
+    if (state === "web") say(`${n} ${n === 1 ? "model matches" : "models match"} "${s}".`);
+    // a list opened from a ball stays until Enter; anywhere else the matches are listed as you type
+    if (state === "list" && listed) return;
+    searchT = later(() => listFound(true), state === "list" ? 90 : 220);
   });
   q.addEventListener("keydown", (e) => {
     if (e.key === "Escape" && q.value) { e.stopPropagation(); q.value = ""; q.dispatchEvent(new Event("input")); return; }
+    // down from the box walks into the results
+    if (e.key === "ArrowDown" && state === "list") { e.preventDefault(); list.querySelector(".row")?.focus(); return; }
     if (e.key !== "Enter") return;
-    const s = q.value.trim().toLowerCase();
-    if (!s) return;
-    if (state === "bloom") closeBloom(true);
-    openList(null, { key: "search", label: `"${q.value.trim()}"`, ids: [...MODELS.keys()].filter((id) => hits(id, s)) });
+    if (!q.value.trim()) return;
+    clearTimeout(searchT);
+    listFound(false);
   });
   for (const b of root.querySelectorAll(".sh-tabs button")) b.addEventListener("click", () => { if (b.dataset.p !== pageKeyNow) setPage(b.dataset.p); });
   $(".sh-x").addEventListener("click", () => { destroy(); hooks.close?.(); });

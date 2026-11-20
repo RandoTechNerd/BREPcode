@@ -304,9 +304,16 @@ app.whenReady().then(() => server.listen(0, "127.0.0.1", async () => {
     check("/accessibility/ opens the Access shelf", r.q.includes("shelf=access") && r.tab === "access", JSON.stringify(r));
     check("Access has its four groups", r.balls.join() === "Grip & hold,Open & turn,Dress & get around,Meals, meds & bottles", r.balls.join());
     await run(`(() => { const q = document.querySelector("#bcshelf .sh-search input"); q.focus(); q.value = "hook"; q.dispatchEvent(new Event("input")); return true; })()`);
-    await wait(300);
+    await wait(80);
     r = await run(`document.querySelector("#bcshelf .hub .bub").textContent`);
     check("the search on /access looks through every model", /^\d+ models match "hook"/.test(r) && parseInt(r, 10) >= 4, r);
+    await wait(900);
+    r = await run(`({ rows: document.querySelectorAll("#bcshelf .sh-list.on .row").length, h: document.querySelector("#bcshelf .sh-list h2")?.textContent, focus: document.activeElement === document.querySelector("#bcshelf .sh-search input") })`);
+    check("...and lists every match as you type, without Enter, the caret still in the box", r.rows >= 4 && r.h === '"hook"' && r.focus, JSON.stringify(r));
+    await run(`(() => { const q = document.querySelector("#bcshelf .sh-search input"); q.value = "wall hook"; q.dispatchEvent(new Event("input")); return true; })()`);
+    await wait(500);
+    r = await run(`({ rows: document.querySelectorAll("#bcshelf .sh-list.on .row").length, h: document.querySelector("#bcshelf .sh-list h2")?.textContent })`);
+    check("...two words narrow it: each has to be found in the model", r.rows >= 1 && r.h === '"wall hook"', JSON.stringify(r));
     await run(`document.querySelector("#bcshelf .sh-search input").dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true })); true`);
     await wait(300);
     r = await run(`({ shelf: !!document.getElementById("bcshelf"), q: document.querySelector("#bcshelf .sh-search input")?.value })`);
