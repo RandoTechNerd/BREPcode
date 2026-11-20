@@ -401,5 +401,36 @@ console.log("\nthe quick door (/make) is wired in\n");
     !/—/.test(readFileSync(new URL("../viewer/make.js", import.meta.url), "utf8")));
 }
 
+console.log("\nLovable's deployment pin (__dpl) is dropped when this page is the top window\n");
+{
+  // /cutter, /app, /m/<name> and OrcaSlicer load this page top-level: always
+  // the newest page, while a __dpl cookie from an earlier visit to / pinned
+  // every other request (modules, worker, sw.js, version.json) to an older
+  // deployment for 24 h. Measured on brepcode.com 2026-11-16.
+  const at = html.indexOf("Lovable's deployment pin");
+  const head = html.slice(0, html.indexOf("</head>"));
+  const firstFetch = Math.min(...["<link rel=\"modulepreload\"", "<script src=", "<script type=\"module\"", "fetch(\"version.json\""]
+    .map((s) => head.indexOf(s)).filter((i) => i >= 0));
+  check("the pin is dropped before the page asks the server for anything", at > 0 && at < firstFetch, `at ${at}, first fetch ${firstFetch}`);
+  const src = /\/\/ ---- Lovable's deployment pin[\s\S]*?<\/script>/.exec(html)?.[0].replace(/<\/script>$/, "") ?? "";
+  const run = (cookie, framed, protocol = "https:") => {
+    const jar = { v: cookie, writes: [] };
+    const document = { get cookie() { return jar.v; }, set cookie(s) { jar.writes.push(s); if (/^__dpl=;.*Max-Age=0/.test(s)) jar.v = jar.v.replace(/(^|;\s*)__dpl=[^;]*/, "").replace(/^;\s*/, ""); } };
+    const window = {}; window.top = framed ? {} : window;
+    new Function("window", "document", "location", src)(window, document, { protocol });
+    return { jar, unpinned: window.__brepUnpinned };
+  };
+  const top = run("a=1; __dpl=psr2.x.1.sig", false);
+  check("top window: the cookie is deleted (Path=/, Secure on https)", top.unpinned === true && !/__dpl/.test(top.jar.v)
+    && /^__dpl=; Max-Age=0; Path=\/; SameSite=Lax; Secure$/.test(top.jar.writes[0] || ""), JSON.stringify(top));
+  const framed = run("__dpl=psr2.x.1.sig", true);
+  check("inside brepcode.com's frame: left alone (/ just set it for this very load)", !framed.jar.writes.length && !framed.unpinned);
+  const none = run("a=1", false);
+  check("no cookie: nothing written", !none.jar.writes.length && !none.unpinned);
+  check("the worker is asked to update once the pin is gone",
+    /sw\.register\("sw\.js"\)\.then\(function \(reg\) \{[\s\S]{0,400}window\.__brepUnpinned && reg && reg\.update\) reg\.update\(\)/.test(html));
+  check("the pin note has no em dashes", !/—/.test(src));
+}
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

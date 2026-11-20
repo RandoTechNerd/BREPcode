@@ -10,6 +10,36 @@
   <meta name="theme-color" content="#0b0f16" />
   <meta name="brepcode-build" content="BUILDSTAMP" />
   <script>
+    // ---- Lovable's deployment pin: drop it when this page is the top window ----
+    //
+    // brepcode.com's host page (/) sets a cookie, __dpl, for 24 hours. While it
+    // exists, every request that is not a top-level page load (scripts,
+    // fetches, workers, sw.js, version.json, an iframe's page) is answered from
+    // the deployment that was live when the cookie was set. A top-level load of
+    // /brep/index.html is always the NEWEST deployment. So /cutter, /app, /case,
+    // /m/<name> and OrcaSlicer's tab (all top-level loads of this page) within
+    // a day of the last visit to / after a publish got the new page with the
+    // OLD build's modules, kernel worker, version.json and sw.js. Measured
+    // 2026-11-16 in a real browser: page 88ed7b1, everything else dbe0a4f. The
+    // service worker could not update (it kept getting the old sw.js), so
+    // every visit downloaded all ~320 app files again, from the old build, and
+    // a hard refresh changed nothing (the cookie survives it). With a kernel or
+    // worker change between the two builds, the new page ran on old modules.
+    //
+    // Inside the host page's frame the pin is right: / sets it on the same
+    // load, so the frame's page and files come from one deployment. As the top
+    // window this page is already the newest, so the pin can only point at it
+    // or at something older: without it, every request matches this page,
+    // as it does for any visitor who came straight here. Must run before
+    // anything else on the page asks the server for a file.
+    try {
+      if (window.top === window && /(^|;\s*)__dpl=/.test(document.cookie)) {
+        document.cookie = "__dpl=; Max-Age=0; Path=/; SameSite=Lax" + (location.protocol === "https:" ? "; Secure" : "");
+        window.__brepUnpinned = !/(^|;\s*)__dpl=/.test(document.cookie);
+      }
+    } catch (e) { /* no cookie access: nothing to drop */ }
+  </script>
+  <script>
     // ---- stale-copy check: the closest a static site gets to a push ----
     //
     // Nothing here is hashed or versioned in its filename, so a browser that
@@ -228,7 +258,12 @@
           var done = function (v) { resolve(v); };
           if (had) done(true);
           sw.addEventListener("controllerchange", function () { done(true); });
-          sw.register("sw.js").catch(function () { done(false); });
+          sw.register("sw.js").then(function (reg) {
+            // the navigation's own update check fetched sw.js while the
+            // deployment pin (above) was still set, so it saw the old build's
+            // worker; ask again now the pin is gone
+            if (window.__brepUnpinned && reg && reg.update) reg.update().catch(function () {});
+          }).catch(function () { done(false); });
           setTimeout(function () { done(false); }, 600);
         });
       } catch (e) { return Promise.resolve(false); }
