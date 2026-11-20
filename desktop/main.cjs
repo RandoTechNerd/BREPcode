@@ -32,9 +32,7 @@ const ROOT = path.join(__dirname, "..", "dist-site");
 
 protocol.registerSchemesAsPrivileged([{
   scheme: "app",
-  // codeCache: V8 keeps the compiled form of the app's script files between
-  // launches (the build writes the page's main script as a file for this)
-  privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true, codeCache: true },
+  privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
 }]);
 
 function resolveRequest(url) {

@@ -516,6 +516,9 @@ cpSync("node_modules/brep-io-kernel/LICENSE.md", join(OUT, "vendor/kernel/LICENS
 cpSync("viewer/vendor/kernel/node-module-shim.js", join(OUT, "vendor/kernel/node-module-shim.js"));
 
 // ---- --external-main : the page's own script as a file (desktop build) ----
+// EXPERIMENTAL, not used by any build script: measured 2026-11-20 on this PC it
+// made no difference to launch time (0.6 s to the script running either way),
+// with or without the V8 code cache on app://. Kept for a slower machine to try.
 // The app's main script is ~1 MB of JavaScript written inline in index.html.
 // An inline script is compiled from scratch on every launch; a script FILE
 // is one V8 can keep the compiled code for (desktop/main.cjs turns the code
