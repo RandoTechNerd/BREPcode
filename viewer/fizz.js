@@ -59,7 +59,7 @@ function injectStyle() {
     text-align: center; cursor: help; }
   .fz-i:hover, .fz-i:focus-visible, .fz-i[aria-expanded="true"] { color: var(--text, #dfe6f3); border-color: var(--accent-soft, #4b8cf5); }
   .fz-info { margin: -2px 0 6px 42px; padding: 10px 12px; border-left: 2px solid var(--accent-soft, #4b8cf5);
-    background: var(--panel2, #121a2b); border-radius: 0 8px 8px 0; font-size: 12px; line-height: 1.5; color: var(--muted, #8ea0c0); }
+    background: var(--hint-bg, #121a2b); border-radius: 0 8px 8px 0; font-size: 12px; line-height: 1.5; color: var(--muted, #8ea0c0); }
   .fz-info b { color: var(--text, #dfe6f3); }
   .fz-info p { margin: 0 0 6px; } .fz-info p:last-child { margin: 0; }
   .fz-info ol { margin: 0 0 6px; padding-left: 18px; } .fz-info li { margin: 0 0 3px; }

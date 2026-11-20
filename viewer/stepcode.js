@@ -18,11 +18,12 @@
 // convertStepInApp(text, { title, compile, workerCall, rustWasmUrl, onStage, onExact })
 //   onExact(result): the exact result, before a freeform body's slices are
 //   built and measured (the slow part), for the page to show meanwhile
-//   -> { code, imports: [{ name, step, mesh }], bodies: [{ name, ok, kind, why, close }],
+//   -> { code, imports: [{ name, step, mesh }], bodies: [{ name, ok, kind, why, close, refit }],
 //        closeCode, closeMap: [{ name, points: [[x, y, z, 0 missing | 1 extra]] }] }
 // compile(src) -> history JSON for the worker (or throws)
 
 import { readStep } from "../src/stepread.js";
+import { refitNote } from "../src/step2code-refit.js";
 import { convertSolid, sourceFor, keptName, toCode, planBodies, withClose } from "../src/step2code.js";
 import { boxOfSolid, CLOSE_MIN } from "../src/step2code-verify.js";
 import { slicesOf } from "../src/step2code-mesh.js";
@@ -85,7 +86,9 @@ export async function convertStepInApp(text, { title = "part", compile, workerCa
       code: toCode(read, results, { title }),
       imports,
       bodies: results.map((x, i) => ({ name: read.solids[i].name, ok: x.ok, kind: x.ok ? x.kind : "import", why: x.ok ? null : x.why,
-        close: x.close ? { match: x.close.match, missing: x.close.missing, extra: x.close.extra, prim: x.close.prim || null, pieces: x.close.pieces ?? null } : null })),
+        close: x.close ? { match: x.close.match, missing: x.close.missing, extra: x.close.extra, prim: x.close.prim || null, pieces: x.close.pieces ?? null } : null,
+        // a mesh written as STEP, read as its surfaces (src/step2code-refit.js)
+        refit: read.solids[i].refit ? { ...read.solids[i].refit, note: refitNote(read.solids[i].refit) } : null })),
       closeCode: anyClose ? toCode(read, withClose(results), { title }) : null,
       closeMap: results.map((x, i) => (x.close?.points ? { name: read.solids[i].name, points: x.close.points } : null)).filter(Boolean),
     };
@@ -97,7 +100,7 @@ export async function convertStepInApp(text, { title = "part", compile, workerCa
   // handful of extrudes beats dozens of layers)
   const jobs = [];
   r.bodies.forEach((v, i) => {
-    if (v.slices) jobs.push({ i, ways: v.slices, edge: 0 });
+    if (v.slices) jobs.push({ i, ways: v.slices, edge: 0, dials: v.sliceDials || [] });
     if (v.prims?.length) jobs.push({ i, ways: v.prims.map((p) => [p]), edge: PRIM_EDGE, prim: true });
   });
   if (jobs.length) {
@@ -113,12 +116,12 @@ export async function convertStepInApp(text, { title = "part", compile, workerCa
       const of = together ? slices.map((w, k) => (/region2d|difference/.test(w[0]) ? -1 : k)).filter((k) => k >= 0) : [];
       let plain = null;
       if (of.length > 1) {
-        try { plain = { json: await compile(sourceFor(slicesOf(of.map((k) => slices[k][0])), first.matrix)), of }; } catch { plain = null; }
+        try { plain = { json: await compile(sourceFor(slicesOf(of.map((k) => slices[k][0]), job.dials), first.matrix)), of }; } catch { plain = null; }
       }
       const pieces = [];
       for (const [k, ways] of slices.entries()) {
         const out = [];
-        if (!plain?.of.includes(k)) for (const w of ways) { try { out.push(await compile(sourceFor({ expr: w }, first.matrix))); } catch { out.push(null); } }
+        if (!plain?.of.includes(k)) for (const w of ways) { try { out.push(await compile(sourceFor({ expr: w, dials: job.dials || [] }, first.matrix))); } catch { out.push(null); } }
         pieces.push(out);
       }
       return { box: boxOfSolid(first), plain, pieces };
@@ -136,7 +139,7 @@ export async function convertStepInApp(text, { title = "part", compile, workerCa
       if (!g || g.plainRefused || g.match < CLOSE_MIN || (v.close && v.close.match + (v.close.edge || 0) >= g.match + job.edge)) return;
       const keep = job.ways.map((ways, k) => ways[g.keep[k]]).filter(Boolean);
       if (!keep.length) return;
-      v.close = { slices: slicesOf(keep), match: g.match, missing: g.missing, extra: g.extra, points: g.points, edge: job.edge, prim: job.prim ? v.primMethod || "blocks" : null, pieces: keep.length };
+      v.close = { slices: slicesOf(keep, job.dials), match: g.match, missing: g.missing, extra: g.extra, points: g.points, edge: job.edge, prim: job.prim ? v.primMethod || "blocks" : null, pieces: keep.length };
     });
   }
   return assemble();

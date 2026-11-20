@@ -22,6 +22,7 @@
 // on its own: closeCode is the offer, with what it leaves out and adds.
 
 import { readStep } from "./stepread.js";
+import { refitNote } from "./step2code-refit.js";
 import { meshSliced, slicesOf } from "./step2code-mesh.js";
 import { primCandidate } from "./step2code-prim.js";
 import { convertSolid, toCode, sourceFor, keptName, planBodies, withClose } from "./step2code.js";
@@ -102,8 +103,8 @@ export async function convertStep(text, { title = "part", maxTries = 6, close = 
     // a handful of extrudes rather than dozens of layers
     if (!done && close && !(best?.cov.match > 0.995)) {
       const k = nearestByBox(kernel, myBox);
-      const t = meshCandidate(rk, k, first.matrix);
-      if (t) { const g = await buildPieces(t.pieces, first.matrix); if (g.keep.length) near(slicesOf(g.keep), { parts: g.parts }); }
+      const t = meshCandidate(rk, k, first.matrix, first);
+      if (t) { const g = await buildPieces(t.pieces, first.matrix, t.dials); if (g.keep.length) near(slicesOf(g.keep, t.dials), { parts: g.parts }); }
       const pc = primCandidate(rk, k, first.matrix, first);
       if (pc) { const g = await buildPieces(pc.pieces.map((p) => [p]), first.matrix); if (g.keep.length) near({ ...slicesOf(g.keep), prim: pc.method }, { parts: g.parts }, PRIM_EDGE); }
     }
@@ -121,7 +122,7 @@ export async function convertStep(text, { title = "part", maxTries = 6, close = 
     for (const s of plan.instances) ms[s.id] = Math.round(each);
   }
   freeBodies(rk, kernel);
-  const bodies = read.solids.map((s, i) => ({ name: s.name, kind: results[i].ok ? results[i].kind : "import", ok: results[i].ok, why: results[i].ok ? null : results[i].why, diff: results[i].diff ?? null, ms: ms[i], close: closeNumbers(results[i].close) }));
+  const bodies = read.solids.map((s, i) => ({ name: s.name, kind: results[i].ok ? results[i].kind : "import", ok: results[i].ok, why: results[i].ok ? null : results[i].why, diff: results[i].diff ?? null, ms: ms[i], close: closeNumbers(results[i].close), refit: s.refit ? { ...s.refit, note: refitNote(s.refit) } : null }));
   const anyClose = results.some((r) => r.close);
   return {
     code: toCode(read, results, { title }), imports, bodies, unit: read.unit,
@@ -137,14 +138,14 @@ const PRIM_EDGE = 0.01;
 // the plain ones (one outline, no boolean) in one build, the rest, and all
 // of them if that fails, one at a time, each by the first of its ways that
 // builds; a piece the kernel refuses is left out
-async function buildPieces(pieces, T) {
+async function buildPieces(pieces, T, dials = []) {
   const rk = await loadRustKernel();
   const keep = [], parts = [];
   const plain = pieces.filter((w) => !/region2d|difference/.test(w[0]));
   let rest = pieces.filter((w) => !plain.includes(w));
   if (plain.length > 1) {
     try {
-      const r = await build(runCode(sourceFor(slicesOf(plain.map((w) => w[0])), T)), { engine: "split" });
+      const r = await build(runCode(sourceFor(slicesOf(plain.map((w) => w[0]), dials), T)), { engine: "split" });
       if (r.kernel !== "rust" || r.engine !== "exact" || r.solids.length !== plain.length || r.solids.some((x) => x.handle == null)) throw new Error("not one exact solid per piece");
       parts.push(...r.solids.map((x) => measure(rk, x.handle)));
       keep.push(...plain.map((w) => w[0]));
@@ -152,7 +153,7 @@ async function buildPieces(pieces, T) {
   } else rest = pieces;
   for (const ways of rest) for (const piece of ways) {
     try {
-      const r = await build(runCode(sourceFor({ expr: piece }, T)), { engine: "split" });
+      const r = await build(runCode(sourceFor({ expr: piece, dials }, T)), { engine: "split" });
       if (r.kernel !== "rust" || r.engine !== "exact" || r.solids.some((x) => x.handle == null)) continue;
       parts.push(...r.solids.map((x) => measure(rk, x.handle)));
       keep.push(piece);
@@ -162,16 +163,20 @@ async function buildPieces(pieces, T) {
   return { keep, parts };
 }
 
+// a body's round faces, for the slices' holes
+export const cylindersOf = (solid) => (solid?.faces || []).filter((f) => f.surface?.type === "cylinder").map((f) => ({ o: f.surface.o, z: f.surface.z, r: f.surface.r }));
+
 const closeNumbers = (c) => (c ? { match: c.match, missing: c.missing, extra: c.extra, prim: c.prim || null, pieces: c.pieces ?? null } : null);
 
 // the file body's own tessellation, sliced into layers (step2code-mesh.js),
-// written in the part's own frame like every other candidate
-export function meshCandidate(rk, k, T) {
+// written in the part's own frame like every other candidate; `solid` (the
+// body as read) gives its cylinders, so round holes come out as circles
+export function meshCandidate(rk, k, T, solid = null) {
   if (k?.handle == null) return null;
   try {
     const b = k.box, size = Math.hypot(b.hi[0] - b.lo[0], b.hi[1] - b.lo[1], b.hi[2] - b.lo[2]) || 1;
     const m = rk.tessellate_handle(k.handle, Math.max(0.01, size * 3e-4));
-    const t = meshSliced({ P: m.take_positions(), I: m.take_indices() }, T);
+    const t = meshSliced({ P: m.take_positions(), I: m.take_indices() }, T, { cylinders: cylindersOf(solid) });
     return t.expr ? t : null;
   } catch { return null; }
 }

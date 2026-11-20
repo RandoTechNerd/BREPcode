@@ -13,13 +13,16 @@
 //   solids: [{ id, name, color, matrix, faces }],   // placed, one per body
 //   parts:  [{ key, name, color, solids: [solid ids] }], // distinct products
 // }
-// face: { id, surface, sense, loops: [{ outer, edges: [edge] }], color }
+// face: { id, surface, sense, loops: [{ outer, edges: [edge] }], color, name }
+//   a body that came as labelled flat facets (a mesh tool's STEP) is read as
+//   the surfaces they were cut from: solid.refit says how many (stats)
 // surface: { type, o, z, x, r, R, angle, dir }   (unit vectors, mm)
 // edge: { a, b, curve: { type: "line" | "circle" | "ellipse" | "other", o, z, x, r, pts } }
 //   a/b are the edge's start/end points in the loop's direction; `pts` are
 //   samples along it (a curved edge), start to end.
 
 import { fitSurface } from "./step2code-fit.js";
+import { refitFaceted } from "./step2code-refit.js";
 
 // how far (mm) a spline may stray from the plain shape it is taken for
 const FIT_TOL = 1e-4;
@@ -201,7 +204,7 @@ export const vec = { sub, add, mul, dot, cross, len, unit };
 
 // ---------------------------------------------------------------- reader
 
-export function readStep(text, { fitTol = FIT_TOL } = {}) {
+export function readStep(text, { fitTol = FIT_TOL, refit = true } = {}) {
   const E = parsePart21(text);
   const get = (r) => (r && r.ref != null ? E.get(r.ref) : null);
   const typeOf = (r) => get(r)?.type;
@@ -384,7 +387,7 @@ export function readStep(text, { fitTol = FIT_TOL } = {}) {
           loops.push({ outer: b?.type === "FACE_OUTER_BOUND", edges });
         }
         if (loops.length && !loops.some((l) => l.outer)) loops[0].outer = true;
-        faces.push({ id: fr.ref, surface: surf, sense, loops, color: colorOf.get(fr.ref) ?? null });
+        faces.push({ id: fr.ref, surface: surf, sense, loops, color: colorOf.get(fr.ref) ?? null, name: typeof f.args[0] === "string" ? f.args[0].trim() : "" });
       }
     }
     return faces;
@@ -461,10 +464,16 @@ export function readStep(text, { fitTol = FIT_TOL } = {}) {
   const reached = new Set();
   function addBrep(b, T, key, name) {
     reached.add(b);
-    const faces = solidFaces({ ref: b }, T);
+    let faces = solidFaces({ ref: b }, T);
     const color = colorOf.get(b) ?? majority(faces.map((f) => f.color));
+    // a mesh written as STEP, its facets grouped by surface: one true
+    // surface per group where the facets bear it out (step2code-refit.js)
+    let refitted = null;
+    if (refit) {
+      try { const rf = refitFaceted({ faces }); if (rf) { faces = rf.faces; refitted = rf.stats; } } catch { /* as it was read */ }
+    }
     if (!parts.has(key)) parts.set(key, { key, name, color, solids: [] });
-    const s = { id: solids.length, part: key, name, brep: b, color, matrix: T, faces };
+    const s = { id: solids.length, part: key, name, brep: b, color, matrix: T, faces, ...(refitted ? { refit: refitted } : {}) };
     solids.push(s);
     parts.get(key).solids.push(s.id);
   }

@@ -1001,7 +1001,12 @@ export function emitExtrude(groups0, fr, tol, mode = "drill", blend = null, cutt
 // every cylinder's axis, the most common first.
 function candidateDirs(solid) {
   const c = [];
+  // a body refitted from facets (step2code-refit.js) may keep thousands of
+  // loose facets where no surface fitted, each with a normal of its own:
+  // only the faces that were refitted say which way the part was drawn
+  const refit = solid.faces.some((f) => f.refit);
   for (const f of solid.faces) {
+    if (refit && !f.refit) continue;
     const s = f.surface;
     const d = s.type === "plane" || s.type === "cylinder" ? canon(s.z) : null;
     if (!d) continue;

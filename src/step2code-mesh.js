@@ -6,8 +6,12 @@
 // Never exact: the checker measures it (coverage) and offers it with what it
 // leaves out and adds.
 //
-// meshSliced({ P, I }, T) -> { kind, expr, dials, approx: true, pieces } | { why }
+// meshSliced({ P, I }, T, { cylinders }) -> { kind, expr, dials, approx: true, pieces } | { why }
 //   pieces: per slice, the ways to write it, best first
+//   cylinders: the body's own round faces ([{ o, z, r }], file coordinates),
+//   when it has any: a hole in a slice that is one of them, seen end on, is
+//   written as a true circle whose diameter is a dial (holeD1, ...) shared
+//   by every slice it runs through, not as the polygon the triangles give
 // slicesOf(pieces) -> the candidate for the slices that build (a slice the
 //   kernel refuses is left out, and shows as missing)
 //   P, I: positions and indices in file coordinates; T: the body's placement
@@ -16,7 +20,7 @@
 const LAYERS = 80;           // at most this many layers
 const POINTS = 24000;        // and this many outline points in all
 
-export function meshSliced({ P, I: I0 }, T = null) {
+export function meshSliced({ P, I: I0 }, T = null, { cylinders = null } = {}) {
   // one vertex per position: the kernel tessellates each face on its own, so
   // two faces repeat the vertices along the edge they share
   const I = weld(P, I0);
@@ -123,6 +127,31 @@ export function meshSliced({ P, I: I0 }, T = null) {
   // slices together already are the shape
   const v3 = (v) => `[${v.map((c) => r3(c * 1e3) / 1e3).join(", ")}]`;
   const on = ax === 2 && !F ? "" : `, on: { normal: ${v3(basis[ax])}, x: ${v3(basis[ux])} }`;
+  // the body's cylinders that run along the layers, as circles in a slice
+  const circles = [];
+  for (const cy of cylinders || []) {
+    const inv = (p, pt) => {
+      let q = p;
+      if (T) { const d = pt ? [p[0] - T.t[0], p[1] - T.t[1], p[2] - T.t[2]] : p; q = [0, 1, 2].map((a) => T.R[0][a] * d[0] + T.R[1][a] * d[1] + T.R[2][a] * d[2]); }
+      return F ? [0, 1, 2].map((k) => F[k][0] * q[0] + F[k][1] * q[1] + F[k][2] * q[2]) : q;
+    };
+    const z = inv(cy.z, false);
+    if (Math.abs(Math.abs(z[ax]) - 1) > 1e-6 || !(cy.r > 0)) continue;
+    const o = inv(cy.o, true), c = [o[ux], o[uy]];
+    if (!circles.some((q) => Math.hypot(q.c[0] - c[0], q.c[1] - c[1]) < 1e-6 && Math.abs(q.r - cy.r) < 1e-6)) circles.push({ c, r: cy.r });
+  }
+  // the circle a hole's outline is, if it is one: every point on it (give or
+  // take the chords' sag), all the way round
+  const circleOf = (l) => {
+    if (l.length < 5) return null;
+    const A = Math.abs(area2(l));
+    return circles.find((q) => {
+      const slack = Math.max(2 * tolXY, 0.05 * q.r);
+      return A > 0.8 * Math.PI * q.r * q.r && A < 1.05 * Math.PI * q.r * q.r && l.every((p) => Math.abs(Math.hypot(p[0] - q.c[0], p[1] - q.c[1]) - q.r) <= slack);
+    }) || null;
+  };
+  const dialOf = new Map();    // diameter -> its dial, named once the sizes are known
+  const round = (q) => { const d = r3(2 * q.r); if (!dialOf.has(d)) dialOf.set(d, `\u0001${dialOf.size}\u0001`); return `circle2d({ r: ${dialOf.get(d)} / 2, center: [${r3(q.c[0])}, ${r3(q.c[1])}] })`; };
   const pieces = [];
   merged.forEach((L, i) => {
     if (!L.loops.length) return;
@@ -135,6 +164,16 @@ export function meshSliced({ P, I: I0 }, T = null) {
       // profile's holes with a boolean that a mesh's ragged outline can
       // upset, so then each hole cut on its own, and last the outline alone
       const h = L.b - start, more = Math.max(h * 0.1, 0.01);
+      // holes that are the body's own cylinders: true circles, with dials;
+      // the rest of the outline (and any other hole, slit in) as it came
+      const found = rg.holes.map(circleOf);
+      const dialled = [];
+      if (found.some(Boolean) && !crosses(rg.outer)) {
+        const others = rg.holes.filter((_, k) => !found[k]);
+        const rounds = found.filter(Boolean).map(round).join(", ");
+        const base = others.length ? bridged(rg.outer, others, Math.max(size * 2e-5, 0.002)) : rg.outer;
+        if (base) dialled.push(ex(h, start, `region2d(${poly(base, true)}, ${rounds})`));
+      }
       // first: one outline, each hole joined to the outside by a slit a hair
       // wide, so the slice is a plain extrude with no boolean to fail (and
       // nothing for a STEP export to fuse)
@@ -148,6 +187,7 @@ export function meshSliced({ P, I: I0 }, T = null) {
       }
       const one = bridged(rg.outer, rg.holes, w);
       pieces.push([
+        ...dialled,
         ...(one ? [ex(h, start, poly(one, true))] : []),
         ex(h, start, `region2d(${poly(rg.outer, true)}, ${rg.holes.map((x) => poly(x, false)).join(", ")})`),
         `difference(${ex(h, start, poly(rg.outer, true))}, ${rg.holes.map((x) => ex(h + 2 * more, start - more, poly(x, true))).join(", ")})`,
@@ -156,11 +196,18 @@ export function meshSliced({ P, I: I0 }, T = null) {
     }
   });
   if (!pieces.length) return { why: "no section" };
-  return { ...slicesOf(pieces.map((w) => w[0])), pieces };
+  // the dials, smallest hole first
+  const sizes = [...dialOf.keys()].sort((a, b) => a - b);
+  const dials = sizes.map((d, k) => ({ name: `holeD${k + 1}`, value: d }));
+  const named = (code) => code.replace(/\u0001(\d+)\u0001/g, (_, k) => dials[sizes.indexOf([...dialOf.keys()][+k])].name);
+  const out = pieces.map((ways) => ways.map(named));
+  return { ...slicesOf(out.map((w) => w[0]), dials), pieces: out };
 }
 // the slices as one candidate (a group: never unioned)
-export function slicesOf(pieces) {
-  return { kind: "extrude", expr: pieces.length === 1 ? pieces[0] : `group(\n  ${pieces.join(",\n  ")},\n)`, dials: [], approx: true, group: true };
+// dials: the ones the pieces may use; only those they do use are kept
+export function slicesOf(pieces, dials = []) {
+  const expr = pieces.length === 1 ? pieces[0] : `group(\n  ${pieces.join(",\n  ")},\n)`;
+  return { kind: "extrude", expr, dials: dials.filter((d) => new RegExp(`\\b${d.name}\\b`).test(expr)), approx: true, group: true };
 }
 
 const r3 = (v) => { const r = Math.round(v * 1e4) / 1e4; return Object.is(r, -0) ? 0 : r; };

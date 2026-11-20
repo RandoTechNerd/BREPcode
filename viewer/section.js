@@ -24,26 +24,30 @@
 import { planeBasis, sectionOf, to3D } from "../src/sectiongeom.js";
 
 const CSS = `
-#sec-panel { position: fixed; top: 64px; right: 12px; width: 268px; z-index: 40;
-  background: var(--panel, #131a2a); color: var(--text, #dfe7f5); border: 1px solid var(--border, #26314a);
-  border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.35); font: 12px system-ui, sans-serif; }
+#sec-panel { position: fixed; top: 64px; right: 12px; width: 300px; z-index: 40;
+  background: var(--card, #131a2a); color: var(--text, #dfe7f5); border: 1px solid var(--border, #26314a);
+  border-radius: 10px; box-shadow: 0 10px 30px rgba(0,0,0,.35); font: 13px system-ui, sans-serif;
+  display: flex; flex-direction: column; resize: both; overflow: hidden;
+  min-width: 250px; min-height: 150px; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); }
+#sec-panel > * { flex: none; }
 #sec-panel[hidden] { display: none; }
-#sec-panel h3 { margin: 0; padding: 8px 10px 7px; font-size: 13px; font-weight: 650; display: flex; align-items: center; gap: 6px;
+#sec-panel h3 { margin: 0; padding: 8px 10px 7px; font-size: 14px; color: var(--text, #dfe7f5); font-weight: 650; display: flex; align-items: center; gap: 6px;
   border-bottom: 1px solid var(--border, #26314a); cursor: move; user-select: none; }
 #sec-panel h3 small { color: var(--muted, #8ea0c0); font-weight: 500; }
 #sec-panel h3 .x { margin-left: auto; border: 0; background: transparent; color: var(--muted, #8ea0c0); font-size: 16px; cursor: pointer; }
 #sec-panel .row { display: flex; align-items: center; gap: 6px; padding: 6px 10px 0; }
-#sec-panel .row > span:first-child { width: 52px; color: var(--muted, #8ea0c0); }
+#sec-panel .row > span:first-child { width: 60px; flex: none; color: var(--muted, #8ea0c0); }
 #sec-panel .seg { display: flex; gap: 3px; }
-#sec-panel button.b { border: 1px solid var(--border, #26314a); background: transparent; color: var(--muted, #8ea0c0);
+#sec-panel button.b { border: 1px solid var(--border, #26314a); background: transparent; color: var(--text, #dfe7f5);
   border-radius: 6px; padding: 2px 9px; font: inherit; cursor: pointer; }
-#sec-panel button.b:hover { color: var(--text, #dfe7f5); }
-#sec-panel button.b.on { color: var(--accent, #7fb2ff); border-color: var(--accent, #7fb2ff); }
+#sec-panel button.b:hover { background: var(--hover, #1a2334); }
+#sec-panel button.b.on { color: var(--accent-soft, #7fb2ff); border-color: var(--accent-soft, #7fb2ff); font-weight: 600; }
 #sec-panel input[type=range] { flex: 1; min-width: 0; }
-#sec-panel input[type=number] { width: 64px; background: transparent; color: inherit; border: 1px solid var(--border, #26314a);
-  border-radius: 5px; padding: 2px 4px; font: 12px ui-monospace, Consolas, monospace; }
-#sec-panel label.t { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; }
-#sec-panel .gaps { margin: 8px 10px 0; padding-top: 6px; border-top: 1px solid var(--border, #26314a); max-height: 170px; overflow-y: auto; }
+#sec-panel input[type=number] { width: 68px; flex: none; background: var(--input-bg, transparent); color: var(--text, #dfe7f5); border: 1px solid var(--border, #26314a);
+  border-radius: 5px; padding: 2px 4px; font: 13px ui-monospace, Consolas, monospace; }
+#sec-panel label.t { display: inline-flex; align-items: center; gap: 3px; cursor: pointer; color: var(--text, #dfe7f5); }
+#sec-panel .gaps { margin: 8px 10px 0; padding-top: 6px; border-top: 1px solid var(--border, #26314a);
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; color: var(--text, #dfe7f5); }
 #sec-panel .gaps:empty { display: none; }
 #sec-panel .pair { margin-bottom: 6px; line-height: 1.6; }
 #sec-panel .pair b { font-weight: 600; }
@@ -52,7 +56,11 @@ const CSS = `
 #sec-panel .chip:hover { background: rgba(224,145,58,.18); }
 #sec-panel .chip.min { border-color: #ff6a52; color: #ff9a86; }
 #sec-panel .warn { color: #ff8a73; }
-#sec-panel .note { padding: 7px 10px 9px; color: var(--muted, #8ea0c0); font-size: 11px; }
+#sec-panel .note { padding: 7px 10px 9px; color: var(--muted, #8ea0c0); font-size: 12px; }
+html.theme-light #sec-panel { box-shadow: 0 12px 40px rgba(40,60,100,.22); }
+html.theme-light #sec-panel .chip { color: #8a4a00; border-color: #c9781f; }
+html.theme-light #sec-panel .chip.min { color: #a12a14; border-color: #d9482e; }
+html.theme-light #sec-panel .warn { color: #b3311a; }
 #sec-panel .sw { display: inline-block; width: 9px; height: 9px; border-radius: 2px; vertical-align: -1px; margin-right: 2px; }
 #sec-labels { position: fixed; pointer-events: none; z-index: 30; overflow: hidden; }
 #sec-labels span { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; padding: 0 4px; border-radius: 4px;
@@ -439,6 +447,13 @@ export function createSection(host) {
     if (st.open) return;
     st.open = true;
     panel.hidden = false; labels.hidden = false;
+    // Pin it by its left edge: the resize corner is bottom right, and a panel
+    // held by its right edge would grow away from the hand dragging it.
+    if (!panel.style.left) {
+      const r = panel.getBoundingClientRect();
+      panel.style.left = `${Math.max(0, r.left)}px`;
+      panel.style.right = "auto";
+    }
     scene.add(lines);
     syncButtons();
     setRange(true);

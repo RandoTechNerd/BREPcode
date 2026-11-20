@@ -1048,14 +1048,17 @@ self.onmessage = async ({ data, ports }) => {
             // nothing near enough (a freeform body): its own triangles,
             // sliced (src/step2code-mesh.js), for the page to compile and
             // send back to "step2codeSlices"
-            let slices = null, prims = null;
+            let slices = null, prims = null, sliceDials = [];
             if (!(best?.cov.match > 0.995)) {
               const k = nearestByBox(kernel, b.box);
               try {
                 if (k?.handle != null) {
                   const size = Math.hypot(k.box.hi[0] - k.box.lo[0], k.box.hi[1] - k.box.lo[1], k.box.hi[2] - k.box.lo[2]) || 1;
                   const m = rust.tessellate_handle(k.handle, Math.max(0.01, size * 3e-4));
-                  slices = meshSliced({ P: m.take_positions(), I: m.take_indices() }, b.T).pieces || null;
+                  const cylinders = (b.solid?.faces || []).filter((f) => f.surface?.type === "cylinder").map((f) => ({ o: f.surface.o, z: f.surface.z, r: f.surface.r }));
+                  const ms = meshSliced({ P: m.take_positions(), I: m.take_indices() }, b.T, { cylinders });
+                  slices = ms.pieces || null;
+                  sliceDials = ms.dials || [];
                 }
               } catch { /* no slices */ }
               // and as a few primitive blocks (src/step2code-prim.js)
@@ -1070,7 +1073,7 @@ self.onmessage = async ({ data, ports }) => {
               try { cov = coverage(rust, fileSide(best.k), best.x, boxUnion(best.k.box, b.box), true, best.kr === isoRust || best.kr === rust ? best.kr : rust) || best.cov; } catch (e) { trapped(e); }
               done.close = { pick: best.i, match: cov.match, missing: cov.missing, extra: cov.extra, points: cov.points };
             }
-            if (slices) { done.slices = slices; sliced = true; }
+            if (slices) { done.slices = slices; done.sliceDials = sliceDials; sliced = true; }
             if (prims) { done.prims = prims.pieces; done.primMethod = prims.method; sliced = true; }
           }
           out.push(done);

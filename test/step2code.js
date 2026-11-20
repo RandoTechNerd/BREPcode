@@ -337,6 +337,18 @@ const box = (o, id0) => {
   const one = await build(runEditorCode(`return ${t.pieces[0][0]};`).shape, { engine: "split" });
   const v = JSON.parse(rk.mass_properties_handle(one.solids[0].handle)).volume, want = 30 * 20 * 5 - Math.PI * 25 * 5;
   check("close slices: ...and holds the plate's volume, holes and all", Math.abs(v - want) / want < 0.002, `${v} vs ${want}`);
+  // told the body's own cylinders, the holes are true circles on dials (one
+  // dial per size, smallest first) and the slice is the plate to the digit
+  const plate2 = await build(runEditorCode(`return difference(cube([30, 20, 5]), translate([8, 10, -1], cylinder({ r: 3, h: 7 })), translate([20, 10, -1], cylinder({ r: 4, h: 7 })));`).shape, { engine: "split" });
+  const m2 = rk.tessellate_handle(plate2.solids[0].handle, 0.01);
+  const cylinders = [{ o: [20, 10, 0], z: [0, 0, 1], r: 4 }, { o: [8, 10, 3], z: [0, 0, -1], r: 3 }, { o: [50, 50, 0], z: [0, 0, 1], r: 3 }, { o: [8, 10, 0], z: [1, 0, 0], r: 3 }];
+  const d = meshSliced({ P: m2.take_positions(), I: m2.take_indices() }, null, { cylinders });
+  check("close slices: holes that are the body's cylinders are circles on dials", d.pieces.length === 1 && JSON.stringify(d.dials) === JSON.stringify([{ name: "holeD1", value: 6 }, { name: "holeD2", value: 8 }])
+    && /region2d\(polygon\(\[[^)]*\]\), circle2d\(\{ r: holeD1 \/ 2, center: \[8, 10\] \}\), circle2d\(\{ r: holeD2 \/ 2, center: \[20, 10\] \}\)\)/.test(d.pieces[0][0]) && d.pieces[0].length > 1 && !/holeD/.test(d.pieces[0][1]),
+    `${JSON.stringify(d.dials)} ${d.pieces[0][0].slice(0, 300)}`);
+  const round = await build(runEditorCode(`const holeD1 = 6;\nconst holeD2 = 8;\nreturn ${d.pieces[0][0]};`).shape, { engine: "split" });
+  const v2 = JSON.parse(rk.mass_properties_handle(round.solids[0].handle)).volume;
+  check("close slices: ...built exact, with the holes' true volume", round.engine === "exact" && Math.abs(v2 - want) / want < 1e-6, `${round.engine} ${v2} vs ${want}`);
 }
 {
   // spline faces that are really plain shapes: exporters write cylinders and
@@ -393,6 +405,87 @@ for (const [name, src, kind] of [
   const kc = kernelBodies(rk, await exactSTEP(cyl, "c"))[0];
   const cc = coverage(rk, fileSide(kc), { parts: [measure(rk, cyl.solids[0].handle)] }, kc.box, true);
   check("coverage: a round piece in a group is measured whole", cc.match > 0.999, JSON.stringify(cc.match));
+}
+{
+  // A mesh written as STEP (src/step2code-refit.js): every face a flat
+  // facet, named for the surface it was cut from, corners in single
+  // precision, as a mesh tool's "split surfaces" export writes them. The
+  // reader must hand back the surfaces, and the converter the same code it
+  // writes for the true file, offered as close (the facets are the file).
+  const rk = await loadRustKernel();
+  const facetStep = (P, I, label) => {
+    const L = [], put = (t) => { L.push(t); return L.length; };
+    const f = (v) => { const t = String(v); return /[.e]/.test(t) ? t.replace("e", "E") : `${t}.`; };
+    const V = [];
+    for (let i = 0; i < P.length / 3; i++) V.push([P[3 * i], P[3 * i + 1], P[3 * i + 2]]);
+    const vp = new Map(), ec = new Map();
+    const vertex = (i) => { if (!vp.has(i)) { const c = put(`CARTESIAN_POINT('',(${V[i].map(f).join(",")}))`); vp.set(i, { c, v: put(`VERTEX_POINT('',#${c})`) }); } return vp.get(i); };
+    const dirOf = (d) => { const l = Math.hypot(...d) || 1; return put(`DIRECTION('',(${d.map((x) => f(x / l)).join(",")}))`); };
+    const edge = (a, b) => {
+      const k = a < b ? `${a},${b}` : `${b},${a}`;
+      if (!ec.has(k)) {
+        const [lo, hi] = a < b ? [a, b] : [b, a];
+        const d = V[hi].map((x, q) => x - V[lo][q]);
+        const line = put(`LINE('',#${vertex(lo).c},#${put(`VECTOR('',#${dirOf(d)},1.)`)})`);
+        ec.set(k, put(`EDGE_CURVE('',#${vertex(lo).v},#${vertex(hi).v},#${line},.T.)`));
+      }
+      return put(`ORIENTED_EDGE('',*,*,#${ec.get(k)},${a < b ? ".T." : ".F."})`);
+    };
+    const faces = [];
+    for (let t = 0; t < I.length; t += 3) {
+      const [a, b, c] = [I[t], I[t + 1], I[t + 2]];
+      const u = V[b].map((x, q) => x - V[a][q]), w = V[c].map((x, q) => x - V[a][q]);
+      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+      const loop = put(`EDGE_LOOP('',(${[edge(a, b), edge(b, c), edge(c, a)].map((x) => `#${x}`).join(",")}))`);
+      const bound = put(`FACE_OUTER_BOUND('',#${loop},.T.)`);
+      const plane = put(`PLANE('',#${put(`AXIS2_PLACEMENT_3D('',#${vertex(a).c},#${dirOf(n)},#${dirOf(u)})`)})`);
+      faces.push(put(`ADVANCED_FACE('${label(t / 3)}',(#${bound}),#${plane},.T.)`));
+    }
+    const shell = put(`CLOSED_SHELL('',(${faces.map((x) => `#${x}`).join(",")}))`);
+    put(`MANIFOLD_SOLID_BREP('part',#${shell})`);
+    return `ISO-10303-21;\nHEADER;\nFILE_DESCRIPTION((''),'2;1');\nFILE_NAME('t','',(''),(''),'','','');\nFILE_SCHEMA(('AUTOMOTIVE_DESIGN'));\nENDSEC;\nDATA;\n${L.map((t, i) => `#${i + 1}=${t};`).join("\n")}\nENDSEC;\nEND-ISO-10303-21;\n`;
+  };
+  const faceted = async (src, { label = null, tess = 0.01 } = {}) => {
+    const b = await build(runEditorCode(src).shape, { engine: "split" });
+    const m = rk.tessellate_handle(b.solids[0].handle, tess);
+    const P = Float32Array.from(m.take_positions()), I0 = m.take_indices(), F = m.take_face_ids();
+    // the kernel tessellates face by face: welded, with each triangle's face
+    const q = 1e-5, ids = new Map(), map = new Int32Array(P.length / 3);
+    for (let i = 0; i < map.length; i++) { const k = `${Math.round(P[3 * i] / q)},${Math.round(P[3 * i + 1] / q)},${Math.round(P[3 * i + 2] / q)}`; if (!ids.has(k)) ids.set(k, i); map[i] = ids.get(k); }
+    const I = [], face = [];
+    for (let t = 0; t < I0.length; t += 3) { const a = map[I0[t]], b2 = map[I0[t + 1]], c = map[I0[t + 2]]; if (a !== b2 && b2 !== c && a !== c) { I.push(a, b2, c); face.push(F[t / 3]); } }
+    return facetStep(P, I, label || ((t) => `Surface ${face[t] + 1}`));
+  };
+  const plateSrc = `return difference(cube([40, 30, 4]), translate([8, 8, -1], cylinder({ r: 1.7, h: 6 })), translate([32, 8, -1], cylinder({ r: 1.7, h: 6 })), translate([20, 22, -1], cylinder({ r: 3, h: 6 })));`;
+  const step = await faceted(plateSrc);
+  const raw = readStep(step, { refit: false }).solids[0];
+  const s = readStep(step).solids[0];
+  const cyl = s.faces.filter((f) => f.surface.type === "cylinder");
+  const radii = [...new Set(cyl.map((f) => f.surface.r))].sort((a, b) => a - b);
+  check("faceted STEP: the plate comes as hundreds of flat facets", raw.faces.length > 100 && raw.faces.every((f) => f.surface.type === "plane") && !raw.refit, String(raw.faces.length));
+  check("faceted STEP: read back as six flat faces and the holes' cylinders, no facet left", !!s.refit && s.refit.left === 0 && s.faces.filter((f) => f.surface.type === "plane").length === 6 && s.faces.length === 6 + cyl.length && cyl.length >= 3, JSON.stringify(s.refit));
+  check("faceted STEP: the holes' radii as they were drawn (1.7 and 3, from single precision corners)", radii.length === 2 && radii[0] === 1.7 && radii[1] === 3 && cyl.every((f) => f.sense === false && Math.abs(Math.abs(f.surface.z[2]) - 1) < 1e-12), JSON.stringify(radii));
+  const rims = s.faces.flatMap((f) => f.loops.flatMap((l) => l.edges)).filter((e) => e.curve.type === "circle");
+  check("faceted STEP: the hole rims are true circles", rims.length >= 12 && rims.every((e) => [1.7, 3].includes(e.curve.r)) && !s.faces.some((f) => f.loops.some((l) => l.edges.some((e) => e.curve.type === "other"))), String(rims.length));
+  const r = await convertStep(step, { title: "t" });
+  const b = r.bodies[0];
+  check("faceted STEP: never passed as exact (the facets are the file), offered as close", !b.ok && b.close?.match > 0.995 && /mesh written as STEP/.test(b.refit?.note || ""), JSON.stringify(b.close));
+  check("faceted STEP: the close code is the code of the true part: one extrude, drilled holes with dials",
+    /const holeD1 = 3\.4;/.test(r.closeCode || "") && /const holeD2 = 6;/.test(r.closeCode) && /drill\(\[8, 8, thickness\], \[0, 0, 1\], \{ d: holeD1, through: true \}\)/.test(r.closeCode) && (r.closeCode.match(/linearExtrude\(/g) || []).length === 1, `${b.why}\n${r.closeCode}`);
+  // a part that IS flat faces (few triangles) is left alone, and so is a
+  // mesh with every facet its own label
+  const box = readStep(await stepOf(`return difference(cube([40, 30, 4]), translate([5, 5, -1], cube([10, 10, 6])));`, "t")).solids[0];
+  check("faceted STEP: a part drawn with flat faces is read as it was", !box.refit && box.faces.length === 10, String(box.faces.length));
+  const own = readStep(await faceted(plateSrc, { label: (t) => `Facet ${t}` })).solids[0];
+  check("faceted STEP: facets with no shared labels stay facets", !own.refit && own.faces.length === raw.faces.length);
+  // every surface run together under one label: no one surface fits, so
+  // nothing is forced onto one
+  const mixed = readStep(await faceted(plateSrc, { label: () => "Surface 1" })).solids[0];
+  check("faceted STEP: a group that is not one surface is not forced onto one", !mixed.refit && mixed.faces.length === raw.faces.length);
+  // a turned part: cone and all
+  const turned = readStep(await faceted(`return union(cylinder({ r: 10, h: 6 }), translate([0, 0, 6], cylinder({ r1: 10, r2: 4, h: 8 })));`)).solids[0];
+  const cone = turned.faces.find((f) => f.surface.type === "cone");
+  check("faceted STEP: a cone is read as a cone", !!cone && turned.refit?.left === 0 && Math.abs(Math.tan(cone.surface.angle) - 6 / 8) < 1e-3, JSON.stringify(turned.refit));
 }
 
 console.log(`\nstep2code: ${pass} passed, ${fail} failed`);

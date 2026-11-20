@@ -170,6 +170,17 @@ function refine(s0, pts) {
   return pk.set(v);
 }
 
+// a refined shape that ran away (a strip of a plane as a cylinder a mile
+// wide) is not that shape
+function sane(s, big) {
+  if (s.type === "plane") return true;
+  if (s.type === "torus") return s.R < big && s.r < big && s.r < s.R;
+  if (s.type === "cone") return Math.abs(s.r) < big && s.angle > 1e-3 && s.angle < Math.PI / 2 - 1e-3;
+  return s.r < big;
+}
+
+export { distTo, normalOf, eig3, cov, mean, circle2, frame, lsq };
+
 export function fitSurface(spl, tol) {
   const u0 = spl.U[spl.du], u1 = spl.U[spl.U.length - spl.du - 1];
   const v0 = spl.V[spl.dv], v1 = spl.V[spl.V.length - spl.dv - 1];
@@ -184,6 +195,15 @@ export function fitSurface(spl, tol) {
     pts.push(p); nrm.push(unit(n));
   }
   if (pts.length < 20) return null;
+  return fitSamples(pts, nrm, tol);
+}
+
+// The same search on bare samples: points on the surface, each with its
+// normal. `loose` is for normals that are only roughly right (a mesh's facet
+// normals, step2code-refit.js): every kind of shape is tried whatever the
+// normals suggest, the points alone decide, and the plainest shape that
+// holds them all wins (a strip of a cylinder also fits a wide torus).
+export function fitSamples(pts, nrm, tol, { loose = false } = {}) {
   const m = mean(pts);
   const size = Math.max(...pts.map((p) => len(sub(p, m)))) * 2 || 1;
   // a fitted shape must stay a sensible size: a near-flat patch fits a huge
@@ -209,14 +229,16 @@ export function fitSurface(spl, tol) {
   const ne = eig3(cov(nrm, nm));
   if (ne[1].val > 1e-6 * nrm.length) {
     const a = ne[0].vec, c = dot(nm, a);
-    if (Math.abs(c) < 1e-6 && nrm.every((n) => Math.abs(dot(n, a)) < 1e-4)) {
+    const straight = Math.abs(c) < 1e-6 && nrm.every((n) => Math.abs(dot(n, a)) < 1e-4);
+    if (straight || loose) {
       const f = frame(a);
       const cc = circle2(pts.map((p) => [dot(sub(p, m), f.x), dot(sub(p, m), f.y)]));
       if (cc && cc.r < big) {
         const o = add(m, add(mul(f.x, cc.c[0]), mul(f.y, cc.c[1])));
         tries.push({ type: "cylinder", o, ...f, r: cc.r });
       }
-    } else if (Math.abs(c) < 0.999) {
+    }
+    if ((!straight || loose) && Math.abs(c) < 0.999) {
       // cone: every point's generator runs through the apex, so n.(p - apex) = 0
       const apex = lsq(nrm, pts.map((p, k) => dot(nrm[k], p)));
       if (apex && len(sub(apex, m)) < big) {
@@ -226,7 +248,9 @@ export function fitSurface(spl, tol) {
         if (hs.reduce((s, h) => s + h, 0) < 0) z = mul(z, -1);
         const f = frame(z);
         const h = dot(sub(m, apex), z);
-        const rho = len(sub(sub(m, apex), mul(z, h)));
+        // each sample's own distance from the axis, averaged: the samples'
+        // centre sits ON the axis of a cone that runs all the way round
+        const rho = pts.reduce((t, p) => { const d = sub(p, apex); return t + len(sub(d, mul(z, dot(d, z)))); }, 0) / pts.length;
         const angle = Math.atan2(rho, h);
         if (angle > 1e-3 && angle < Math.PI / 2 - 1e-3) tries.push({ type: "cone", o: add(apex, mul(z, h)), ...f, r: rho, angle });
       }
@@ -268,10 +292,14 @@ export function fitSurface(spl, tol) {
   }
 
   let pick = null;
+  const RANK = ["plane", "cylinder", "sphere", "cone", "torus"];
+  if (loose) tries.sort((x, y) => RANK.indexOf(x.type) - RANK.indexOf(y.type));
   for (const t of tries) {
     const s = refine(t, pts);
+    if (loose && !sane(s, big)) continue;
     const err = Math.max(...pts.map((p) => distTo(s, p)));
     if (err <= tol && (!pick || err < pick.err - tol * 1e-3)) pick = { surface: s, err };
+    if (pick && loose) break;
   }
   if (!pick) return null;
   // the plane's own normal is arbitrary: set it along the spline's

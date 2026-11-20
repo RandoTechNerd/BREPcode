@@ -181,6 +181,7 @@ async function fromStep(inputPath, args) {
   const pct = (x) => `${(x * 100).toFixed(2)}%`;
   for (const b of r.bodies) console.error(`  ${b.name}: ${b.ok ? `code (${b.kind === "revolve" ? "turned" : "extruded"})` : `kept as the file's solid: ${b.why}`}`
     + (b.close ? `\n    close: ${pct(b.close.match)} of its volume matches (${pct(b.close.missing)} missing, ${pct(b.close.extra)} extra)${args.close ? ": written as its close code" : ""}` : ""));
+  for (const b of r.bodies) if (b.refit) console.error(`  ${b.name}: ${b.refit.note}`);
   const ok = r.bodies.filter((b) => b.ok).length, near = r.bodies.filter((b) => b.close).length;
   console.error(`  ${ok} of ${r.bodies.length} bod${r.bodies.length === 1 ? "y" : "ies"} rebuilt as code, each checked against the file`);
   if (near && !args.close) console.error(`  ${near} more came close: --close writes ${near === 1 ? "it" : "them"} as code`);
