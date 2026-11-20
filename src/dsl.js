@@ -3745,6 +3745,48 @@ function faceOp(code, verb, opts, children) {
   return node({ kind: "faceop", code, verb, faces: [...new Set(faces)], by: code === "PF" ? +by : by, turn, pivot, child });
 }
 export function pushFace(opts, ...children) { return faceOp("PF", "pushFace", opts, children); }
+// Material left on purpose, to be sanded (or filed, or machined) back to the
+// true surface after printing: a thin pad standing proud of the part at one
+// spot. It is a shape of its own, so it goes on with union(part, sandingPad(…))
+// and comes off again by deleting that one argument; it works the same on a
+// part made in code and on an imported STL or 3MF.
+//
+//   sandingPad({ at: [40, 25, 6], normal: [0, 0, 1], r: 10, by: 0.5 })
+//
+//   at      a point on the surface (Design and the right-click menu fill it in)
+//   normal  the way out of the part there
+//   r       the pad's radius (d: its diameter)
+//   by      how much material to add, default 0.5 mm
+//   sink    how far it reaches into the part so the two join, default 0.2 mm
+//   tiles   for a curved surface: [[x, y, z, nx, ny, nz], …], one small disc
+//           per sampled spot, each lying on the surface there (tileR: its
+//           radius). The right-click menu samples these from the model.
+export function sandingPad(opts = {}) {
+  const o = opts && typeof opts === "object" ? opts : {};
+  const by = Number(o.by ?? o.thickness ?? 0.5), sink = Number(o.sink ?? 0.2);
+  if (!(by > 0) || by > 20) throw new TypeError("sandingPad() needs by: the extra material in mm (0.1 to a few mm)");
+  const v3 = (v) => Array.isArray(v) && v.length >= 3 && v.slice(0, 3).every((q) => Number.isFinite(+q));
+  const disc = (at, n, r) => {
+    const L = Math.hypot(n[0], n[1], n[2]) || 1;
+    const u = [n[0] / L, n[1] / L, n[2] / L];
+    const tilt = Math.acos(Math.max(-1, Math.min(1, u[2]))) / DEG, spin = Math.atan2(u[1], u[0]) / DEG;
+    let c = translate([0, 0, -sink], cylinder({ r, h: by + sink }));
+    if (Math.abs(tilt) > 1e-6) c = rotate([0, 0, spin], rotate([0, tilt, 0], c));
+    return translate([+at[0], +at[1], +at[2]], c);
+  };
+  if (Array.isArray(o.tiles) && o.tiles.length) {
+    const tr = Number(o.tileR ?? o.r);
+    if (!(tr > 0)) throw new TypeError("sandingPad() with tiles needs tileR: each disc's radius in mm");
+    const bad = o.tiles.find((t) => !Array.isArray(t) || t.length < 6 || !t.every((q) => Number.isFinite(+q)));
+    if (bad) throw new TypeError("sandingPad() tiles are [x, y, z, nx, ny, nz] each");
+    const discs = o.tiles.map((t) => disc(t, t.slice(3, 6), tr));
+    return discs.length === 1 ? discs[0] : union(...discs);
+  }
+  if (!v3(o.at)) throw new TypeError("sandingPad() needs at: [x, y, z], a point on the surface");
+  const r = o.d != null ? Number(o.d) / 2 : Number(o.r ?? 10);
+  if (!(r > 0)) throw new TypeError("sandingPad() needs r: the pad's radius in mm");
+  return disc(o.at, v3(o.normal) ? o.normal : [0, 0, 1], r);
+}
 export function moveFace(opts, ...children) { return faceOp("TF", "moveFace", opts, children); }
 export function deleteFace(opts, ...children) { return faceOp("DF", "deleteFace", opts, children); }
 export function chamfer(opts, ...children) { return edgeOp("CH", opts, children, "distance", "chamfer"); }

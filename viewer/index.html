@@ -1999,7 +1999,7 @@
       border: 1px solid var(--border); color: var(--text); }
     #chat-ask-chip .ask-tag i { font-style: normal; font-weight: 700; color: var(--accent-soft2, var(--accent)); }
     #chat-ask-chip .ask-tag button { margin-left: 0; font-size: 12px; }
-    #sm-ask-only[hidden] { display: none; }
+    #shape-menu [hidden] { display: none !important; }
     @keyframes ask-pin-ring { from { transform: scale(.5); opacity: .8; } to { transform: scale(1.4); opacity: 0; } }
     @media (prefers-reduced-motion: reduce) { .ask-pin::after { animation: none; } }
     #chat-img-chip button { background: none; border: none; color: var(--muted3);
@@ -2189,6 +2189,25 @@
     #yn-ask { position: fixed; inset: 0; z-index: 150000; display: none; align-items: center; justify-content: center;
       background: rgba(0, 0, 0, 0.35); }
     #yn-ask.open { display: flex; }
+    /* "Sanding allowance…": a small box by the spot that was clicked */
+    #sand-ask { position: fixed; z-index: 150000; display: none; width: min(300px, calc(100vw - 24px)); padding: 12px 14px 10px;
+      border-radius: 12px; background: var(--header); color: var(--text); border: 1px solid var(--border);
+      box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55); font: 13px/1.45 system-ui, sans-serif; }
+    #sand-ask.open { display: block; }
+    #sand-ask .sa-head { font-weight: 600; font-size: 14px; margin-bottom: 2px; }
+    #sand-ask .sa-sub { color: var(--muted2); font-size: 12px; margin-bottom: 10px; }
+    #sand-ask label { display: flex; align-items: center; gap: 8px; margin: 6px 0; font-size: 12.5px; }
+    #sand-ask label > span:first-child { width: 78px; flex: none; color: var(--muted2); }
+    #sand-ask input[type=number] { width: 70px; padding: 4px 6px; border-radius: 6px; border: 1px solid var(--border);
+      background: var(--input-bg); color: var(--text); font: inherit; }
+    #sand-ask .sa-acts { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
+    #sand-ask .sa-acts button { padding: 6px 14px; border-radius: 7px; border: 1px solid var(--border); cursor: pointer;
+      font: 500 12.5px system-ui, sans-serif; background: none; color: var(--text); }
+    #sand-ask .sa-acts button.sa-go { background: var(--accent); border-color: var(--accent); color: #fff; }
+    #sand-ask label[hidden] { display: none; }
+    /* a piece with no call of its own in the code (an imported mesh): only the
+       rows that work from the spot alone */
+    #shape-menu.nofid > :not(#sm-ask):not(#sm-ask-only):not(#sm-sand):not(#sm-showall) { display: none; }
     #yn-ask .yn-box { width: min(380px, calc(100vw - 32px)); padding: 16px 16px 12px; border-radius: 12px;
       background: var(--header); color: var(--text); border: 1px solid var(--border);
       box-shadow: 0 12px 40px rgba(0, 0, 0, 0.55); font: 13px/1.45 system-ui, sans-serif; }
@@ -3524,6 +3543,7 @@
     <!-- the chat, anchored at the right-clicked spot (viewer/selection-context.js) -->
     <button class="sm-item" id="sm-ask" title="Open the chat about this exact spot: the AI is told the point, the face, its edges and the call that made it">Ask about this…</button>
     <button class="sm-item" id="sm-ask-only" hidden title="Open the chat about this exact spot: the AI is told the point, the face, its edges and the call that made it">Ask about only this…</button>
+    <button class="sm-item" id="sm-sand" title="Leaves extra material on this spot to sand (or file, or machine) back to size after printing. Works on imported STL and 3MF parts too.">Sanding allowance…</button>
     <div class="sm-sep"></div>
     <div id="sm-swap-block">
       <div class="sm-title">Change this shape to…</div>
@@ -3579,6 +3599,14 @@
     <button class="sm-item sm-danger" id="sm-delete" title="Cuts this shape out of the code. Ctrl+Z brings it back.">
       <span id="sm-delete-label">Delete this part</span> <kbd>Del</kbd>
     </button>
+  </div>
+  <div id="sand-ask" role="dialog" aria-labelledby="sa-head">
+    <div class="sa-head" id="sa-head">Sanding allowance</div>
+    <div class="sa-sub" id="sa-sub">Extra material on this spot, to sand back to size after printing.</div>
+    <label><span>Add</span><input id="sand-by" type="number" min="0.1" max="5" step="0.1" value="0.5" /> mm thick</label>
+    <label id="sand-d-row"><span>Area</span><input id="sand-d" type="number" min="2" max="400" step="1" value="20" /> mm across</label>
+    <label id="sand-face-row" hidden><span>Or</span><input id="sand-face" type="checkbox" /> the whole face</label>
+    <div class="sa-acts"><button id="sand-no">Cancel</button><button class="sa-go" id="sand-go">Add material</button></div>
   </div>
   <div id="yn-ask" role="dialog" aria-modal="true" aria-labelledby="yn-head">
     <div class="yn-box">
@@ -10080,7 +10108,22 @@
         ((clientX - rect.left) / rect.width) * 2 - 1,
         -((clientY - rect.top) / rect.height) * 2 + 1), camera);
       const hit = pickModel(raycaster)[0];
-      if (!hit?.object.userData.featureId) { shapeMenu.classList.remove("open"); return; }
+      if (!hit) { shapeMenu.classList.remove("open"); return; }
+      // A piece with no call of its own (an imported STL or 3MF, a mesh made
+      // in a loop the map cannot follow) still has a spot to ask about and to
+      // leave sanding material on: the menu opens with just those rows.
+      const noFid = !hit.object.userData.featureId;
+      shapeMenu.classList.toggle("nofid", noFid);
+      if (noFid) {
+        askHit = { hit, ray: raycaster.ray.direction.clone() };
+        paintAskRows();
+        shapeMenuFid = null; shapeMenuPart = null;
+        $("sm-showall").hidden = !hiddenFids.size;
+        shapeMenu.style.left = `${Math.min(clientX, innerWidth - 240)}px`;
+        shapeMenu.style.top = `${Math.min(clientY, innerHeight - 200)}px`;
+        shapeMenu.classList.add("open");
+        return;
+      }
       askHit = { hit, ray: raycaster.ray.direction.clone() };
       paintAskRows();
       {
@@ -10257,6 +10300,135 @@
       if (askHit) askAboutHit(askHit.hit, askHit.ray);
     });
     $("chat-ask-clear").addEventListener("click", () => { clearSelection(); chatInput.focus(); });
+
+    // ------------------------------------------- "Sanding allowance…"
+    // Right-click a spot › Sanding allowance… leaves a thin pad of extra
+    // material there (sandingPad() in the code, joined to the body with
+    // union), to be sanded back to the true surface after printing. The
+    // surface under the pad is measured from the model on screen, so it works
+    // the same on a part written in code and on an imported STL or 3MF:
+    //   a flat area   one disc, lying on it
+    //   a curved one  small discs, each lying on the surface where it sits
+    //   a whole face  (exact solids) pushFace() on that face
+    let sandHit = null;
+    const sandBox = $("sand-ask");
+    const closeSand = () => { sandBox.classList.remove("open"); sandHit = null; };
+    $("sm-sand").addEventListener("click", () => {
+      const r = shapeMenu.getBoundingClientRect();
+      shapeMenu.classList.remove("open");
+      if (!askHit) return;
+      sandHit = askHit;
+      const exactFace = !!sandHit.hit.object.userData.faceName && !!sandHit.hit.object.userData.featureId && lastLang === "brepscript";
+      $("sand-face-row").hidden = !exactFace;
+      $("sand-face").checked = false;
+      $("sand-d-row").style.opacity = "";
+      try { const k = JSON.parse(localStorage.getItem("brepcode-sand") || "{}"); if (k.by) $("sand-by").value = k.by; if (k.d) $("sand-d").value = k.d; } catch { /* defaults */ }
+      sandBox.style.left = `${Math.max(8, Math.min(r.left, innerWidth - 316))}px`;
+      sandBox.style.top = `${Math.max(8, Math.min(r.top, innerHeight - 230))}px`;
+      sandBox.classList.add("open");
+      $("sand-by").focus(); $("sand-by").select();
+    });
+    $("sand-face").addEventListener("change", () => { $("sand-d-row").style.opacity = $("sand-face").checked ? ".45" : ""; });
+    $("sand-no").addEventListener("click", closeSand);
+    sandBox.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeSand(); }
+      else if (e.key === "Enter") { e.preventDefault(); $("sand-go").click(); }
+    });
+    // sandingCall({ hit, ray }, { by, d }) -> the sandingPad(…) text for that spot
+    function sandingCall({ hit, ray }, { by, d }) {
+      const mesh = hit.object;
+      mesh.updateMatrixWorld(true);
+      const n = hit.face ? hit.face.normal.clone().transformDirection(mesh.matrixWorld) : new THREE.Vector3(0, 0, 1);
+      if (ray && n.dot(ray) > 0) n.negate();
+      const p = hit.point.clone(), r = d / 2;
+      const u = new THREE.Vector3().crossVectors(Math.abs(n.z) < 0.9 ? new THREE.Vector3(0, 0, 1) : new THREE.Vector3(1, 0, 0), n).normalize();
+      const v = new THREE.Vector3().crossVectors(n, u);
+      const lift = Math.max(2, r * 0.6), reach = lift + Math.max(3, r);
+      const rc = new THREE.Raycaster();
+      // the surface under (dx, dy) of the pad, seen from just above it: where, how far below the click's plane, and its own way out
+      const probe = (dx, dy) => {
+        const o = p.clone().addScaledVector(u, dx).addScaledVector(v, dy).addScaledVector(n, lift);
+        rc.set(o, n.clone().negate());
+        rc.far = reach;
+        const h = pickModel(rc)[0];
+        if (!h?.face) return null;
+        h.object.updateMatrixWorld(true);
+        const hn = h.face.normal.clone().transformDirection(h.object.matrixWorld);
+        if (hn.dot(n) < 0) hn.negate();
+        return { point: h.point, normal: hn, depth: lift - h.distance };
+      };
+      const f = (x) => +(+x).toFixed(Math.abs(x) < 10 ? 3 : 2);
+      const f4 = (x) => +(+x).toFixed(4);
+      const ring = [];
+      for (const k of [0.55, 0.95]) for (let a = 0; a < 6; a++) ring.push(probe(Math.cos(a * Math.PI / 3 + k) * r * k, Math.sin(a * Math.PI / 3 + k) * r * k));
+      const got = ring.filter(Boolean);
+      const flat = got.length >= 9 && got.every((g) => Math.abs(g.depth) < 0.12 && g.normal.dot(n) > 0.995);
+      if (flat || !got.length) {
+        return { call: `sandingPad({ at: [${f(p.x)}, ${f(p.y)}, ${f(p.z)}], normal: [${f4(n.x)}, ${f4(n.y)}, ${f4(n.z)}], r: ${f(r)}, by: ${by} })`, how: got.length === 12 ? "flat" : got.length ? "edge" : "flat" };
+      }
+      // curved (or it runs off an edge): discs on a hex grid, each on the surface under it
+      const step = r / 2.2, tiles = [];
+      for (let q = -3; q <= 3; q++) for (let w = -3; w <= 3; w++) {
+        const x = step * (q + w / 2), y = step * w * 0.8660254;
+        if (Math.hypot(x, y) > r - step * 0.35) continue;
+        const g = probe(x, y);
+        if (!g || g.normal.dot(n) < 0.35 || Math.abs(g.depth) > Math.max(3, r)) continue;
+        tiles.push(`[${f(g.point.x)}, ${f(g.point.y)}, ${f(g.point.z)}, ${f4(g.normal.x)}, ${f4(g.normal.y)}, ${f4(g.normal.z)}]`);
+      }
+      if (!tiles.length) return { call: `sandingPad({ at: [${f(p.x)}, ${f(p.y)}, ${f(p.z)}], normal: [${f4(n.x)}, ${f4(n.y)}, ${f4(n.z)}], r: ${f(r)}, by: ${by} })`, how: "flat" };
+      return { call: `sandingPad({ by: ${by}, tileR: ${f(step * 0.72)}, tiles: [${tiles.join(", ")}] })`, how: "curved", tiles: tiles.length };
+    }
+    async function addSanding() {
+      const spot = sandHit;
+      if (!spot) return;
+      const clampN = (el, lo, hi, dflt) => { const x = parseFloat(el.value); return Math.min(hi, Math.max(lo, Number.isFinite(x) ? x : dflt)); };
+      const by = +clampN($("sand-by"), 0.1, 5, 0.5).toFixed(2), d = +clampN($("sand-d"), 2, 400, 20).toFixed(1);
+      const whole = !$("sand-face-row").hidden && $("sand-face").checked;
+      try { localStorage.setItem("brepcode-sand", JSON.stringify({ by, d })); } catch { /* a preference only */ }
+      closeSand();
+      if (mapText != null && mapText !== code.value) { hint.innerHTML = "The code changed since the last build. Let it rebuild, then right-click the spot again."; return; }
+      const F = await import("./design/features.js");
+      const mesh = spot.hit.object, fid = mesh.userData.featureId ?? null;
+      const text = code.value;
+      // the body the spot is on: its own call's body, or the whole model when
+      // the piece has no call of its own (an imported mesh)
+      let body = null;
+      const site = fid && featureMap?.[fid];
+      if (site) { try { body = F.bodySpan(text, fid, { sites: featureMap, trace: lastTrace, runText: lastRunText }); } catch { body = null; } }
+      body ??= F.returnSpan(text);
+      if (!body && !/\breturn\b/.test(text) && text.trim()) body = { start: text.length - text.trimStart().length, end: text.trimEnd().length };
+      if (!body) { hint.innerHTML = "I can't find the model's final shape in this code to add the material to. Add <code>union(yourPart, sandingPad({ at, normal, r, by }))</code> by hand."; return; }
+      let next, said;
+      if (whole) {
+        const r = F.faceOpText(text, body, { mode: "push", faces: [mesh.userData.faceName], by });
+        next = r.next;
+        said = `Added <b>${by} mm</b> to that whole face (<code>pushFace</code>). Sand it back after printing.`;
+      } else {
+        const c = sandingCall(spot, { by, d });
+        next = F.addTool(text, body, c.call, "union").next;
+        said = c.how === "curved"
+          ? `Added <b>${by} mm</b> of sanding material over a ${d} mm area: the surface is curved there, so it is ${c.tiles} small pads lying on it.`
+          : `Added a <b>${by} mm</b> sanding pad, ${d} mm across${c.how === "edge" ? " (it runs past an edge: make it smaller if that was not meant)" : ""}.`;
+        said += " It is one <code>sandingPad(…)</code> in the code: delete it there, or <b>Ctrl+Z</b>.";
+      }
+      pushHistory(text);
+      code.value = next;
+      pushHistory();
+      await buildAfterToolEdit();
+      hint.innerHTML = said;
+    }
+    $("sand-go").addEventListener("click", () => { addSanding().catch((e) => { hint.innerHTML = `Could not add the sanding material: ${esc(String(e?.message || e))}`; }); });
+    window.brepscript = window.brepscript || {};
+    // for checks and agents: a sanding pad at client (x, y)
+    window.brepscript.sandAt = async (x, y, { by = 0.5, d = 20, whole = false } = {}) => {
+      const hit = pickModelAt(x, y);
+      if (!hit) return null;
+      sandHit = { hit, ray: raycaster.ray.direction.clone() };
+      $("sand-by").value = by; $("sand-d").value = d;
+      $("sand-face-row").hidden = !whole; $("sand-face").checked = whole;
+      await addSanding();
+      return code.value;
+    };
     $("chat-ask-label").addEventListener("click", (e) => {
       const b = e.target.closest("[data-ask-off]");
       if (b) { clearSelection(+b.dataset.askOff); chatInput.focus(); }
