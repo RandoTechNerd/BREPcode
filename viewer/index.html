@@ -16463,7 +16463,7 @@ ${joined}${SITE_TAIL}`), joined);
       if (!mat) {
         mat = new THREE.MeshBasicMaterial({
           color: colour, transparent: true, opacity: 0.28, side: THREE.DoubleSide,
-          depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+          depthWrite: false, polygonOffset: true, polygonOffsetFactor: -0.6, polygonOffsetUnits: -3,
         });
         measureHiliteMats.set(colour, mat);
       }
@@ -24472,7 +24472,7 @@ let SIMPLIFY_TARGET = 10000;
       g.computeVertexNormals();
       const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({
         vertexColors: true, roughness: 0.62, metalness: 0.03,
-        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,   // just in front of the part it lies on
+        polygonOffset: true, polygonOffsetFactor: -0.6, polygonOffsetUnits: -3,   // just in front of the part it lies on
       }));
       mesh.raycast = () => {};          // a skin: clicks go to the part under it
       return mesh;
@@ -24496,6 +24496,16 @@ let SIMPLIFY_TARGET = 10000;
       for (let k = 0; k < pos.length; k += 3) { pos[k] = P.positions[k] + off[0]; pos[k + 1] = P.positions[k + 1] + off[1]; pos[k + 2] = P.positions[k + 2] + off[2]; }
       importPaint.set(name, { positions: pos, states: P.states, colors: P.colors });
     }
+    // an import's paint: its own, or, for a skin continueSurface() made (src/dsl.js), the
+    // paint that verb gave it, in the colours of the mesh it continues
+    function paintOf(name) {
+      const own = importPaint.get(name);
+      if (own) return own;
+      const g = dsl.generatedPaint?.(name);
+      if (!g?.states?.length) return null;
+      return { positions: g.positions, states: g.states, colors: importPaint.get(g.source)?.colors };
+    }
+    dsl.setPaintProvider?.((name) => importPaint.get(name) || null);
     // every painted import in the tree, with the matrix it ends up under
     function paintOccurrences(root) {
       const out = [];
@@ -24503,7 +24513,7 @@ let SIMPLIFY_TARGET = 10000;
         if (!n || typeof n !== "object" || depth > 200) return;
         if (Array.isArray(n)) { for (const k of n) walk(k, m, depth + 1); return; }
         if (!n.__brepscript) return;
-        if (n.kind === "import") { if (importPaint.has(n.name)) out.push({ name: n.name, matrix: m }); return; }
+        if (n.kind === "import") { if (paintOf(n.name)) out.push({ name: n.name, matrix: m }); return; }
         const mm = n.kind === "xform" && n.matrix?.elements
           ? m.clone().multiply(new THREE.Matrix4().fromArray(n.matrix.elements)) : m;
         for (const key in n) {
@@ -24635,7 +24645,7 @@ let SIMPLIFY_TARGET = 10000;
     function syncPaint() {
       const stamp = ++paintStamp;
       for (const c of [...paintGroup.children]) { c.geometry?.dispose?.(); c.material?.dispose?.(); paintGroup.remove(c); }
-      if (!importPaint.size || !lastShape || previewGroup.children.length || !modelGroup.visible) return;
+      if (!importPaint.size || !lastShape || previewGroup.children.length || !modelGroup.visible) return;   // (a continued skin's paint needs its source's)
       const occ = paintOccurrences(lastShape);
       if (!occ.length) return;
       const t0 = performance.now();
@@ -24644,7 +24654,7 @@ let SIMPLIFY_TARGET = 10000;
       const cache = new Map(), c = new THREE.Color(), e = new Float32Array(9);
       let kept = 0, all = 0;
       for (const { name, matrix } of occ) {
-        const P = importPaint.get(name);
+        const P = paintOf(name);
         const M = matrix.elements, flip = matrix.determinant() < 0;
         const n = P.states.length;
         let pos = new Float32Array(n * 9), col = new Float32Array(n * 9);
@@ -24709,7 +24719,7 @@ let SIMPLIFY_TARGET = 10000;
         g.computeVertexNormals();
         const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({
           vertexColors: true, roughness: 0.62, metalness: 0.03,
-          polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+          polygonOffset: true, polygonOffsetFactor: -0.6, polygonOffsetUnits: -3,
         }));
         mesh.raycast = () => {};
         mesh.userData.hex = hexes;

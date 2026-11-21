@@ -291,6 +291,260 @@ export const getImport = (name) => IMPORTS.get(name) ?? null;
 // still has geometry after a reopen.
 export const getExactMesh = (name) => EXACT_MESH.get(name) ?? null;
 
+// ------------------------------------------------- continueSurface (meshes)
+//
+// A figure cut free of its neighbour is left with a flat wall where the two
+// were joined. continueSurface() carries the figure's own surface on from that
+// cut: round, and down to the back, the way its free sides already go.
+//
+//   const body = importedMesh("ornament.stl");
+//   const outline = [[x, y], ...];                       // what was kept
+//   group(intersection(body, slab(outline)), continueSurface(body, { outline }))
+//
+// It works from the mesh itself, not from a guessed shape. Along the outline,
+// wherever the cut runs through material, it reads the surface's height above
+// the floor and how steeply it is falling toward the cut, and sweeps a skin
+// from that edge outward and down to the floor on the arc that height and
+// slope describe (a surface already near vertical barely moves out; a flat
+// top rolls over, by at most `reach`). The skin is a mesh with facets the
+// size of the original's, and each strip takes the paint found at its start,
+// so a red scarf comes round the side red. Where the outline runs through
+// empty space nothing is made.
+//
+// opts: outline (closed, [[x, y], ...], in the mesh's own coordinates) or
+// along (just the stretch of the cut to continue, walked with the kept shape
+// on the left),
+// floor (z of the back or bed it stands on; default the mesh's lowest point),
+// reach (the furthest it may move outward, mm; default 3), waist (how far up
+// from the floor the form is widest, as a share of the edge's height; default
+// 0.35, 0 for widest at the floor), step (strip width
+// along the cut, mm; default 0.6).
+const CONTINUED = new Map();            // generated import name -> { positions, states, source }
+let paintProvider = null;               // (import name) -> { positions, states } of its painted pieces, or null
+export function setPaintProvider(fn) { paintProvider = typeof fn === "function" ? fn : null; }
+export function generatedPaint(name) { return CONTINUED.get(name) || null; }
+
+export function continueSurface(mesh, opts = {}) {
+  if (mesh?.kind !== "import") {
+    throw new Error('continueSurface() takes the imported mesh itself (before any cut) and the outline it was cut to, e.g. continueSurface(importedMesh("part.stl"), { outline: pts })');
+  }
+  // along: an OPEN run of the cut instead of the whole outline, walked with the kept shape on the LEFT
+  const open = Array.isArray(opts.along);
+  const outline = open ? opts.along : opts.outline;
+  if (!Array.isArray(outline) || outline.length < (open ? 2 : 3) || !outline.every((p) => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))) {
+    throw new Error("continueSurface() needs outline: the closed [[x, y], ...] the mesh was cut to, or along: the stretch of that cut to continue, walked with the kept shape on the left");
+  }
+  const tris = knownTriangles(mesh);
+  if (!tris) throw new Error(`continueSurface(): importedMesh("${mesh.name}") has no triangles to read`);
+  const step = Math.max(0.25, +opts.step || 0.6), reach = Math.max(0.2, +opts.reach || 3);
+  const waist = Math.max(0, Math.min(0.6, opts.waist === undefined ? 0.35 : +opts.waist || 0));
+  let floor = +opts.floor;
+  if (!Number.isFinite(floor)) { floor = Infinity; for (let i = 2; i < tris.length; i += 3) if (tris[i] < floor) floor = tris[i]; }
+
+  let hash = 5381;
+  for (const ch of JSON.stringify([mesh.name, tris.length, outline, floor, step, reach, open, waist])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
+  const stem = `${mesh.name.replace(/\.[a-z0-9]+$/i, "")}~edge${(hash >>> 0).toString(36)}`;
+  const done = [];
+  for (let r = 0; IMPORTS.has(`${stem}-${r + 1}.stl`); r++) done.push(`${stem}-${r + 1}.stl`);
+  const nodes = (names) => {
+    const all = names.map((n) => importedMesh(n, { repair: "BASIC" }));
+    if (!all.length) throw new Error("continueSurface(): the outline does not run through the mesh anywhere, so there is no cut to continue");
+    return all.length === 1 ? all[0] : group(...all);
+  };
+  if (done.length) return nodes(done);
+
+  // ---- the surface's height at a point: the highest triangle over it ------
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (const p of outline) { if (p[0] < x0) x0 = p[0]; if (p[0] > x1) x1 = p[0]; if (p[1] < y0) y0 = p[1]; if (p[1] > y1) y1 = p[1]; }
+  x0 -= 3; y0 -= 3; x1 += 3; y1 += 3;
+  const CELL = 0.5, nx = Math.ceil((x1 - x0) / CELL) + 1, ny = Math.ceil((y1 - y0) / CELL) + 1;
+  const cells = new Map();
+  for (let t = 0; t < tris.length; t += 9) {
+    const ax = tris[t], ay = tris[t + 1], bx = tris[t + 3], by = tris[t + 4], cx = tris[t + 6], cy = tris[t + 7];
+    const lx = Math.min(ax, bx, cx), hx = Math.max(ax, bx, cx), ly = Math.min(ay, by, cy), hy = Math.max(ay, by, cy);
+    if (hx < x0 || lx > x1 || hy < y0 || ly > y1) continue;
+    const i0 = Math.max(0, Math.floor((lx - x0) / CELL)), i1 = Math.min(nx - 1, Math.floor((hx - x0) / CELL));
+    const j0 = Math.max(0, Math.floor((ly - y0) / CELL)), j1 = Math.min(ny - 1, Math.floor((hy - y0) / CELL));
+    for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
+      const k = i * ny + j, list = cells.get(k);
+      if (list) list.push(t); else cells.set(k, [t]);
+    }
+  }
+  const heightAt = (x, y) => {
+    const i = Math.floor((x - x0) / CELL), j = Math.floor((y - y0) / CELL);
+    if (i < 0 || j < 0 || i >= nx || j >= ny) return -Infinity;
+    const list = cells.get(i * ny + j);
+    let best = -Infinity;
+    if (!list) return best;
+    for (const t of list) {
+      const ax = tris[t], ay = tris[t + 1], bx = tris[t + 3], by = tris[t + 4], cx = tris[t + 6], cy = tris[t + 7];
+      const den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+      if (Math.abs(den) < 1e-12) continue;
+      const u = ((by - cy) * (x - cx) + (cx - bx) * (y - cy)) / den;
+      const v = ((cy - ay) * (x - cx) + (ax - cx) * (y - cy)) / den;
+      const w = 1 - u - v;
+      if (u < -1e-6 || v < -1e-6 || w < -1e-6) continue;
+      const z = u * tris[t + 2] + v * tris[t + 5] + w * tris[t + 8];
+      if (z > best) best = z;
+    }
+    return best;
+  };
+
+  // ---- samples along the outline, each with the way out of the kept shape --
+  let area = 0;
+  for (let i = 0; i < outline.length; i++) { const a = outline[i], b = outline[(i + 1) % outline.length]; area += a[0] * b[1] - b[0] * a[1]; }
+  const ccw = open ? true : area > 0;
+  const S = [];
+  for (let i = 0; i < outline.length - (open ? 1 : 0); i++) {
+    const a = outline[i], b = outline[(i + 1) % outline.length];
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (len < 1e-9) continue;
+    const tx = (b[0] - a[0]) / len, ty = (b[1] - a[1]) / len;
+    const n = Math.max(1, Math.round(len / step));
+    for (let k = 0; k < n; k++) {
+      const f = k / n;
+      S.push({ x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, tx, ty, nx: ccw ? ty : -ty, ny: ccw ? -tx : tx });
+    }
+  }
+  const N = S.length;
+  // the way out, averaged over a couple of millimetres so strips fan evenly round a corner
+  const span = Math.max(1, Math.round(1.2 / step));
+  for (let i = 0; i < N; i++) {
+    let sx = 0, sy = 0;
+    for (let d = -span; d <= span; d++) { const s = open ? S[Math.max(0, Math.min(N - 1, i + d))] : S[(i + d + N) % N]; sx += s.nx; sy += s.ny; }
+    const l = Math.hypot(sx, sy) || 1;
+    S[i].ox = sx / l; S[i].oy = sy / l;
+  }
+  for (const s of S) {
+    const hIn = heightAt(s.x - s.ox * 0.2, s.y - s.oy * 0.2);
+    s.h = hIn - floor;
+    s.on = s.h > 0.4;
+    if (!s.on) continue;
+    // how steeply it is falling toward the cut: over the last millimetre and
+    // over the last two and a bit, the steeper of the two (one facet lying
+    // flat at the very edge must not read as a flat top)
+    const deep = heightAt(s.x - s.ox * 1.0, s.y - s.oy * 1.0) - floor;
+    const deeper = heightAt(s.x - s.ox * 2.4, s.y - s.oy * 2.4) - floor;
+    const fall = Math.max(0, ((Number.isFinite(deep) ? deep : s.h) - s.h) / 0.8, ((Number.isFinite(deeper) ? deeper : s.h) - s.h) / 2.2);
+    s.a = Math.min(Math.atan(fall), 80 * Math.PI / 180);
+    s.zIn = (Number.isFinite(deep) && deep > 0.4 ? Math.min(deep, s.h) : s.h) * 0.5;
+  }
+
+  // ---- runs of samples that cut through material -------------------------
+  const runs = [];
+  let start = open ? 0 : S.findIndex((s) => !s.on);
+  if (start < 0) start = 0;
+  let cur = null;
+  for (let c = 0; c < N; c++) {
+    const s = S[(start + c) % N];
+    if (s.on) (cur ??= []).push(s);
+    else { if (cur?.length >= 3) runs.push(cur); cur = null; }
+  }
+  if (cur?.length >= 3) runs.push(cur);
+
+  // what is painted where, on the mesh this continues
+  const paint = paintProvider?.(mesh.name) || null;
+  const near = [];
+  if (paint?.states?.length) {
+    const P = paint.positions;
+    for (let t = 0; t < paint.states.length; t++) {
+      const o = t * 9, px = (P[o] + P[o + 3] + P[o + 6]) / 3, py = (P[o + 1] + P[o + 4] + P[o + 7]) / 3;
+      if (px < x0 || px > x1 || py < y0 || py > y1) continue;
+      near.push(px, py, (P[o + 2] + P[o + 5] + P[o + 8]) / 3, paint.states[t]);
+    }
+  }
+  const stateAt = (x, y, z) => {
+    let best = 1.0 * 1.0, st = 0;
+    for (let i = 0; i < near.length; i += 4) {
+      const dx = near[i] - x, dy = near[i + 1] - y, dz = near[i + 2] - z, d = dx * dx + dy * dy + dz * dz;
+      if (d < best) { best = d; st = near[i + 3]; }
+    }
+    return st;
+  };
+
+  const K = 9, names = [];
+  runs.forEach((run, r) => {
+    const n = run.length;
+    // height and slope eased along the run, so the skin has no steps of its own
+    const ease = (key) => run.map((_, i) => {
+      let sum = 0, cnt = 0;
+      for (let d = -2; d <= 2; d++) { const s = run[i + d]; if (s) { sum += s[key]; cnt++; } }
+      return sum / cnt;
+    });
+    const H = ease("h"), A = ease("a");
+    // The arc: a round form whose widest point sits a little way up from the
+    // floor (waist, a share of the edge's height), as a figure's free sides
+    // do, so the skin goes out, turns under and comes back in a touch.
+    const R = H.map((h, i) => h * (1 - waist) / Math.cos(A[i]));
+    let W = R.map((rr, i) => Math.min(rr * (1 - Math.sin(A[i])), reach));
+    // ...and how far out it goes eased too, so the new outline runs as evenly as the old
+    W = W.map((_, i) => { let sum = 0, cnt = 0; for (let d = -4; d <= 4; d++) if (W[i + d] !== undefined) { sum += W[i + d]; cnt++; } return sum / cnt; });
+    // strips must not cross on the inside of a bend
+    for (let pass = 0; pass < 10; pass++) {
+      let moved = false;
+      for (let i = 0; i + 1 < n; i++) {
+        const a = run[i], b = run[i + 1];
+        const ex = (b.x + b.ox * W[i + 1]) - (a.x + a.ox * W[i]), ey = (b.y + b.oy * W[i + 1]) - (a.y + a.oy * W[i]);
+        if (ex * a.tx + ey * a.ty < 0.15 * step) { W[i] *= 0.75; W[i + 1] *= 0.75; moved = true; }
+      }
+      if (!moved) break;
+    }
+    const V = [];                 // per sample: K skin points, then inner bottom, inner top
+    const st = [];
+    run.forEach((s, i) => {
+      const sec = [];
+      const under = Math.asin(Math.min(0.9, waist * H[i] / R[i]));        // how far past the widest point the floor is
+      const scale = W[i] / Math.max(1e-6, R[i] * (1 - Math.sin(A[i])));
+      for (let k = 0; k < K; k++) {
+        const th = A[i] + (Math.PI / 2 + under - A[i]) * (k / (K - 1));
+        const d = Math.max(0.35, R[i] * (Math.sin(th) - Math.sin(A[i])) * scale);
+        sec.push([s.x + s.ox * (k ? d : 0), s.y + s.oy * (k ? d : 0), k === K - 1 ? floor : floor + waist * H[i] + R[i] * Math.cos(th)]);
+      }
+      sec.push([s.x - s.ox * 0.9, s.y - s.oy * 0.9, floor]);
+      sec.push([s.x - s.ox * 0.9, s.y - s.oy * 0.9, floor + Math.max(0.2, s.zIn)]);
+      V.push(sec);
+      st.push(stateAt(s.x - s.ox * 0.2, s.y - s.oy * 0.2, floor + s.h));
+    });
+    // one stray reading does not make a stripe: each strip takes what most of its neighbours found
+    const voted = st.map((_, i) => {
+      const tally = new Map();
+      for (let d = -3; d <= 3; d++) if (st[i + d] !== undefined) tally.set(st[i + d], (tally.get(st[i + d]) || 0) + 1);
+      return [...tally].sort((a, b) => b[1] - a[1])[0][0];
+    });
+    for (let i = 0; i < st.length; i++) st[i] = voted[i];
+    const M = K + 2, out = [], skin = [], skinState = [];
+    const tri = (a, b, c) => out.push(a, b, c);
+    for (let i = 0; i + 1 < n; i++) {
+      for (let k = 0; k < M; k++) {
+        const a = V[i][k], b = V[i][(k + 1) % M], c = V[i + 1][(k + 1) % M], d = V[i + 1][k];
+        tri(a, b, c); tri(a, c, d);
+        if (k < K - 1 && st[i]) { skin.push(a, b, c, a, c, d); skinState.push(st[i], st[i]); }
+      }
+    }
+    for (let k = 1; k + 1 < M; k++) { tri(V[0][0], V[0][k + 1], V[0][k]); tri(V[n - 1][0], V[n - 1][k], V[n - 1][k + 1]); }
+    // outward: a closed surface wound outward has positive volume
+    let vol = 0;
+    for (let i = 0; i < out.length; i += 3) {
+      const a = out[i], b = out[i + 1], c = out[i + 2];
+      vol += a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0]);
+    }
+    const flip = vol < 0;
+    const lines = [`solid edge${r + 1}`];
+    for (let i = 0; i < out.length; i += 3) {
+      const a = out[i], b = flip ? out[i + 2] : out[i + 1], c = flip ? out[i + 1] : out[i + 2];
+      lines.push("facet normal 0 0 0", "outer loop", `vertex ${a[0]} ${a[1]} ${a[2]}`, `vertex ${b[0]} ${b[1]} ${b[2]}`, `vertex ${c[0]} ${c[1]} ${c[2]}`, "endloop", "endfacet");
+    }
+    lines.push(`endsolid edge${r + 1}`);
+    const name = `${stem}-${r + 1}.stl`;
+    IMPORTS.set(name, lines.join("\n"));
+    const pos = new Float32Array(skin.length * 3);
+    skin.forEach((p, i) => { pos[i * 3] = p[0]; pos[i * 3 + 1] = p[1]; pos[i * 3 + 2] = p[2]; });
+    CONTINUED.set(name, { positions: pos, states: Uint16Array.from(skinState), source: mesh.name });
+    names.push(name);
+  });
+  return nodes(names);
+}
+
 // ------------------------------------------------------------ build estimate
 //
 // A rough triangles/seconds guess straight off the shape TREE — no kernel.
