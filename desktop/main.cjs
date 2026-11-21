@@ -70,6 +70,13 @@ function createWindow({ hidden = false } = {}) {
       sandbox: true,
       // the ONLY channel from page to main — see preload.cjs for what it exposes
       preload: path.join(__dirname, "preload.cjs"),
+      // A HIDDEN WINDOW KEEPS WORKING. Chromium slows a covered window's
+      // timers, and after five minutes hidden lets them fire about once a
+      // minute. This window is covered exactly when it matters: an assistant
+      // is driving it from another app (the connector), or the user is reading
+      // that app while a build runs. Measured: the same 9 s build took 65 s
+      // and then 125 s once the window had sat behind others for a while.
+      backgroundThrottling: false,
     },
   });
   // hidden is for the smoke test, which drives the page without a visible window
@@ -200,6 +207,12 @@ Close this window, then start the new one again. (Check ⓘ About — the versio
   sendFileToWindow(win, fileFromArgv(argv));
 });
 
+// ...and the same for the processes behind it (see backgroundThrottling above)
+if (!EMBEDDED) {
+  app.commandLine.appendSwitch("disable-renderer-backgrounding");
+  app.commandLine.appendSwitch("disable-background-timer-throttling");
+  app.commandLine.appendSwitch("disable-backgrounding-occluded-windows");
+}
 if (!EMBEDDED) app.whenReady().then(() => {
   mail.register();          // SMTP over IPC; a browser cannot do this at all
   recovery.register();      // crash snapshots into the OS temp folder

@@ -5527,11 +5527,20 @@
     // refuses. "split": no fallback (to see the refusal). "js": JS kernel only.
     // ?engine=js on the URL, or brepscript.setEngine("js") in the console.
     const ENGINES = ["auto", "split", "js"];
+    const importInfo = new Map();       // import name -> { label, text, hole, min, max, triangles, painted }
     function buildEngine() {
       const q = /[?&]engine=(\w+)/.exec(location.search)?.[1];
       if (ENGINES.includes(q)) return q;
       try { const v = localStorage.getItem("brepcode.engine"); if (ENGINES.includes(v)) return v; } catch { /* private mode */ }
-      return "auto";
+      // A BIG IMPORTED MESH NEVER GOES TO THE JS KERNEL. When the fast kernel
+      // refuses a step, "auto" rebuilds the whole model on the JS one, which
+      // is fine for a bracket and hopeless for a 48,000-triangle scan: one
+      // refused mirror sent a model that had been building in 4 s into a
+      // build still running ten minutes later, with nothing on screen to say
+      // why. For these the refusal itself is the useful answer, in seconds.
+      let heavy = 0;
+      for (const p of importInfo.values()) if (code.value.includes(JSON.stringify(p.name))) heavy += p.triangles;
+      return heavy > 15000 ? "split" : "auto";
     }
     // Which B-rep kernel the split engine tries first: "nvidia" (NVIDIA's
     // SMLib, the alpha build's default) or "rust". The desktop runs both as
@@ -14109,6 +14118,8 @@ ${joined}${SITE_TAIL}`), joined);
       // comes straight off the shape tree; no kernel involved.
       try {
         const est = dsl.estimateBuild(shape);
+        // the desktop's native mesh kernel builds imported meshes some fifteen times quicker than this guess (measured: 84 s guessed, 5 s taken)
+        if (NATIVE_KERNEL && [...importInfo.values()].some((p) => code.value.includes(JSON.stringify(p.name)))) est.sec /= 15;
         if (est.sec > 8) {
           // Two different warnings, because they describe two different
           // experiences. In the worker the app simply keeps working while the
@@ -14436,6 +14447,8 @@ ${joined}${SITE_TAIL}`), joined);
         designUI?.refresh();  // model browser + timeline, against the new map
         refreshSplit();       // redraw the stretch() cut plane against new bounds
         refreshOutlines();    // and re-trace the CAD edges on the new geometry
+
+        syncPaint();          // an import's painted colours, while the code is still the import's
 
         lastBuildMs = performance.now() - t0;
         if (window.brepscript.firstBuildMs === undefined) {
@@ -24424,6 +24437,257 @@ let SIMPLIFY_TARGET = 10000;
       }
     }
 
+    // PAINT. A slicer project can carry colour painted straight onto the
+    // surface (viewer/inventory.js reads it), finer than the parts and often
+    // finer than the triangles. It is drawn as its own skin of coloured
+    // triangles lying on the part: over the preview, and over the built
+    // model for as long as the code is still what the import wrote. Move or
+    // cut a part and the skin no longer fits it, so it is put away.
+    function paintDecal(o, offset) {
+      const P = o?.paint;
+      if (!P?.states?.length) return null;
+      const n = P.positions.length;
+      const pos = new Float32Array(n), col = new Float32Array(n);
+      for (let k = 0; k < n; k += 3) {
+        pos[k] = P.positions[k] + offset[0];
+        pos[k + 1] = P.positions[k + 1] + offset[1];
+        pos[k + 2] = P.positions[k + 2] + offset[2];
+      }
+      const cache = new Map(), c = new THREE.Color();
+      for (let t = 0; t < P.states.length; t++) {
+        const s = P.states[t];
+        let rgb = cache.get(s);
+        if (!rgb) {
+          c.set(P.colors?.[s - 1] || ["#e63946", "#2a9d8f", "#f4a261", "#457b9d", "#8d5fd3"][(s - 1) % 5]);
+          cache.set(s, rgb = [c.r, c.g, c.b]);
+        }
+        for (let k = 0; k < 9; k += 3) { col[t * 9 + k] = rgb[0]; col[t * 9 + k + 1] = rgb[1]; col[t * 9 + k + 2] = rgb[2]; }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+      g.computeVertexNormals();
+      const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({
+        vertexColors: true, roughness: 0.62, metalness: 0.03,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,   // just in front of the part it lies on
+      }));
+      mesh.raycast = () => {};          // a skin: clicks go to the part under it
+      return mesh;
+    }
+    // ...AND IT STAYS ON THROUGH EDITS. Each painted import keeps its skin
+    // (importPaint, by the name importedMesh() is called with). After every
+    // build the model's tree is walked for those imports and the moves each
+    // one sits under (translate, rotate, mirror, scale), its skin is moved the
+    // same way, and then every painted piece is checked against the solid
+    // that was actually built: a piece still lying on the surface is drawn,
+    // one that was cut away, or belongs to a part used only as a cutter, is
+    // not. So half a model cut off loses that half's paint and nothing else,
+    // and a fresh cut face shows the part's own colour.
+    const paintGroup = new THREE.Group();
+    scene.add(paintGroup);
+    const importPaint = new Map();      // import name -> { positions, states, colors } in the import's own frame
+    function keepPaint(name, o, off) {
+      const P = o?.paint;
+      if (!P?.states?.length) { importPaint.delete(name); return; }
+      const pos = new Float32Array(P.positions.length);
+      for (let k = 0; k < pos.length; k += 3) { pos[k] = P.positions[k] + off[0]; pos[k + 1] = P.positions[k + 1] + off[1]; pos[k + 2] = P.positions[k + 2] + off[2]; }
+      importPaint.set(name, { positions: pos, states: P.states, colors: P.colors });
+    }
+    // every painted import in the tree, with the matrix it ends up under
+    function paintOccurrences(root) {
+      const out = [];
+      const walk = (n, m, depth) => {
+        if (!n || typeof n !== "object" || depth > 200) return;
+        if (Array.isArray(n)) { for (const k of n) walk(k, m, depth + 1); return; }
+        if (!n.__brepscript) return;
+        if (n.kind === "import") { if (importPaint.has(n.name)) out.push({ name: n.name, matrix: m }); return; }
+        const mm = n.kind === "xform" && n.matrix?.elements
+          ? m.clone().multiply(new THREE.Matrix4().fromArray(n.matrix.elements)) : m;
+        for (const key in n) {
+          if (key === "matrix" || key === "opts") continue;
+          const v = n[key];
+          if (v && typeof v === "object") walk(v, mm, depth + 1);
+        }
+      };
+      walk(root, new THREE.Matrix4(), 0);
+      return out;
+    }
+    // The built surface, as triangles in a grid of cells, and "how far is this
+    // point from it" (only ever asked about points that are on it or well off).
+    function surfaceIndex() {
+      const tris = [];
+      const v = new THREE.Vector3();
+      for (const m of modelGroup.children) {
+        if (!m.isMesh || !m.visible) continue;
+        const pos = m.geometry?.getAttribute("position");
+        if (!pos) continue;
+        m.updateMatrixWorld(true);
+        const idx = m.geometry.index;
+        const n = idx ? idx.count : pos.count;
+        for (let i = 0; i < n; i++) {
+          v.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(m.matrixWorld);
+          tris.push(v.x, v.y, v.z);
+        }
+      }
+      const T = new Float32Array(tris);
+      const count = T.length / 9;
+      if (!count) return null;
+      let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < T.length; i += 3) for (let k = 0; k < 3; k++) { if (T[i + k] < mn[k]) mn[k] = T[i + k]; if (T[i + k] > mx[k]) mx[k] = T[i + k]; }
+      const span = Math.max(mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2], 1e-3);
+      const cell = Math.max(span / 160, Math.cbrt(((mx[0] - mn[0]) * (mx[1] - mn[1]) * (mx[2] - mn[2]) || 1) / count) * 1.5, 0.05);
+      const nx = Math.max(1, Math.ceil((mx[0] - mn[0]) / cell) + 1), ny = Math.max(1, Math.ceil((mx[1] - mn[1]) / cell) + 1), nz = Math.max(1, Math.ceil((mx[2] - mn[2]) / cell) + 1);
+      const cells = new Map();
+      const PAD = 0.03;
+      for (let t = 0; t < count; t++) {
+        const o = t * 9;
+        const lo = [0, 0, 0], hi = [0, 0, 0];
+        for (let k = 0; k < 3; k++) {
+          lo[k] = Math.floor((Math.min(T[o + k], T[o + 3 + k], T[o + 6 + k]) - PAD - mn[k]) / cell);
+          hi[k] = Math.floor((Math.max(T[o + k], T[o + 3 + k], T[o + 6 + k]) + PAD - mn[k]) / cell);
+        }
+        for (let x = Math.max(0, lo[0]); x <= hi[0]; x++) for (let y = Math.max(0, lo[1]); y <= hi[1]; y++) for (let z = Math.max(0, lo[2]); z <= hi[2]; z++) {
+          const key = (x * ny + y) * nz + z;
+          const list = cells.get(key);
+          if (list) list.push(t); else cells.set(key, [t]);
+        }
+      }
+      // squared distance from p to triangle t (Ericson, Real-Time Collision Detection 5.1.5)
+      const dist2 = (px, py, pz, t) => {
+        const o = t * 9;
+        const ax = T[o], ay = T[o + 1], az = T[o + 2];
+        const abx = T[o + 3] - ax, aby = T[o + 4] - ay, abz = T[o + 5] - az;
+        const acx = T[o + 6] - ax, acy = T[o + 7] - ay, acz = T[o + 8] - az;
+        const apx = px - ax, apy = py - ay, apz = pz - az;
+        const d1 = abx * apx + aby * apy + abz * apz, d2 = acx * apx + acy * apy + acz * apz;
+        let qx, qy, qz;
+        if (d1 <= 0 && d2 <= 0) { qx = ax; qy = ay; qz = az; }
+        else {
+          const bpx = apx - abx, bpy = apy - aby, bpz = apz - abz;
+          const d3 = abx * bpx + aby * bpy + abz * bpz, d4 = acx * bpx + acy * bpy + acz * bpz;
+          if (d3 >= 0 && d4 <= d3) { qx = ax + abx; qy = ay + aby; qz = az + abz; }
+          else {
+            const vc = d1 * d4 - d3 * d2;
+            if (vc <= 0 && d1 >= 0 && d3 <= 0) { const w = d1 / (d1 - d3); qx = ax + w * abx; qy = ay + w * aby; qz = az + w * abz; }
+            else {
+              const cpx = apx - acx, cpy = apy - acy, cpz = apz - acz;
+              const d5 = abx * cpx + aby * cpy + abz * cpz, d6 = acx * cpx + acy * cpy + acz * cpz;
+              if (d6 >= 0 && d5 <= d6) { qx = ax + acx; qy = ay + acy; qz = az + acz; }
+              else {
+                const vb = d5 * d2 - d1 * d6;
+                if (vb <= 0 && d2 >= 0 && d6 <= 0) { const w = d2 / (d2 - d6); qx = ax + w * acx; qy = ay + w * acy; qz = az + w * acz; }
+                else {
+                  const va = d3 * d6 - d5 * d4;
+                  if (va <= 0 && (d4 - d3) >= 0 && (d5 - d6) >= 0) {
+                    const w = (d4 - d3) / ((d4 - d3) + (d5 - d6));
+                    qx = ax + abx + w * (acx - abx); qy = ay + aby + w * (acy - aby); qz = az + abz + w * (acz - abz);
+                  } else {
+                    const den = 1 / (va + vb + vc), vv = vb * den, ww = vc * den;
+                    qx = ax + abx * vv + acx * ww; qy = ay + aby * vv + acy * ww; qz = az + abz * vv + acz * ww;
+                  }
+                }
+              }
+            }
+          }
+        }
+        const dx = px - qx, dy = py - qy, dz = pz - qz;
+        return dx * dx + dy * dy + dz * dz;
+      };
+      const TOL2 = 0.02 * 0.02;
+      return (px, py, pz) => {
+        const x = Math.floor((px - mn[0]) / cell), y = Math.floor((py - mn[1]) / cell), z = Math.floor((pz - mn[2]) / cell);
+        if (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz) return false;
+        const list = cells.get((x * ny + y) * nz + z);
+        if (!list) return false;
+        for (let i = 0; i < list.length; i++) if (dist2(px, py, pz, list[i]) <= TOL2) return true;
+        return false;
+      };
+    }
+    let paintStamp = 0;
+    function syncPaint() {
+      const stamp = ++paintStamp;
+      for (const c of [...paintGroup.children]) { c.geometry?.dispose?.(); c.material?.dispose?.(); paintGroup.remove(c); }
+      if (!importPaint.size || !lastShape || previewGroup.children.length || !modelGroup.visible) return;
+      const occ = paintOccurrences(lastShape);
+      if (!occ.length) return;
+      const t0 = performance.now();
+      const onSurface = surfaceIndex();
+      if (!onSurface) return;
+      const cache = new Map(), c = new THREE.Color(), e = new Float32Array(9);
+      let kept = 0, all = 0;
+      for (const { name, matrix } of occ) {
+        const P = importPaint.get(name);
+        const M = matrix.elements, flip = matrix.determinant() < 0;
+        const n = P.states.length;
+        let pos = new Float32Array(n * 9), col = new Float32Array(n * 9);
+        let w = 0;
+        for (let t = 0; t < n; t++) {
+          const o = t * 9;
+          for (let k = 0; k < 9; k += 3) {
+            const x = P.positions[o + k], y = P.positions[o + k + 1], z = P.positions[o + k + 2];
+            e[k] = M[0] * x + M[4] * y + M[8] * z + M[12];
+            e[k + 1] = M[1] * x + M[5] * y + M[9] * z + M[13];
+            e[k + 2] = M[2] * x + M[6] * y + M[10] * z + M[14];
+          }
+          const s = P.states[t];
+          let rgb = cache.get(s + "|" + (P.colors?.[s - 1] || ""));
+          if (!rgb) {
+            c.set(P.colors?.[s - 1] || ["#e63946", "#2a9d8f", "#f4a261", "#457b9d", "#8d5fd3"][(s - 1) % 5]);
+            cache.set(s + "|" + (P.colors?.[s - 1] || ""), rgb = [c.r, c.g, c.b]);
+          }
+          // A piece is drawn when its middle and each corner (pulled a little
+          // way in) lie on the built surface. All off: gone. Some on, some
+          // off: a cut runs through it, so it is quartered and each quarter
+          // asked again, five times over, which takes the ragged edge a cut
+          // would leave down to a few hundredths of a millimetre.
+          const piece = (x0, y0, z0, x1, y1, z1, x2, y2, z2, depth) => {
+            const cx = (x0 + x1 + x2) / 3, cy = (y0 + y1 + y2) / 3, cz = (z0 + z1 + z2) / 3;
+            let on = onSurface(cx, cy, cz) ? 1 : 0;
+            on += onSurface(x0 + (cx - x0) * 0.15, y0 + (cy - y0) * 0.15, z0 + (cz - z0) * 0.15) ? 1 : 0;
+            on += onSurface(x1 + (cx - x1) * 0.15, y1 + (cy - y1) * 0.15, z1 + (cz - z1) * 0.15) ? 1 : 0;
+            on += onSurface(x2 + (cx - x2) * 0.15, y2 + (cy - y2) * 0.15, z2 + (cz - z2) * 0.15) ? 1 : 0;
+            if (!on) return;
+            if (on < 4) {
+              if (depth >= 5) return;
+              const ax = (x0 + x1) / 2, ay = (y0 + y1) / 2, az = (z0 + z1) / 2;
+              const bx = (x1 + x2) / 2, by = (y1 + y2) / 2, bz = (z1 + z2) / 2;
+              const dx = (x2 + x0) / 2, dy = (y2 + y0) / 2, dz = (z2 + z0) / 2;
+              piece(x0, y0, z0, ax, ay, az, dx, dy, dz, depth + 1);
+              piece(ax, ay, az, x1, y1, z1, bx, by, bz, depth + 1);
+              piece(dx, dy, dz, bx, by, bz, x2, y2, z2, depth + 1);
+              piece(ax, ay, az, bx, by, bz, dx, dy, dz, depth + 1);
+              return;
+            }
+            if (w + 9 > pos.length) {             // quartering made more pieces than there was room for
+              const np = new Float32Array(pos.length * 2), nc = new Float32Array(pos.length * 2);
+              np.set(pos); nc.set(col); pos = np; col = nc;
+            }
+            pos[w] = x0; pos[w + 1] = y0; pos[w + 2] = z0;
+            if (flip) { pos[w + 3] = x2; pos[w + 4] = y2; pos[w + 5] = z2; pos[w + 6] = x1; pos[w + 7] = y1; pos[w + 8] = z1; }
+            else { pos[w + 3] = x1; pos[w + 4] = y1; pos[w + 5] = z1; pos[w + 6] = x2; pos[w + 7] = y2; pos[w + 8] = z2; }
+            for (let k = 0; k < 9; k += 3) { col[w + k] = rgb[0]; col[w + k + 1] = rgb[1]; col[w + k + 2] = rgb[2]; }
+            w += 9;
+          };
+          piece(e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7], e[8], 0);
+        }
+        all += n; kept += w / 9;
+        if (!w) continue;
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(pos.slice(0, w), 3));
+        g.setAttribute("color", new THREE.BufferAttribute(col.slice(0, w), 3));
+        g.computeVertexNormals();
+        const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({
+          vertexColors: true, roughness: 0.62, metalness: 0.03,
+          polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
+        }));
+        mesh.raycast = () => {};
+        paintGroup.add(mesh);
+      }
+      if (stamp !== paintStamp) return;
+      window.brepscript.paint = { parts: occ.length, pieces: all, drawn: kept, ms: Math.round(performance.now() - t0) };
+      window.brepscriptWake?.();
+    }
+
     function showMeshPreview(objects, colours, offset) {
       clearMeshPreview();
       // EMPTY the real model, don't just hide it. The picker raycasts
@@ -24441,7 +24705,9 @@ let SIMPLIFY_TARGET = 10000;
       workerHasModel = false;
       lastShape = null;
       modelGroup.visible = false;
+      for (const c of [...paintGroup.children]) { c.geometry?.dispose?.(); c.material?.dispose?.(); paintGroup.remove(c); }
       objects.forEach((o, i) => {
+        if (o.negative) return;          // a hole to cut, not a part to see
         const g = new THREE.BufferGeometry();
         const p = new Float32Array(o.positions.length);
         for (let k = 0; k < p.length; k += 3) {
@@ -24457,6 +24723,8 @@ let SIMPLIFY_TARGET = 10000;
           roughness: 0.62, metalness: 0.03, flatShading: false,
         });
         previewGroup.add(new THREE.Mesh(g, m));
+        const decal = paintDecal(o, offset);
+        if (decal) previewGroup.add(decal);
       });
       previewGroup.updateMatrixWorld(true);
       seatGrid();
@@ -24486,6 +24754,7 @@ let SIMPLIFY_TARGET = 10000;
         lines.push(`endsolid ${stem}-${i + 1}`);
         const partName = objects.length === 1 ? fileName : `${stem} (${i + 1}).stl`;
         dsl.registerImport(partName, lines.join("\n"));
+        keepPaint(partName, o, off);
         names.push(partName);
       }
       if (code.value.trim()) pushHistory(code.value);
@@ -24977,7 +25246,9 @@ let SIMPLIFY_TARGET = 10000;
           // blocked, so the tab looks hung. MESH_HEAVY is 80k, tuned for a
           // single STL solid, so it never fired here and the user got a frozen
           // window with nothing to read.
-          const guessSec = Math.round(total * 0.0015);
+          // (the desktop app's native mesh kernel is some twenty times
+          // quicker than the figure above: 61k triangles in 3 s, measured)
+          const guessSec = Math.round(total * (NATIVE_KERNEL ? 0.00008 : 0.0015));
           if (guessSec > 150) {
             // a build would freeze the tab for minutes — show it instead,
             // colours and all (the parts + palette are already parsed)
@@ -25007,11 +25278,21 @@ let SIMPLIFY_TARGET = 10000;
             lines.push(`endsolid ${stem}-${i + 1}`);
             // OBJ groups arrive named (rim, side_A_face…) — keep that identity
             // in the registered name so the generated code reads like the file.
-            const nice = o.name ? String(o.name).replace(/[^\w .-]/g, "").slice(0, 40) : "";
-            const partName = objects.length === 1 ? file.name
+            const nice = o.name ? String(o.name).replace(/[^\w .-]/g, "").trim().slice(0, 40) : "";
+            let partName = objects.length === 1 ? file.name
               : `${stem}-${nice || (i + 1)}.stl`;
+            if (names.includes(partName)) partName = `${stem}-${nice} ${i + 1}.stl`;   // two parts with one name
             dsl.registerImport(partName, lines.join("\n"));
             names.push(partName);
+            // what an assistant on the connector is told about this part (get_state.imports)
+            const bb = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+            for (let t = 0; t < p.length; t += 3) for (let k = 0; k < 3; k++) {
+              const v = p[t + k] + off[k];
+              if (v < bb[0][k]) bb[0][k] = v; if (v > bb[1][k]) bb[1][k] = v;
+            }
+            const r2 = (v) => Math.round(v * 100) / 100;
+            importInfo.set(partName, { name: partName, label: o.name || null, text: o.text || null, hole: !!o.negative,
+              min: bb[0].map(r2), max: bb[1].map(r2), triangles: p.length / 9, painted: !!o.paint?.states?.length });
           }
 
           const hadCode3mf = !!code.value.trim();
@@ -25032,13 +25313,23 @@ let SIMPLIFY_TARGET = 10000;
             const mesh = `importedMesh(${JSON.stringify(n)}, { repair: "BASIC" })`;
             return c ? `colorize(${JSON.stringify(c)}, ${mesh})` : mesh;
           };
-          code.value = names.length === 1
+          // A slicer's negative parts are holes: they are cut out of the
+          // file's first solid part (its body), as the slicer does at print time.
+          const holes = names.map((n, i) => i).filter((i) => objects[i].negative);
+          const solid = names.map((n, i) => i).filter((i) => !objects[i].negative);
+          if (holes.length && solid.length) {
+            const rows = solid.map((i, k) => (k === 0
+              ? `  difference(\n    ${call(names[i], i)},\n${holes.map((h) => `    ${call(names[h], h)},`).join("\n")}\n  ),`
+              : `  ${call(names[i], i)},`));
+            code.value = `return group(\n${rows.join("\n")}\n);`;
+          } else code.value = names.length === 1
             ? (partColours[0] ? `return ${call(names[0], 0)};` : call(names[0], 0))
             : `return group(\n${names.map((n, i) => `  ${call(n, i)},`).join("\n")}\n);`;
           toggleCard(panel, openBtn, true);
           code.focus();
           pushHistory();
           paintPartsBar();
+          names.forEach((n, i) => keepPaint(n, objects[i], off));   // painted colours, kept by import name
           // Anything slow comes in as a PREVIEW first.
           //
           // Building is what costs the time — the kernel has to turn triangles
@@ -32417,6 +32708,10 @@ ${SC.describeSelectionContext(anchor)}` : "");
           selection: selCtx ? SC.forAgent(SC.relocate(selCtx, code.value)) : null,
           // every spot tagged for the question, in pin order (selection is the first, with the rest in selection.also)
           selections: selCtx ? SC.spotsOf(SC.relocate(selCtx, code.value)).map((c) => SC.forAgent(c)) : [],
+          // The imported meshes the code names: what the file called each
+          // (a text part's own text), whether it is a hole, and the box it
+          // fills as imported (mm, before any move the code gives it).
+          imports: [...importInfo.values()].filter((p) => code.value.includes(JSON.stringify(p.name))),
         };
       },
 
@@ -32483,6 +32778,92 @@ ${SC.describeSelectionContext(anchor)}` : "");
       },
 
       fit() { frameModel(); return { ok: true }; },
+
+      // A MEASURED PICTURE. The model seen square-on (no perspective) with a
+      // millimetre grid drawn over it in the model's own coordinates, so an
+      // assistant can read WHERE things are ("the post runs from x = -3 to 3")
+      // and write a cut that lands there. A screenshot shows what it looks
+      // like; this shows where it is. Only the model and its paint are drawn.
+      async ruler_view({ view = "top", step = 0, box = null } = {}) {
+        if (!modelGroup.children.some((m) => m.isMesh)) throw new Error("nothing built: set_code or build first");
+        const V = {
+          top: { right: "x", up: "y", from: [0, 0, 1], upv: [0, 1, 0] },
+          front: { right: "x", up: "z", from: [0, -1, 0], upv: [0, 0, 1] },
+          right: { right: "y", up: "z", from: [1, 0, 0], upv: [0, 0, 1] },
+          // the three from behind: the across axis then counts up to the LEFT
+          bottom: { right: "x", up: "y", from: [0, 0, -1], upv: [0, 1, 0], flip: true },
+          back: { right: "x", up: "z", from: [0, 1, 0], upv: [0, 0, 1], flip: true },
+          left: { right: "y", up: "z", from: [-1, 0, 0], upv: [0, 0, 1], flip: true },
+        }[view];
+        if (!V) throw new Error('ruler_view takes view: "top" (x across, y up), "front" (x across, z up), "right" (y across, z up), or "bottom", "back", "left" for the same three seen from behind');
+        const bb = new THREE.Box3().setFromObject(modelGroup);
+        const c = bb.getCenter(new THREE.Vector3()), size = bb.getSize(new THREE.Vector3());
+        const el = renderer.domElement, W = el.width, H = el.height;
+        let hw = size[V.right] / 2 * 1.08 + 4, hh = size[V.up] / 2 * 1.08 + 4;
+        // box: [across min, up min, across max, up max] in mm zooms in on that window
+        if (Array.isArray(box) && box.length === 4 && box.every(Number.isFinite) && box[2] > box[0] && box[3] > box[1]) {
+          c[V.right] = (box[0] + box[2]) / 2; c[V.up] = (box[1] + box[3]) / 2;
+          hw = (box[2] - box[0]) / 2; hh = (box[3] - box[1]) / 2;
+        }
+        if (hw / hh < W / H) hw = hh * W / H; else hh = hw * H / W;
+        const reach = size.length() + 50;
+        const cam = new THREE.OrthographicCamera(-hw, hw, hh, -hh, 0.1, reach * 4);
+        cam.up.set(...V.upv);
+        cam.position.set(c.x + V.from[0] * reach * 2, c.y + V.from[1] * reach * 2, c.z + V.from[2] * reach * 2);
+        cam.lookAt(c);
+        cam.updateMatrixWorld(true);
+        const put = [], bg = scene.background;
+        for (const k of scene.children) {
+          let lit = false;
+          k.traverse((o) => { if (o.isLight) lit = true; });
+          if (k === modelGroup || k === paintGroup || lit) continue;
+          if (k.visible) { put.push(k); k.visible = false; }
+        }
+        scene.background = new THREE.Color(0x5d6672);
+        let url;
+        try {
+          renderer.render(scene, cam);
+          const k = Math.min(1, 1500 / W);
+          const cv = document.createElement("canvas");
+          cv.width = Math.round(W * k); cv.height = Math.round(H * k);
+          const g = cv.getContext("2d");
+          g.drawImage(el, 0, 0, cv.width, cv.height);
+          const x0 = c[V.right] - hw, y0 = c[V.up] - hh;
+          const px = (v) => (V.flip ? 1 - (v - x0) / (2 * hw) : (v - x0) / (2 * hw)) * cv.width, py = (v) => cv.height - (v - y0) / (2 * hh) * cv.height;
+          const st = step > 0 ? step : [1, 2, 5, 10, 20, 50, 100].find((s) => (2 * hw) / s <= 28) || 200;
+          g.font = "bold 13px system-ui, sans-serif";
+          g.textBaseline = "middle";
+          const tag = (text, x, y, align) => {
+            const w = g.measureText(text).width + 6;
+            const lx = align === "center" ? x - w / 2 : x;
+            g.fillStyle = "rgba(10,14,20,.82)"; g.fillRect(lx, y - 9, w, 18);
+            g.fillStyle = "#ffe98a"; g.textAlign = "left"; g.fillText(text, lx + 3, y + 1);
+          };
+          for (let v = Math.ceil(x0 / st) * st; v <= x0 + 2 * hw; v += st) {
+            g.strokeStyle = Math.abs(v) < 1e-9 ? "rgba(255,90,90,.9)" : "rgba(255,255,255,.28)";
+            g.lineWidth = Math.abs(v) < 1e-9 ? 1.5 : 1;
+            g.beginPath(); g.moveTo(px(v), 0); g.lineTo(px(v), cv.height); g.stroke();
+            tag(String(+v.toFixed(3)), px(v), cv.height - 11, "center");
+          }
+          for (let v = Math.ceil(y0 / st) * st; v <= y0 + 2 * hh; v += st) {
+            g.strokeStyle = Math.abs(v) < 1e-9 ? "rgba(90,220,120,.9)" : "rgba(255,255,255,.28)";
+            g.lineWidth = Math.abs(v) < 1e-9 ? 1.5 : 1;
+            g.beginPath(); g.moveTo(0, py(v)); g.lineTo(cv.width, py(v)); g.stroke();
+            if (py(v) < cv.height - 24) tag(String(+v.toFixed(3)), 2, py(v), "left");
+          }
+          tag(V.flip ? `← ${V.right} mm` : `${V.right} → mm`, cv.width - 70, cv.height - 32, "left");
+          tag(`${V.up} ↑ mm`, 2, 11, "left");
+          url = cv.toDataURL("image/png");
+        } finally {
+          scene.background = bg;
+          for (const k of put) k.visible = true;
+          window.brepscriptWake?.();
+        }
+        const r2 = (v) => Math.round(v * 100) / 100;
+        return { ok: true, png: url.split(",")[1], view, right: V.right, up: V.up,
+          min: bb.min.toArray().map(r2), max: bb.max.toArray().map(r2),
+          note: `Grid lines are labelled in mm of the model's own ${V.right} (across${V.flip ? ", counting up to the LEFT in this view" : ""}) and ${V.up} (up) axes: read positions straight off it.` };
+      },
 
       // THE CATALOG, for an outside AI. "a phone stand for my iPhone 16" is
       // a tested, printable design the app already has, with every size a
