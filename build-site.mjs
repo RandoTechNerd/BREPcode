@@ -515,6 +515,57 @@ cpSync("node_modules/brep-io-kernel/LICENSE.md", join(OUT, "vendor/kernel/LICENS
 // to a 404 and the kernel fails to load at all, so this is not optional.
 cpSync("viewer/vendor/kernel/node-module-shim.js", join(OUT, "vendor/kernel/node-module-shim.js"));
 
+// ---- the page's whole module graph, asked for in <head> ----------------
+// The main script's imports are a chain: the browser learns of a module's own
+// imports only once that module has arrived, so 60 small files went out in
+// four or five rounds, one behind the other. On brepcode.com each round is a
+// trip to the host (0.1 to 0.35 s warm; over 2 s each when the edge is cold,
+// measured 2026-11-20: 9.6 s to a working page). Listed in <head> as
+// modulepreload, they all go out at once, while the page itself is still
+// downloading. Worked out here from the built files, so it cannot go stale.
+// The kernels are not in it: they are started by the page's own head script.
+{
+  const htmlPath = join(OUT, "index.html");
+  const html = readFileSync(htmlPath, "utf8");
+  // modules the main script imports as it starts (dynamic, so not found by
+  // following `from`): the first screen wants them at once
+  const BOOT = ["i18n.js", "welcome.js", "exporters.js", "params.js", "spacemouse.js", "webmcp.js",
+    "vendor/three/jsm/environments/RoomEnvironment.js"];
+  const place = (spec, from) => {
+    if (spec === "three") return "vendor/three/three.module.js";
+    if (spec.startsWith("three/addons/")) return `vendor/three/jsm/${spec.slice("three/addons/".length)}`;
+    if (!/^\.{1,2}\//.test(spec)) return null;              // any other bare name: not ours to guess
+    return posix.normalize(posix.join(posix.dirname(from), spec));
+  };
+  const importsOf = (text) => [...text.matchAll(/\bfrom\s*["']([^"'\n]+)["']/g),
+    ...text.matchAll(/(?:^|\n)\s*import\s*["']([^"'\n]+)["']/g)].map((m) => m[1]);
+  const graph = new Set();
+  const queue = [];
+  const add = (rel) => {
+    if (!rel || graph.has(rel) || !/\.m?js$/.test(rel) || rel.startsWith("vendor/kernel/")) return;
+    if (!existsSync(join(OUT, rel))) return;                // prose that reads like an import, or a host-owned file
+    graph.add(rel); queue.push(rel);
+  };
+  for (const m of html.matchAll(/<script type="module">([\s\S]*?)<\/script>/g)) {
+    for (const spec of importsOf(m[1])) add(place(spec, "index.html"));
+  }
+  if (!graph.size) throw new Error("preloads: the page's main script and its imports were not found");
+  for (const rel of BOOT) {
+    if (!existsSync(join(OUT, rel))) throw new Error(`preloads: BOOT names ${rel}, which the bundle does not have`);
+    add(rel);
+  }
+  while (queue.length) {
+    const rel = queue.shift();
+    for (const spec of importsOf(readFileSync(join(OUT, rel), "utf8"))) add(place(spec, rel));
+  }
+  const already = new Set([...html.matchAll(/<link rel="modulepreload" href="\.\/([^"]+)"/g)].map((m) => m[1]));
+  const links = [...graph].filter((rel) => !already.has(rel)).map((rel) => `  <link rel="modulepreload" href="./${rel}" />`);
+  const anchor = '<link rel="modulepreload" href="./vendor/three/three.core.js" />';
+  if (!html.includes(anchor)) throw new Error("preloads: the three.core preload the list goes after is gone from index.html");
+  writeFileSync(htmlPath, html.replace(anchor, `${anchor}\n${links.join("\n")}`));
+  console.log(`  preloads: ${links.length} modules of the page's start-up graph listed in <head>`);
+}
+
 // ---- --external-main : the page's own script as a file (desktop build) ----
 // EXPERIMENTAL, not used by any build script: measured 2026-11-20 on this PC it
 // made no difference to launch time (0.6 s to the script running either way),

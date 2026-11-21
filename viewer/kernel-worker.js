@@ -65,6 +65,14 @@ const trapped = (e) => { if (/unreachable|RuntimeError|memory access/i.test(Stri
 // instantiate it instead of downloading and compiling 16 MB each.
 let rustWasmModule = null;
 let rustWaitCancel = null;   // stops a build that is waiting for the kernel's download
+// ?rustEarly=1: the page began downloading and compiling the Rust kernel in
+// its <head>, long before this worker existed, and posts the compiled module
+// here when it is in (op "rustModule"). Waiting for that copy is the point:
+// fetching another would split the line with the one already half way down.
+// The page posts null if its own download failed, and this worker fetches.
+let earlyRustGot = null;
+const earlyRust = PARAMS.get("rustEarly") === "1" && PARAMS.get("helper") !== "1"
+  ? new Promise((resolve) => { earlyRustGot = resolve; }) : null;
 async function compileRust(url) {
   const res = await fetch(url);
   if (!res.ok) throw new Error(`the Rust kernel didn't download (HTTP ${res.status})`);
@@ -78,7 +86,8 @@ function loadRust(wasmUrl) {
   if (rustFailure) return Promise.reject(rustFailure);
   rustKernel ??= (async () => {
     const url = wasmUrl || PARAMS.get("rust") || new URL("/vendor/brep-kernel-rust/brep_kernel_bg.wasm", self.location.href).href;
-    const [mod, module] = await Promise.all([import("/vendor/brep-kernel-rust/brep_kernel.js"), rustWasmModule || compileRust(url)]);
+    const [mod, module] = await Promise.all([import("/vendor/brep-kernel-rust/brep_kernel.js"),
+      rustWasmModule || (earlyRust ? earlyRust.then((m) => m || rustWasmModule || compileRust(url)) : compileRust(url))]);
     rustWasmModule = module;
     await mod.default({ module_or_path: module });
     rustModule = mod;
@@ -978,6 +987,10 @@ self.onmessage = async ({ data, ports }) => {
     // the same for the Rust kernel, when the parts pool builds on it
     if (op === "rustModule") {
       if (!rustWasmModule && data.module) rustWasmModule = data.module;
+      if (data.early) {                  // the page's own download: in, or failed (null)
+        earlyRustGot?.(data.module || null);
+        if (!data.module && !rustKernel) return;   // nothing was waiting for it
+      }
       loadRust(data.rustWasmUrl).catch(() => { /* recorded in rustFailure */ });
       return;
     }

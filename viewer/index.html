@@ -289,10 +289,56 @@
           var l = document.createElement("link");
           l.rel = "modulepreload";
           l.href = href;
+          // behind the page's own modules on a slow line: those are what
+          // put the buttons and the editor on screen
+          l.fetchPriority = "low";
           document.head.appendChild(l);
         });
       });
     };
+    // 2026-11-20: asked for HERE, not after the first build. Every build
+    // compiles on this page with the JS kernel's PartHistory (getKernel()
+    // below), so the first model waited for it anyway, and it was only being
+    // asked for once the main script ran, then one chunk after another:
+    // three round trips to the host stacked on the end of the page's own.
+    try { window.__preloadJsKernel(); } catch (e) { /* a hint, nothing more */ }
+
+    // THE RUST KERNEL, STARTED AT THE TOP OF THE PAGE. It is the largest thing
+    // a first visit downloads (18.5 MB, 6.6 MB gzipped) and the first model
+    // cannot appear without it, yet its download used to start last of all:
+    // after the page, after the main script's modules, after the build worker
+    // and the worker's own modules. Measured on brepcode.com that was 1.7 s in
+    // on a good day and 10 s in on a cold one. Here it starts with the page
+    // and compiles as it arrives; the build worker is handed the compiled
+    // module (op "rustModule", the same hand-off its helpers get) instead of
+    // fetching its own. null when the page will not build on it: the desktop's
+    // native kernel, the JS engine, SMLib picked, no worker.
+    window.__rustEarly = (function () {
+      try {
+        if (window.brepcodeDesktop && typeof window.brepcodeDesktop.nativeKernelPort === "function") return null;
+        if (!window.Worker || !window.WebAssembly || !/^https?:$/.test(location.protocol)) return null;
+        var q = location.search;
+        var kept = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
+        var engine = (/[?&]engine=(\w+)/.exec(q) || [])[1] || kept("brepcode.engine") || "auto";
+        var kernel = (/[?&]kernel=(\w+)/.exec(q) || [])[1] || kept("brepcode.kernel") || "rust";
+        if (engine === "js" || kernel === "nvidia" || /[?&](worker=0|norustearly)(&|$)/.test(q)) return null;
+        var url = window.__BREP_RUST_WASM_URL || "/vendor/brep-kernel-rust/brep_kernel_bg.wasm";
+        // The host's asset store sends real cache headers; a copy beside the
+        // app is kept by the service worker instead, so wait for it (first
+        // visit only, 600 ms at most) or the next visit downloads it again.
+        var first = window.__BREP_RUST_WASM_URL ? Promise.resolve() : window.__swReady;
+        var p = first.then(function () {
+          return fetch(url, { credentials: "same-origin", priority: "low" });
+        }).then(function (res) {
+          if (!res.ok) throw new Error("HTTP " + res.status);
+          // compileStreaming wants application/wasm, which not every host sends
+          if (WebAssembly.compileStreaming && /wasm/.test(res.headers.get("content-type") || "")) return WebAssembly.compileStreaming(res);
+          return res.arrayBuffer().then(function (b) { return WebAssembly.compile(b); });
+        });
+        p.catch(function () { /* the worker fetches its own copy and reports */ });
+        return p;
+      } catch (e) { return null; }
+    })();
   </script>
   <!--
     Live BrepScript typing -> solid model, rendered with the BREP.io kernel.
@@ -5419,21 +5465,23 @@
     }));
     // sketch() solves its constraints and dims with the kernel's own solver
     const sketchSolverReady = () => getKernel().then((k) => { if (k?.ConstraintSolver) dsl.useSketchSolver(k.ConstraintSolver); }).catch(() => {});
-    // The page's JS kernel used to be imported right here, at boot: 11 MB
-    // downloaded and parsed on the main thread while the worker was still
-    // fetching SMLib, so the first model waited on both. It is warmed once
-    // the first build has landed (SMLib is in by then) or ten seconds after
-    // load, whichever comes first; anything that needs it sooner awaits
-    // getKernel() and simply starts the import then.
+    // The page's JS kernel is imported at boot again (2026-11-20). For a
+    // while it was held back until the first build had landed, so it would
+    // not share the line with SMLib; but every build starts by compiling on
+    // this page with its PartHistory (runBuild awaits getKernel()), so
+    // holding it back only made the first model wait for a download that
+    // started late. Its files are asked for in <head> now, at low priority,
+    // and this is the import that runs them.
     let jsKernelWarmed = false;
+    let jsKernelIn = false;         // set once it has loaded (showStarterGhost reads it)
     function warmJsKernel() {
       if (jsKernelWarmed) return;
       jsKernelWarmed = true;
       try { window.__preloadJsKernel?.(); } catch { /* a hint, nothing more */ }
-      getKernel().catch(() => { /* retried by whoever needs it */ });
+      getKernel().then(() => { jsKernelIn = true; }).catch(() => { /* retried by whoever needs it */ });
       sketchSolverReady();
     }
-    window.addEventListener("load", () => setTimeout(warmJsKernel, 10000));
+    warmJsKernel();
 
     // ---- the kernel's heavy half, off the main thread ---------------------
     //
@@ -5665,6 +5713,10 @@
         const appBuild = document.querySelector('meta[name="brep-app"]')?.content;
         if (appBuild) url.searchParams.set("b", appBuild);
         if (window.__BREP_RUST_WASM_URL) url.searchParams.set("rust", window.__BREP_RUST_WASM_URL);
+        // the Rust kernel this page began downloading in <head>: the worker
+        // waits for that copy (handed over below) rather than fetching one
+        const earlyRust = !NATIVE_KERNEL && window.__rustEarly ? window.__rustEarly : null;
+        if (earlyRust) url.searchParams.set("rustEarly", "1");
         // and SMLib's, when it is the kernel picked
         url.searchParams.set("kernel", buildKernel());
         if (window.__BREP_SMLIB_WASM_URL) url.searchParams.set("smlib", window.__BREP_SMLIB_WASM_URL);
@@ -5689,6 +5741,16 @@
           if (data?.ready) {                    // the handshake — safe to post now
             workerReady = true;
             if (NATIVE_KERNEL) window.brepcodeDesktop.nativeKernelPort();
+            // the compiled Rust kernel, as soon as it is in (at once, for a
+            // worker restarted later); null tells the worker to fetch its own
+            if (earlyRust) {
+              const to = kernelWorker;
+              earlyRust.then((m) => m, () => null).then((module) => {
+                if (kernelWorker !== to) return;
+                try { to.postMessage({ op: "rustModule", module, early: true }); }
+                catch { try { to.postMessage({ op: "rustModule", module: null, early: true }); } catch { /* the worker is gone */ } }
+              });
+            }
             const queued = workerOutbox;
             workerOutbox = [];
             for (const q of queued) postToWorker(q);
@@ -6071,6 +6133,35 @@
       if (ghostParts.size && !ghostHid) { ghostHid = true; modelGroup.visible = false; }
       if (ghostParts.size) { buildGhost.updateMatrixWorld(true); seatGrid({ grow: true }); }
       if (u.total) setStatus("busy", `Building… step ${Math.min(u.done, u.total)} of ${u.total}`);
+    }
+    // THE STARTER, DRAWN BEFORE ANY KERNEL IS IN. A first visit downloads about
+    // 10 MB of kernel before it can build anything, and for those seconds the
+    // stage was empty behind "Building…". The model a first visit opens on is
+    // always the same one (the editor's own default text: a 30 x 30 x 12 block
+    // with a 16 mm hole), so that shape is drawn here from three.js alone, as
+    // the same see-through preview a long build shows, and the real build
+    // replaces it when the kernels land. Only for that exact text, only for
+    // the page's first build, and only while a kernel is still on its way.
+    function showStarterGhost() {
+      if (jsKernelIn || window.brepscript?.firstBuildMs !== undefined || ghostParts.size) return;
+      if (modelGroup.children.some((m) => m.isMesh)) return;
+      if (code.value.trim() !== code.defaultValue.trim()
+          || !/^difference\(\s*cube\(\[30, 30, 12\]\),\s*translate\(\[15, 15, -1\], cylinder\(\{ r: 8, h: 14, \$fn: 64 \}\)\),\s*\)$/.test(code.defaultValue.trim())) return;
+      try {
+        const outline = new THREE.Shape([[0, 0], [30, 0], [30, 30], [0, 30]].map(([x, y]) => new THREE.Vector2(x, y)));
+        const hole = new THREE.Path();
+        hole.absarc(15, 15, 8, 0, Math.PI * 2, true);
+        outline.holes.push(hole);
+        const g = new THREE.ExtrudeGeometry(outline, { depth: 12, bevelEnabled: false, curveSegments: 64 });
+        const flat = g.index ? g.toNonIndexed() : g;
+        const positions = new Float32Array(flat.getAttribute("position").array);
+        if (flat !== g) flat.dispose();
+        g.dispose();
+        // "__": the kernel's first progress report clears names like this one
+        showBuildProgress({ set: [{ name: "__starter", positions, indices: new Uint32Array(positions.length / 3).map((_, i) => i) }] });
+        frameModel(buildGhost);
+        window.brepscriptWake?.();
+      } catch (e) { console.warn("[page] starter preview skipped:", e); }
     }
     // an ASCII STL's triangles as a preview part
     function stlPart(name, stl) {
@@ -14062,6 +14153,7 @@ ${joined}${SITE_TAIL}`), joined);
           setTimeout(fin, 80);
         });
         if (mine !== token) return;
+        showStarterGhost();
         const { PartHistory } = await getKernel();
         let ph = new PartHistory();
         const trace = [];
@@ -14344,8 +14436,20 @@ ${joined}${SITE_TAIL}`), joined);
         lastBuildMs = performance.now() - t0;
         if (window.brepscript.firstBuildMs === undefined) {
           window.brepscript.firstBuildMs = Math.round(performance.now());
-          // the kernel that builds has landed: the JS kernel can have the line now
-          setTimeout(warmJsKernel, 500);
+          // A first visit's opening downloads go out before the service
+          // worker is in charge of the page, so it never stored them and the
+          // SECOND visit fetched them all again. Once things are quiet, hand
+          // it the list: what it already holds costs nothing, the rest it
+          // fetches once, in the background, and the next visit starts from
+          // its cache. Not on a connection the visitor asked to go easy on.
+          setTimeout(() => {
+            try {
+              const sw = navigator.serviceWorker?.controller;
+              if (!sw || navigator.connection?.saveData) return;
+              sw.postMessage({ brepWarm: performance.getEntriesByType("resource").map((e) => e.name)
+                .filter((n) => n.startsWith(location.origin) && !n.includes("?")) });
+            } catch { /* a nicety */ }
+          }, 8000);
         }
         const via = lastLang === "openscad" ? "OpenSCAD · " : lastLang === "jscad" ? "JSCAD · "
           : lastLang === "build123d" ? "build123d · " : lastLang === "cadquery" ? "CadQuery · " : "";

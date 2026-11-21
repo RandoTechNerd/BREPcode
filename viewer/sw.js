@@ -98,6 +98,24 @@ async function appFile(req) {
   return fromCache(req.url, APP_CACHE);
 }
 
+// The page's list of what it loaded (sent once, a while after its first model).
+// On a first visit most of that went out before this worker controlled the
+// page, so none of it was stored and the second visit downloaded it all again.
+// Whatever is ours and not yet held is fetched here, one file at a time.
+self.addEventListener("message", (event) => {
+  const urls = event.data?.brepWarm;
+  if (!Array.isArray(urls)) return;
+  event.waitUntil((async () => {
+    if (await caches.has(STALE)) return;
+    for (const u of urls.slice(0, 400)) {
+      if (typeof u !== "string" || u.includes("?")) continue;
+      const name = u.startsWith(VENDOR) ? CACHE : APP_FILES.has(u) ? APP_CACHE : null;
+      if (!name) continue;
+      try { (await fromCache(u, name)).body?.cancel().catch(() => {}); } catch { /* next visit asks again */ }
+    }
+  })());
+});
+
 self.addEventListener("fetch", (event) => {
   const req = event.request;
   if (req.method !== "GET" || req.headers.has("range")) return;
