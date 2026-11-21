@@ -371,7 +371,7 @@ function runCli(exe, { system, prompt, model, effort, resume, imagePath, imagePa
         return `This Claude Code is too old for that model (${t.replace(/^API Error:\s*\d*\s*/i, "").slice(0, 160)}). Update it (run \`claude update\` in a terminal, or update the Claude app), restart BREPcode, and try again. Until then, pick another model in ⚙.`;
       }
       if (/log\s*in|login|authenticat|OAuth|API key/i.test(t)) {
-        return "Claude Code isn't signed in. Open a terminal, run `claude`, sign in once, then try again.";
+        return "Claude Code isn't signed in. It keeps its own sign-in, apart from the Claude app's, and that one has lapsed or was never made. Sign in once (the button below, or `claude auth login` in a terminal), then try again.";
       }
       if (/usage limit|rate limit|overloaded/i.test(t)) {
         return "Claude is at its usage limit right now — try again in a little while.";
@@ -480,9 +480,11 @@ function register() {
     if (!d.found) return { ok: false, error: "no CLI found" };
     try {
       const { spawn } = require("node:child_process");
+      // "auth login" goes straight to the browser approval; a bare `claude`
+      // left the user at a prompt, having to know to type /login.
       // cmd /k keeps the console open no matter what claude does — an instant
       // exit used to flash a window shut before anyone could read the reason.
-      spawn("cmd.exe", ["/c", "start", "Claude sign-in", "cmd.exe", "/k", d.path], {
+      spawn("cmd.exe", ["/c", "start", "Claude sign-in", "cmd.exe", "/k", d.path, "auth", "login"], {
         detached: true, stdio: "ignore", windowsHide: false,
       }).unref();
       return { ok: true };
