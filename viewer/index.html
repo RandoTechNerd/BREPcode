@@ -4439,6 +4439,10 @@
           </div>
         </div>
       </div>
+      <div id="chat-link-chip" hidden style="display:flex; align-items:center; gap:8px; margin:0 12px 6px; padding:5px 10px; border-radius:8px; background:var(--hover); color:var(--text2); font-size:11.5px">
+        <span id="chat-link-label" style="flex:1; min-width:0"></span>
+        <button id="chat-link-pause" style="font:inherit; padding:2px 8px; border-radius:6px; border:1px solid var(--border, #5557); background:none; color:inherit; cursor:pointer"></button>
+      </div>
       <div id="chat-ask-chip" hidden><span class="pin-dot"></span><span id="chat-ask-label"></span><button id="chat-ask-clear" title="Stop asking about that spot" aria-label="Stop asking about that spot">✕</button></div>
       <div id="chat-img-chip" style="display:none"></div>
       <div id="chat-input-row">
@@ -30376,6 +30380,10 @@ let SIMPLIFY_TARGET = 10000;
         }
       }
 
+      // An AI app is listening over the connector (chatLink, further down):
+      // the message is its to answer, pinned spot and all.
+      if (!house && chatLink.on()) { chatLink.send(chatLog[chatLog.length - 1].text, raw); return; }
+
       // Name question? Answer directly, whatever the provider — the name lives
       // in settings and is only ever volunteered when actually asked for.
       if (/\b(what('| i)?s your name|who are you|do you have a name|what are you called)\b/i.test(text)) {
@@ -32280,7 +32288,80 @@ ${SC.describeSelectionContext(anchor)}` : "");
       onceBuilt(() => { clearTimeout(t); resolve(true); });
     });
 
+    // THE CHAT, ANSWERED BY THE AI APP ON THE OTHER END OF THE CONNECTOR.
+    //
+    // The connector used to run one way: the user typed in their AI app and
+    // watched this window change. This is the same link with the typing moved
+    // here. The AI app calls chat_wait, which holds until something is sent in
+    // this chat; it does the work with the usual actions, answers with
+    // chat_reply, and waits again. No key, no sign-in, nothing to set: while
+    // an app is listening the chat goes to it, and when it stops (five minutes
+    // with no call) the chat is the ordinary one again. The strip above the
+    // input says which, and has the switch.
+    const chatLink = {
+      queue: [], waiters: [], seen: 0, paused: false, nextId: 1, waitingEl: null,
+      near() { return this.waiters.length > 0 || Date.now() - this.seen < 5 * 60000; },
+      on() { return !this.paused && this.near(); },
+      paint() {
+        const chip = $("chat-link-chip");
+        if (!chip) return;
+        const near = this.near();
+        chip.hidden = !near;
+        chip.style.display = near ? "flex" : "none";
+        if (!near) { this.paused = false; return; }
+        $("chat-link-label").textContent = this.paused
+          ? "Your AI app is listening, but this chat is answering here."
+          : "Your AI app is listening: what you send here goes to it.";
+        $("chat-link-pause").textContent = this.paused ? "Send to it" : "Answer here";
+      },
+      send(text, raw) {
+        this.queue.push({ id: this.nextId++, text: String(text || raw || ""), at: new Date().toISOString() });
+        if (pendingImgs.length) addMsg("bot", "The attached image stays here: the AI app cannot be sent pictures this way yet. It can take its own screenshot of the model.");
+        this.waitingEl?.remove();
+        this.waitingEl = addMsg("bot", "Sent to your AI app…", true);
+        for (const w of this.waiters.splice(0)) w();
+      },
+      take() { return this.queue.splice(0); },
+    };
+    $("chat-link-pause")?.addEventListener("click", () => { chatLink.paused = !chatLink.paused; chatLink.paint(); });
+    setInterval(() => chatLink.paint(), 20000);
+
     const agentActions = {
+      // Hold until the user sends something in this chat, or `seconds` pass.
+      async chat_wait({ seconds = 50 } = {}) {
+        const ms = Math.max(1, Math.min(540, Number(seconds) || 50)) * 1000;
+        chatLink.seen = Date.now();
+        chatLink.paint();
+        if (!chatLink.queue.length) {
+          await new Promise((res) => {
+            const done = () => { clearTimeout(t); res(); };
+            const t = setTimeout(() => { chatLink.waiters = chatLink.waiters.filter((w) => w !== done); res(); }, ms);
+            chatLink.waiters.push(done);
+          });
+        }
+        chatLink.seen = Date.now();
+        const messages = chatLink.take();
+        return {
+          ok: true, messages, paused: chatLink.paused,
+          next: messages.length
+            ? "Do what they ask with the usual tools, answer with chat_reply (they are reading the app, not your own window), then call chat_wait again."
+            : "Nobody typed. Call chat_wait again to keep listening.",
+        };
+      },
+      // Say something in this chat, as the answer to what chat_wait handed over.
+      chat_reply({ text = "" } = {}) {
+        const t = String(text || "").trim().slice(0, 8000);
+        if (!t) throw new Error("chat_reply needs text");
+        chatLink.seen = Date.now();
+        chatLink.waitingEl?.remove();
+        chatLink.waitingEl = null;
+        toggleCard(chatCard, chatBtn, true);
+        addMsg("bot", t);
+        chatLog.push({ role: "assistant", text: t });
+        chatLink.paint();
+        return { ok: true };
+      },
+
       // The build stamp, not just the version number. "Is the running exe the
       // one I just built?" is the first question every bridge session needs
       // answered, and a v-number cannot answer it — two builds share it.
