@@ -308,6 +308,56 @@ function boundsOf(points) {
   return b;
 }
 
+// PAINT, WRITTEN THE WAY A SLICER STORES IT (Bambu Studio / OrcaSlicer's
+// paint_color; viewer/inventory.js reads the same thing on the way in).
+//
+// paintAt(x, y, z) says what colour is painted at a point of the surface, or
+// null. A triangle that is one colour all over gets that extruder; one a
+// paint edge runs through is quartered, each quarter asked again, down to
+// maxDepth, and the answer written as the little tree the slicer expects:
+// four bits a node, low two the number of split sides (3 here, or 0 for a
+// leaf), a leaf's high two its extruder (3 meaning "the next four bits, plus
+// 3"), children last one first, and the whole string back to front.
+// "" means unpainted: the triangle prints in its part's own filament (own).
+export function paintCode(a, b, c, own, paintAt, filaments, maxDepth = 4) {
+  const stateOf = (x, y, z) => {
+    const hex = paintAt(x, y, z);
+    if (!hex || hex === own) return 0;
+    const i = filaments.indexOf(hex);
+    return i < 0 ? 0 : i + 1;
+  };
+  const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
+  const build = (p0, p1, p2, depth) => {
+    const cx = (p0[0] + p1[0] + p2[0]) / 3, cy = (p0[1] + p1[1] + p2[1]) / 3, cz = (p0[2] + p1[2] + p2[2]) / 3;
+    const s = stateOf(cx, cy, cz);
+    if (depth >= maxDepth) return s;
+    const at = (p) => stateOf(p[0] + (cx - p[0]) * 0.15, p[1] + (cy - p[1]) * 0.15, p[2] + (cz - p[2]) * 0.15);
+    if (at(p0) === s && at(p1) === s && at(p2) === s) return s;
+    const m01 = mid(p0, p1), m12 = mid(p1, p2), m20 = mid(p2, p0);
+    const kids = [build(p0, m01, m20, depth + 1), build(m01, p1, m12, depth + 1), build(m12, p2, m20, depth + 1), build(m01, m12, m20, depth + 1)];
+    return kids.every((k) => k === kids[0] && typeof k === "number") ? kids[0] : kids;
+  };
+  const tree = build(a, b, c, 0);
+  if (tree === 0) return "";
+  const nib = [];
+  const emit = (n) => {
+    if (typeof n === "number") {
+      if (n < 3) { nib.push(n << 2); return; }
+      nib.push(12);
+      let r = n - 3;
+      while (r >= 15) { nib.push(15); r -= 15; }
+      nib.push(r);
+      return;
+    }
+    nib.push(3);
+    for (let k = 3; k >= 0; k--) emit(n[k]);
+  };
+  emit(tree);
+  let out = "";
+  for (let i = nib.length - 1; i >= 0; i--) out += "0123456789ABCDEF"[nib[i]];
+  return out;
+}
+
 export function colored3MF(groups, name = "brepcode-model", opts = {}) {
   const palette = [];                       // distinct colours, in first-seen order
   const byColour = new Map();               // colour -> merged {verts, tris}
@@ -349,6 +399,21 @@ export function colored3MF(groups, name = "brepcode-model", opts = {}) {
   const firstObject = 2;                                   // ids 2 … 2+n-1
   const assemblyId = firstObject + used.length;
 
+  // Painted colours (opts.paintAt / opts.paintColours, from an imported
+  // slicer project) are extra filaments after the parts' own, and each
+  // triangle says which of them is painted on it.
+  const filaments = [...used];
+  for (const h of opts.paintColours || []) {
+    const hex = String(h).toUpperCase();
+    if (!filaments.includes(hex)) filaments.push(hex);
+  }
+  const paintOf = typeof opts.paintAt === "function"
+    ? (verts, t, hex) => {
+      const pc = paintCode(verts[t[0]], verts[t[1]], verts[t[2]], hex, opts.paintAt, filaments);
+      return pc ? ` paint_color="${pc}"` : "";
+    }
+    : () => "";
+
   const objects = used.map((hex, i) => {
     const { verts, tris } = byColour.get(hex);
     return `  <object id="${firstObject + i}" type="model" name="${name} — ${hex}" pid="${COLOURS_ID}" pindex="${i}">
@@ -357,7 +422,7 @@ export function colored3MF(groups, name = "brepcode-model", opts = {}) {
 ${verts.map((v) => `     <vertex x="${+(+v[0] + ox).toFixed(5)}" y="${+(+v[1] + oy).toFixed(5)}" z="${+(+v[2] + oz).toFixed(5)}"/>`).join("\n")}
     </vertices>
     <triangles>
-${tris.map((t) => `     <triangle v1="${t[0]}" v2="${t[1]}" v3="${t[2]}"/>`).join("\n")}
+${tris.map((t) => `     <triangle v1="${t[0]}" v2="${t[1]}" v3="${t[2]}"${paintOf(verts, t, hex)}/>`).join("\n")}
     </triangles>
    </mesh>
   </object>`;
@@ -403,7 +468,7 @@ ${used.map((hex, i) => `    <part id="${firstObject + i}" subtype="normal_part">
   // each part uses, project_settings says what colour each extruder holds.
   // We wrote only the first half — so our own coloured exports re-imported
   // GREY (and slicers showed default filament colours). Both halves now ship.
-  const project = projectPart(opts, used);
+  const project = projectPart(opts, filaments);
   return threeMfPackage(model, name, opts, [
     ["Metadata/model_settings.config", settings],
     ...(project ? [["Metadata/project_settings.config", project]] : []),

@@ -20627,8 +20627,11 @@ ${joined}${SITE_TAIL}`), joined);
             nozzle: $("mf-nozzle").value || "0.4",
             scene: currentScene(), history: hist.stack,
           };
+          // painted colours from an imported slicer project go out as paint again
+          const paint = wantMono ? null : paintLookup();
+          if (paint) { opts3mf.paintAt = paint.at; opts3mf.paintColours = paint.colours; }
           size = download(`${base}.3mf`,
-            distinct > 1 || isBambu(printerKey, exp) ? exp.colored3MF(groups, base, opts3mf)
+            distinct > 1 || paint || isBambu(printerKey, exp) ? exp.colored3MF(groups, base, opts3mf)
                          : exp.stlTo3MF(await exportSTL(), base, opts3mf),
             "model/3mf");
           // The plate the file was ACTUALLY centred on, which is the printer's
@@ -24514,10 +24517,10 @@ let SIMPLIFY_TARGET = 10000;
     }
     // The built surface, as triangles in a grid of cells, and "how far is this
     // point from it" (only ever asked about points that are on it or well off).
-    function surfaceIndex() {
+    function surfaceIndex(given = null) {
       const tris = [];
       const v = new THREE.Vector3();
-      for (const m of modelGroup.children) {
+      for (const m of given ? [] : modelGroup.children) {
         if (!m.isMesh || !m.visible) continue;
         const pos = m.geometry?.getAttribute("position");
         if (!pos) continue;
@@ -24529,7 +24532,8 @@ let SIMPLIFY_TARGET = 10000;
           tris.push(v.x, v.y, v.z);
         }
       }
-      const T = new Float32Array(tris);
+      // given: these triangles instead, and the answer is WHICH one is nearest (-1: none)
+      const T = given || new Float32Array(tris);
       const count = T.length / 9;
       if (!count) return null;
       let mn = [Infinity, Infinity, Infinity], mx = [-Infinity, -Infinity, -Infinity];
@@ -24596,12 +24600,36 @@ let SIMPLIFY_TARGET = 10000;
       const TOL2 = 0.02 * 0.02;
       return (px, py, pz) => {
         const x = Math.floor((px - mn[0]) / cell), y = Math.floor((py - mn[1]) / cell), z = Math.floor((pz - mn[2]) / cell);
-        if (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz) return false;
+        if (!given && (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz)) return false;
         const list = cells.get((x * ny + y) * nz + z);
+        if (given) {
+          let best = -1, bd = TOL2;
+          if (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz || !list) return -1;
+          for (let i = 0; i < list.length; i++) { const d = dist2(px, py, pz, list[i]); if (d <= bd) { bd = d; best = list[i]; } }
+          return best;
+        }
         if (!list) return false;
         for (let i = 0; i < list.length; i++) if (dist2(px, py, pz, list[i]) <= TOL2) return true;
         return false;
       };
+    }
+    // What is painted where, for the 3MF export: the colour of the painted
+    // piece at a point of the built surface, from the skin on screen.
+    function paintLookup() {
+      const meshes = paintGroup.children.filter((m) => m.userData.hex?.length);
+      if (!meshes.length) return null;
+      let n = 0;
+      for (const m of meshes) n += m.userData.hex.length;
+      const T = new Float32Array(n * 9), hex = new Array(n);
+      let w = 0;
+      for (const m of meshes) {
+        T.set(m.geometry.getAttribute("position").array.subarray(0, m.userData.hex.length * 9), w * 9);
+        for (let i = 0; i < m.userData.hex.length; i++) hex[w + i] = m.userData.hex[i];
+        w += m.userData.hex.length;
+      }
+      const which = surfaceIndex(T);
+      if (!which) return null;
+      return { at: (x, y, z) => { const i = which(x, y, z); return i < 0 ? null : hex[i]; }, colours: [...new Set(hex)] };
     }
     let paintStamp = 0;
     function syncPaint() {
@@ -24620,6 +24648,7 @@ let SIMPLIFY_TARGET = 10000;
         const M = matrix.elements, flip = matrix.determinant() < 0;
         const n = P.states.length;
         let pos = new Float32Array(n * 9), col = new Float32Array(n * 9);
+        const hexes = [];                 // each drawn piece's colour, for the 3MF export
         let w = 0;
         for (let t = 0; t < n; t++) {
           const o = t * 9;
@@ -24630,10 +24659,11 @@ let SIMPLIFY_TARGET = 10000;
             e[k + 2] = M[2] * x + M[6] * y + M[10] * z + M[14];
           }
           const s = P.states[t];
-          let rgb = cache.get(s + "|" + (P.colors?.[s - 1] || ""));
+          const hexOf = String(P.colors?.[s - 1] || ["#e63946", "#2a9d8f", "#f4a261", "#457b9d", "#8d5fd3"][(s - 1) % 5]).toUpperCase();
+          let rgb = cache.get(hexOf);
           if (!rgb) {
-            c.set(P.colors?.[s - 1] || ["#e63946", "#2a9d8f", "#f4a261", "#457b9d", "#8d5fd3"][(s - 1) % 5]);
-            cache.set(s + "|" + (P.colors?.[s - 1] || ""), rgb = [c.r, c.g, c.b]);
+            c.set(hexOf);
+            cache.set(hexOf, rgb = [c.r, c.g, c.b]);
           }
           // A piece is drawn when its middle and each corner (pulled a little
           // way in) lie on the built surface. All off: gone. Some on, some
@@ -24666,6 +24696,7 @@ let SIMPLIFY_TARGET = 10000;
             if (flip) { pos[w + 3] = x2; pos[w + 4] = y2; pos[w + 5] = z2; pos[w + 6] = x1; pos[w + 7] = y1; pos[w + 8] = z1; }
             else { pos[w + 3] = x1; pos[w + 4] = y1; pos[w + 5] = z1; pos[w + 6] = x2; pos[w + 7] = y2; pos[w + 8] = z2; }
             for (let k = 0; k < 9; k += 3) { col[w + k] = rgb[0]; col[w + k + 1] = rgb[1]; col[w + k + 2] = rgb[2]; }
+            hexes.push(hexOf);
             w += 9;
           };
           piece(e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7], e[8], 0);
@@ -24681,6 +24712,7 @@ let SIMPLIFY_TARGET = 10000;
           polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2,
         }));
         mesh.raycast = () => {};
+        mesh.userData.hex = hexes;
         paintGroup.add(mesh);
       }
       if (stamp !== paintStamp) return;
