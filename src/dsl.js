@@ -481,7 +481,9 @@ export function creaseLine(mesh, line, opts = {}) {
 // runs through material, skipped where it runs through air). floor: the z of
 // the back or bed (default the mesh's lowest point). reach: the furthest the
 // new surface may stand out from the cut, mm (default 3). paint: "#rrggbb"
-// to give it one colour instead of the paint found along the edge.
+// to give it one colour instead of the paint found along the edge, "none" to
+// leave it bare. ledge: how much of a raised band's step (a scarf, a belt)
+// is carried round, 0 to 1 (default 0.6).
 //
 // Returns the new surface (one imported mesh, or a group of them), with
 // .edge: the line it actually starts from. Cut the kept piece to .edge.
@@ -491,12 +493,14 @@ export function continueSurface(mesh, opts = {}) {
   const outline = lineOf(open ? opts.along : opts.outline, open ? 2 : 3, "continueSurface");
   const step = Math.max(0.25, +opts.step || 0.6), reach = Math.max(0.4, +opts.reach || 3);
   const floor = floorOf(tris, opts.floor);
+  const ledge = Math.max(0, Math.min(1, opts.ledge === undefined ? 0.6 : +opts.ledge || 0));
   // paint: "#rrggbb" gives the whole new surface that one colour, for where the paint along the edge
   // is patchy or is the removed neighbour's (the corner of a sign something else sat against)
   const onePaint = typeof opts.paint === "string" && /^#[0-9a-f]{6}$/i.test(opts.paint) ? opts.paint.toUpperCase() : null;
+  const noPaint = opts.paint === "none";      // left bare: it shows the colour of the piece it is put with
 
   let hash = 5381;
-  for (const ch of JSON.stringify([13, mesh.name, tris.length, outline, floor, step, reach, open, onePaint])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
+  for (const ch of JSON.stringify([15, mesh.name, tris.length, outline, floor, step, reach, open, onePaint, noPaint, ledge])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
   const stem = `${mesh.name.replace(/\.[a-z0-9]+$/i, "")}~edge${(hash >>> 0).toString(36)}`;
   const done = [];
   for (let r = 0; IMPORTS.has(`${stem}-${r + 1}.stl`); r++) done.push(`${stem}-${r + 1}.stl`);
@@ -620,6 +624,15 @@ export function continueSurface(mesh, opts = {}) {
     const want = P.map((p) => Math.max(0.4, Math.min(reach, 0.9 * p.h * (1 - Math.sin(p.a)) / Math.cos(p.a))));
     const half = Math.max(1, Math.round(5 / step));
     let W = eased(want.map((_, i) => { let m = Infinity; for (let d = -half; d <= half; d++) if (want[i + d] !== undefined && want[i + d] < m) m = want[i + d]; return m; }), 6, 2);
+    // A RAISED BAND KEEPS ITS LEDGE. Where a strip starts higher than the figure does a few
+    // millimetres to either side (a scarf lying on a body), it stands that much further out all the
+    // way down, a share of it (ledge), so the band still reads as lying ON the figure round the side.
+    const tops = P.map((p) => p.top);
+    const proud = eased(tops.map((t, i) => {
+      let low = Infinity;
+      for (let d = -half; d <= half; d++) if (tops[i + d] !== undefined && tops[i + d] < low) low = tops[i + d];
+      return Math.min(1.2, Math.max(0, t - low)) * ledge;
+    }), 1, 1);
     // AT ITS TWO ENDS the new surface dies away into the mesh over a couple of millimetres, so a
     // short one reads as a swelling of the surface, never as a block with flat ends
     // (over at most a sixth of its length: a short one still has to cover the face it was made for)
@@ -637,6 +650,8 @@ export function continueSurface(mesh, opts = {}) {
         return [x, y];
       });
     }
+    // (reach is still the limit: a ledge is not carried past it)
+    foot = foot.map((f, i) => { const add = Math.max(0, Math.min(proud[i] * fade[i], reach - W[i])); return [f[0] + run[i].ox * add, f[1] + run[i].oy * add]; });
     // the grid: G[k][i], with guide rows -1 (on the mesh, further in) and K+1 (straight below the foot)
     const row = (k) => G[k + 1];
     const G = [];
@@ -719,7 +734,8 @@ export function continueSurface(mesh, opts = {}) {
         // exactly what is painted under it, piece by piece; from the cut down, the strip takes what
         // most of its neighbours found at the edge.
         let state = voted[i];
-        if (onePaint) state = 1;
+        if (noPaint) state = 0;
+        else if (onePaint) state = 1;
         // (...or, where nothing is found under it, what its strip carries on with: a bare quad there
         // would be a tooth of the base colour in the band)
         else if (k === 0) state = stateAt((a[0] + b[0] + c[0] + d[0]) / 4, (a[1] + b[1] + c[1] + d[1]) / 4, (a[2] + b[2] + c[2] + d[2]) / 4 - 0.03, 0.45) || voted[i];
