@@ -32826,7 +32826,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
       // assistant can read WHERE things are ("the post runs from x = -3 to 3")
       // and write a cut that lands there. A screenshot shows what it looks
       // like; this shows where it is. Only the model and its paint are drawn.
-      async ruler_view({ view = "top", step = 0, box = null } = {}) {
+      async ruler_view({ view = "top", step = 0, box = null, from = null, at = null, span = 0 } = {}) {
         if (!modelGroup.children.some((m) => m.isMesh)) throw new Error("nothing built: set_code or build first");
         const V = {
           top: { right: "x", up: "y", from: [0, 0, 1], upv: [0, 1, 0] },
@@ -32837,10 +32837,47 @@ ${SC.describeSelectionContext(anchor)}` : "");
           back: { right: "x", up: "z", from: [0, 1, 0], upv: [0, 0, 1], flip: true },
           left: { right: "y", up: "z", from: [-1, 0, 0], upv: [0, 0, 1], flip: true },
         }[view];
-        if (!V) throw new Error('ruler_view takes view: "top" (x across, y up), "front" (x across, z up), "right" (y across, z up), or "bottom", "back", "left" for the same three seen from behind');
+        // from: [x, y, z], an angled look instead (no grid: it has no single pair of axes to label),
+        // aimed at `at` (default the middle of the model) and `span` mm tall
+        const angled = Array.isArray(from) && from.length === 3 && from.every(Number.isFinite) && Math.hypot(...from) > 1e-6;
+        if (!V && !angled) throw new Error('ruler_view takes view: "top" (x across, y up), "front" (x across, z up), "right" (y across, z up), or "bottom", "back", "left" for the same three seen from behind');
         const bb = new THREE.Box3().setFromObject(modelGroup);
         const c = bb.getCenter(new THREE.Vector3()), size = bb.getSize(new THREE.Vector3());
         const el = renderer.domElement, W = el.width, H = el.height;
+        if (angled) {
+          if (Array.isArray(at) && at.length === 3 && at.every(Number.isFinite)) c.set(at[0], at[1], at[2]);
+          const dir = new THREE.Vector3(from[0], from[1], from[2]).normalize();
+          const half = (span > 0 ? span : size.length() * 1.05) / 2;
+          const far = size.length() + 50;
+          const cam = new THREE.OrthographicCamera(-half * W / H, half * W / H, half, -half, 0.1, far * 4);
+          if (Math.abs(dir.z) > 0.98) cam.up.set(0, 1, 0); else cam.up.set(0, 0, 1);
+          cam.position.copy(c).addScaledVector(dir, far * 2);
+          cam.lookAt(c);
+          cam.updateMatrixWorld(true);
+          const put = [], bg = scene.background;
+          for (const k of scene.children) {
+            let lit = false;
+            k.traverse((o) => { if (o.isLight) lit = true; });
+            if (k === modelGroup || k === paintGroup || lit) continue;
+            if (k.visible) { put.push(k); k.visible = false; }
+          }
+          scene.background = new THREE.Color(0x5d6672);
+          let url;
+          try {
+            renderer.render(scene, cam);
+            const k = Math.min(1, 1500 / W);
+            const cv = document.createElement("canvas");
+            cv.width = Math.round(W * k); cv.height = Math.round(H * k);
+            cv.getContext("2d").drawImage(el, 0, 0, cv.width, cv.height);
+            url = cv.toDataURL("image/png");
+          } finally {
+            scene.background = bg;
+            for (const k of put) k.visible = true;
+            window.brepscriptWake?.();
+          }
+          return { ok: true, png: url.split(",")[1], from, at: c.toArray().map((v) => Math.round(v * 100) / 100), span: half * 2,
+            note: "An angled look, square (no perspective) and without a grid: for judging how a surface or a seam looks, not for reading positions." };
+        }
         let hw = size[V.right] / 2 * 1.08 + 4, hh = size[V.up] / 2 * 1.08 + 4;
         // box: [across min, up min, across max, up max] in mm zooms in on that window
         if (Array.isArray(box) && box.length === 4 && box.every(Number.isFinite) && box[2] > box[0] && box[3] > box[1]) {

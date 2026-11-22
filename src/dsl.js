@@ -446,6 +446,14 @@ export function continueSurface(mesh, opts = {}) {
   const settle = (s) => {
     s.px = s.x - s.ox * s.back; s.py = s.y - s.oy * s.back;
     s.h = above(s, s.back);
+    // the top edge of the skin must never sit below the cut face it covers: the
+    // highest the surface gets across the width of this strip, and a hair over
+    s.top = s.h;
+    for (const along of [-0.3, -0.15, 0.15, 0.3]) {
+      const t = heightAt(s.px + s.tx * along, s.py + s.ty * along) - floor;
+      if (Number.isFinite(t) && t > s.top && t < s.h + 1.5) s.top = t;
+    }
+    s.top += 0.05;
     const deep = above(s, s.back + 0.6), deeper = above(s, s.back + 1.5);
     const fall = Math.max(0, ((Number.isFinite(deep) ? deep : s.h) - s.h) / 0.6, ((Number.isFinite(deeper) ? deeper : s.h) - s.h) / 1.5);
     s.a = Math.min(Math.atan(fall), 82 * Math.PI / 180);
@@ -529,12 +537,14 @@ export function continueSurface(mesh, opts = {}) {
       for (let k = 0; k < K; k++) {
         const th = A[i] + (Math.PI / 2 + under - A[i]) * (k / (K - 1));
         const d = Math.max(0.35, R[i] * (Math.sin(th) - Math.sin(A[i])) * scale);
-        sec.push([s.px + s.ox * (k ? d : 0), s.py + s.oy * (k ? d : 0), k === K - 1 ? floor : floor + waist * H[i] + R[i] * Math.cos(th)]);
+        // (heights are eased along the run for an even skin, but its top edge is the real one, eased back in over the arc)
+        const lift = (s.top - H[i]) * (1 - k / (K - 1)) ** 2;
+        sec.push([s.px + s.ox * (k ? d : 0), s.py + s.oy * (k ? d : 0), k === K - 1 ? floor : floor + waist * H[i] + R[i] * Math.cos(th) + lift]);
       }
       sec.push([s.px - s.ox * 0.9, s.py - s.oy * 0.9, floor]);
       sec.push([s.px - s.ox * 0.9, s.py - s.oy * 0.9, floor + Math.max(0.2, s.zIn)]);
       V.push(sec);
-      st.push(stateAt(s.px, s.py, floor + s.h));
+      st.push(stateAt(s.px - s.ox * 0.15, s.py - s.oy * 0.15, floor + s.h));
     });
     // one stray reading does not make a stripe: each strip takes what most of its neighbours found
     const voted = st.map((_, i) => {
