@@ -890,7 +890,9 @@ export function continueSurface(mesh, opts = {}) {
 // round. paintOver: [{ from, to, paint }] states the colour of a stretch.
 // ease: [{ from, to }] makes a stretch of the profile one even slope.
 // beginAfter: degrees: read the profile at `from`, but begin the new surface
-// (and its cut) only after turning that far, at the cut itself. The
+// (and its cut) only after turning that far, at the cut itself. Its first row
+// is then put exactly on the mesh as it is there, and eased into the sweep
+// over alignOver degrees (default 30; align: false turns it off). The
 // surface takes the paint found along the profile, strip by strip; paint:
 // "#rrggbb" or "none" as in continueSurface(). Coordinates are the import's
 // own. Both solids run below the floor: trim them to it yourself.
@@ -948,11 +950,12 @@ export function sweepAround(mesh, opts = {}) {
   // new surface and what it cuts away only BEGIN after it has turned this far: at the cut itself.
   // Above that the model is left exactly as it was.
   const beginAt = Math.max(0, Math.min(170, +opts.beginAfter || 0)) * Math.PI / 180;
+  const alignOver = Math.max(5, +opts.alignOver || 30) * Math.PI / 180;
   const onePaint = typeof opts.paint === "string" && /^#[0-9a-f]{6}$/i.test(opts.paint) ? opts.paint.toUpperCase() : null;
   const noPaint = opts.paint === "none";
 
   let hash = 5381;
-  for (const ch of JSON.stringify([4, mesh.name, tris.length, a, d, opts.from, s0, s1, floor, maxR, step, clear, onePaint, noPaint, matchEnd, matchStart, blend, follow, tuckList, paintOver, opts.ease || null, beginAt, 8])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
+  for (const ch of JSON.stringify([4, mesh.name, tris.length, a, d, opts.from, s0, s1, floor, maxR, step, clear, onePaint, noPaint, matchEnd, matchStart, blend, follow, tuckList, paintOver, opts.ease || null, beginAt, opts.align !== false, alignOver, 9])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
   const stem = `${mesh.name.replace(/\.[a-z0-9]+$/i, "")}~round${(hash >>> 0).toString(36)}`;
   const name = `${stem}.stl`, outName = `${stem}-outside.stl`;
   const made = () => { const n = importedMesh(name, { repair: "BASIC" }); n.outside = importedMesh(outName, { repair: "BASIC" }); return n; };
@@ -1101,8 +1104,14 @@ export function sweepAround(mesh, opts = {}) {
     angles.length = m;
   }
   const turn = (i, j) => Math.min(j, stop[i]), turnOut = (i, j) => Math.min(j, stopOut[i]);
+  // ALIGNED TO WHAT IS THERE (opts.align, on unless false). Where the new surface begins, its first
+  // row is put exactly on the mesh as the mesh is at that angle, strip by strip, and the difference
+  // from the swept radius is let go over the next `alignOver` degrees (default 30). So the join has
+  // no step: the new surface starts as the old one and turns into the sweep.
+  let alignD = null, alignFrom = 0;
   const radius = (i, j) => {
     let r = R[i] + rate[i] * angles[j] - tuckAt(S[i]) * Math.min(1, angles[j] / 1.2);
+    if (alignD) { const u = Math.max(0, 1 - (angles[j] - alignFrom) / alignOver); r += alignD[i] * u * u * (3 - 2 * u); }
     if (endDrift) r += endDrift[j] * Math.max(0, Math.min(1, (S[i] - (s1 - blend)) / blend));
     if (startDrift) r += startDrift[j] * Math.max(0, Math.min(1, ((s0 + blend) - S[i]) / blend));
     return Math.max(0.1, r);
@@ -1110,6 +1119,24 @@ export function sweepAround(mesh, opts = {}) {
   // (the rows that are built: from where it begins, opts.beginAfter, on)
   let j0 = 0;
   while (j0 < m - 2 && angles[j0] < beginAt - 1e-9) j0++;
+  if (opts.align !== false && j0 > 0) {
+    const raw = new Float64Array(n), have = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      const real = radiusAt(S[i], angles[j0]), swept = radius(i, j0);
+      // (only where the mesh is plainly the same thing still: a removed neighbour standing there is not it)
+      if (real > 0 && Math.abs(real - swept) < 1.2) { raw[i] = real - swept; have[i] = 1; }
+    }
+    const D = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const w = [];
+      for (let k = -2; k <= 2; k++) if (i + k >= 0 && i + k < n && have[i + k]) w.push(raw[i + k]);
+      if (!w.length) continue;
+      w.sort((p, q) => p - q);
+      D[i] = have[i] ? raw[i] * 0.6 + w[w.length >> 1] * 0.4 : w[w.length >> 1];
+    }
+    alignFrom = angles[j0];
+    alignD = D;
+  }
   const J = Array.from({ length: m - j0 }, (_, k) => k + j0);
   const P = J.map((j) => S.map((__, i) => at(i, angles[turn(i, j)], radius(i, turn(i, j)))));
   const Q = S.map((s) => [a[0] + s * d[0], a[1] + s * d[1], a[2] + s * d[2]]);
