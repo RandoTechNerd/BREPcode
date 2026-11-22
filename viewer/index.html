@@ -24503,7 +24503,7 @@ let SIMPLIFY_TARGET = 10000;
       if (own) return own;
       const g = dsl.generatedPaint?.(name);
       if (!g?.states?.length) return null;
-      return { positions: g.positions, states: g.states, colors: importPaint.get(g.source)?.colors };
+      return { positions: g.positions, states: g.states, colors: g.colors || importPaint.get(g.source)?.colors };
     }
     dsl.setPaintProvider?.((name) => importPaint.get(name) || null);
     // every painted import in the tree, with the matrix it ends up under
