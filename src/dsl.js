@@ -318,6 +318,26 @@ export function smoothSpot(opts = {}) {
     strength: Math.max(0, Math.min(1, opts.strength === undefined ? 0.5 : Number(opts.strength) || 0)),
   });
 }
+// paintSpot({ at: [x, y, z], radius: 1.5, paint: "#9D2235" })
+//
+// Repaint the BUILT surface round a point: every face within `radius` mm of
+// `at` takes that colour, painted or not. For the stray colour a painted
+// import carries where something used to touch it (a white patch on a red
+// sign where a snowball sat). A finishing pass like smoothSpot(): a line of
+// its own before the return, `at` in the model's final coordinates. With
+// to: [x, y, z] it is a stroke from `at` to there. It shows in the window and
+// goes out in a 3MF.
+export function paintSpot(opts = {}) {
+  const at = opts.at;
+  if (!Array.isArray(at) || at.length !== 3 || !at.every(Number.isFinite)) {
+    throw new Error("paintSpot() needs at: [x, y, z], the point to repaint round, e.g. paintSpot({ at: [12, 20, 9], radius: 1.5, paint: \"#9D2235\" })");
+  }
+  if (!/^#[0-9a-f]{6}$/i.test(String(opts.paint || ""))) throw new Error("paintSpot() needs paint: a colour like \"#9D2235\"");
+  const radius = Number(opts.radius);
+  // to: [x, y, z] makes it a stroke from `at` to there, `radius` wide either side
+  const to = Array.isArray(opts.to) && opts.to.length === 3 && opts.to.every(Number.isFinite) ? [opts.to[0], opts.to[1], opts.to[2]] : null;
+  FINISHING.push({ at: [at[0], at[1], at[2]], ...(to ? { to } : {}), radius: Number.isFinite(radius) && radius > 0 ? Math.min(radius, 25) : 1.5, paint: String(opts.paint).toUpperCase() });
+}
 // What the last run of the code asked for; reading it empties it. beginFinishing() is called before
 // the code runs, so a request from a run that failed is not carried into the next.
 export function beginFinishing() { FINISHING.length = 0; }
@@ -348,6 +368,7 @@ export function takeFinishing() { return FINISHING.splice(0); }
 //
 // Both read the mesh as heights above the floor, so they suit what stands on
 // a flat back or bed. Coordinates are the import's own (before any move).
+const UNDER = 60000;                    // the paint state of a surface's stepped-back lower part (opts.under), outside any palette
 const CONTINUED = new Map();            // generated import name -> { positions, states, source }; stem -> { edge }
 let paintProvider = null;               // (import name) -> { positions, states } of its painted pieces, or null
 export function setPaintProvider(fn) { paintProvider = typeof fn === "function" ? fn : null; }
@@ -400,6 +421,7 @@ function heightField(tris, pts, pad = 4) {
 function walkLine(line, closed, step, flip = false) {
   const S = [];
   const n = line.length - (closed ? 0 : 1);
+  let run = 0;                       // how far along the line, mm
   for (let i = 0; i < n; i++) {
     const a = line[i], b = line[(i + 1) % line.length];
     const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
@@ -408,8 +430,9 @@ function walkLine(line, closed, step, flip = false) {
     const m = Math.max(1, Math.round(len / step));
     for (let k = 0; k < m; k++) {
       const f = k / m;
-      S.push({ x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, tx, ty, nx: flip ? -ty : ty, ny: flip ? tx : -tx });
+      S.push({ x: a[0] + (b[0] - a[0]) * f, y: a[1] + (b[1] - a[1]) * f, tx, ty, nx: flip ? -ty : ty, ny: flip ? tx : -tx, along: run + len * f });
     }
+    run += len;
   }
   if (!closed) {
     const a = line[line.length - 2], b = line[line.length - 1], len = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
@@ -515,7 +538,9 @@ export function creaseLine(mesh, line, opts = {}) {
 // new surface may stand out from the cut, mm (default 3). paint: "#rrggbb"
 // to give it one colour instead of the paint found along the edge, "none" to
 // leave it bare. ledge: how much of a raised band's step (a scarf, a belt)
-// is carried round, 0 to 1 (default 0.6).
+// is carried round, 0 to 1 (default 0.6). under: { z, paint, inset, length } steps
+// the surface back by inset mm below height z and paints that part, for a
+// band standing over something else (a hat brim over the hat).
 //
 // Returns the new surface (one imported mesh, or a group of them), with
 // .edge: the line it actually starts from. Cut the kept piece to .edge.
@@ -530,9 +555,16 @@ export function continueSurface(mesh, opts = {}) {
   // is patchy or is the removed neighbour's (the corner of a sign something else sat against)
   const onePaint = typeof opts.paint === "string" && /^#[0-9a-f]{6}$/i.test(opts.paint) ? opts.paint.toUpperCase() : null;
   const noPaint = opts.paint === "none";      // left bare: it shows the colour of the piece it is put with
+  // under: { z, paint, inset }: below height z the surface steps back by inset mm and takes that paint.
+  // For a band that stands over what is beneath it (a hat brim over the hat): the band's edge comes
+  // down to z, and under it the other thing goes on to the floor, set back, in its own colour.
+  const under = opts.under && Number.isFinite(+opts.under.z) && /^#[0-9a-f]{6}$/i.test(String(opts.under.paint || ""))
+    ? { z: +opts.under.z, paint: String(opts.under.paint).toUpperCase(), inset: Math.max(0, Math.min(3, opts.under.inset === undefined ? 0.6 : +opts.under.inset || 0)),
+      // length: only the first so many mm of the line (the band may run along just part of a cut)
+      length: Number.isFinite(+opts.under.length) && +opts.under.length > 0 ? +opts.under.length : Infinity } : null;
 
   let hash = 5381;
-  for (const ch of JSON.stringify([15, mesh.name, tris.length, outline, floor, step, reach, open, onePaint, noPaint, ledge])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
+  for (const ch of JSON.stringify([20, mesh.name, tris.length, outline, floor, step, reach, open, onePaint, noPaint, ledge, under])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
   const stem = `${mesh.name.replace(/\.[a-z0-9]+$/i, "")}~edge${(hash >>> 0).toString(36)}`;
   const done = [];
   for (let r = 0; IMPORTS.has(`${stem}-${r + 1}.stl`); r++) done.push(`${stem}-${r + 1}.stl`);
@@ -716,6 +748,32 @@ export function continueSurface(mesh, opts = {}) {
       }
     }
     for (let k = 2; k < K; k++) for (let i = 0; i < n; i++) if (row(k)[i][2] < floor + 0.02) row(k)[i][2] = floor + 0.02;
+    // the step back under a band (opts.under): rows below its height move in toward the cut, never past it
+    const low = Array.from({ length: K + 1 }, () => new Uint8Array(n));
+    if (under) {
+      // (the band's lower edge is one level line, not a row of teeth: in each strip the last row
+      // still above it comes down onto it. Where the surface starts below it already, the edge of the
+      // mesh is that line.)
+      for (let i = 0; i < n; i++) {
+        if (!((run[i].along ?? 0) <= under.length)) continue;
+        let k0 = 0;
+        for (let k = 1; k <= K; k++) if (row(k)[i][2] >= under.z) k0 = k;
+        if (k0 >= 2 && k0 < K) row(k0)[i][2] = under.z;
+        else if (k0 === 1 && K > 2 && row(2)[i][2] < under.z) row(2)[i][2] = under.z - 0.001;   // (the mesh's edge is just above the line: the first row below it sits on the line)
+        if (row(1)[i][2] < under.z) low[1][i] = 1;
+      }
+      for (let k = 2; k <= K; k++) for (let i = 0; i < n; i++) {
+        const p = row(k)[i];
+        const s = run[i];
+        if (p[2] >= under.z || !((s.along ?? 0) <= under.length)) continue;
+        low[k][i] = 1;
+        const out = (p[0] - s.bx) * s.ox + (p[1] - s.by) * s.oy;
+        // (easing out over the last millimetre and a half of its length, so the step ends in a slope)
+        const ease = Math.max(0, Math.min(1, (under.length - (s.along ?? 0)) / 1.5));
+        const pull = Math.max(0, Math.min(under.inset * fade[i] * ease, out - 0.3));   // (0.3 clear of the cut: its face stays well buried)
+        p[0] -= s.ox * pull; p[1] -= s.oy * pull;
+      }
+    }
 
     // what is painted at the top of each strip. Read a good millimetre in from the edge first:
     // the lip itself is where the two shapes ran together, and its paint is often the valley's, not
@@ -766,7 +824,8 @@ export function continueSurface(mesh, opts = {}) {
         // exactly what is painted under it, piece by piece; from the cut down, the strip takes what
         // most of its neighbours found at the edge.
         let state = voted[i];
-        if (noPaint) state = 0;
+        if (under && k >= 1 && k < K && low[k + 1][i] && (low[k][i] || k + 1 === K)) state = UNDER;
+        else if (noPaint) state = 0;
         else if (onePaint) state = 1;
         // (...or, where nothing is found under it, what its strip carries on with: a bare quad there
         // would be a tooth of the base colour in the band)
@@ -795,7 +854,7 @@ export function continueSurface(mesh, opts = {}) {
     IMPORTS.set(name, lines.join("\n"));
     const pos = new Float32Array(skin.length * 3);
     skin.forEach((p, i) => { pos[i * 3] = p[0]; pos[i * 3 + 1] = p[1]; pos[i * 3 + 2] = p[2]; });
-    CONTINUED.set(name, { positions: pos, states: Uint16Array.from(skinState), source: mesh.name, ...(onePaint ? { colors: [onePaint] } : {}) });
+    CONTINUED.set(name, { positions: pos, states: Uint16Array.from(skinState), source: mesh.name, ...(onePaint ? { colors: [onePaint] } : {}), ...(under ? { also: { [UNDER]: under.paint } } : {}) });
     names.push(name);
   });
   return nodes(names);

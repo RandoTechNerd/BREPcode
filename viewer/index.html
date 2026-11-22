@@ -2027,7 +2027,7 @@
       cursor: pointer; font-size: 14px; padding: 0 3px; }
     .pin-dot { width: 9px; height: 9px; border-radius: 50%; flex: none;
       background: var(--accent); box-shadow: 0 0 0 2px rgba(255,255,255,.85); }
-    .ask-pin { position: fixed; z-index: 30; width: 14px; height: 14px; margin: -7px 0 0 -7px;
+    .ask-pin { position: fixed; z-index: 0;   /* on the model, so UNDER the windows that float over it (it was 30, and sat on top of them) */ width: 14px; height: 14px; margin: -7px 0 0 -7px;
       border-radius: 50%; background: var(--accent); pointer-events: none;
       box-shadow: 0 0 0 2px #fff, 0 0 0 4px rgba(0,0,0,.35), 0 2px 8px rgba(0,0,0,.5); }
     .ask-pin::after { content: ""; position: absolute; inset: -8px; border-radius: 50%;
@@ -24515,7 +24515,9 @@ let SIMPLIFY_TARGET = 10000;
       if (own) return own;
       const g = dsl.generatedPaint?.(name);
       if (!g?.states?.length) return null;
-      return { positions: g.positions, states: g.states, colors: g.colors || importPaint.get(g.source)?.colors };
+      const colors = (g.colors || importPaint.get(g.source)?.colors || []).slice();
+      for (const [state, hex] of Object.entries(g.also || {})) colors[state - 1] = hex;      // (a state outside the palette, with its own colour)
+      return { positions: g.positions, states: g.states, colors };
     }
     dsl.setPaintProvider?.((name) => importPaint.get(name) || null);
     // every painted import in the tree, with the matrix it ends up under
@@ -24637,7 +24639,7 @@ let SIMPLIFY_TARGET = 10000;
     }
     // What is painted where, for the 3MF export: the colour of the painted
     // piece at a point of the built surface, from the skin on screen.
-    function paintLookup() {
+    function paintLookup(tol = 0.02) {
       const meshes = paintGroup.children.filter((m) => m.userData.hex?.length);
       if (!meshes.length) return null;
       let n = 0;
@@ -24649,9 +24651,10 @@ let SIMPLIFY_TARGET = 10000;
         for (let i = 0; i < m.userData.hex.length; i++) hex[w + i] = m.userData.hex[i];
         w += m.userData.hex.length;
       }
-      const which = surfaceIndex(T);
+      const which = surfaceIndex(T, tol);
       if (!which) return null;
-      return { at: (x, y, z) => { const i = which(x, y, z); return i < 0 ? null : hex[i]; }, colours: [...new Set(hex)] };
+      const spots = paintGroup.userData.spots || [];      // paintSpot(): inside one, its colour, whatever lies under it
+      return { at: (x, y, z) => { const sp = spots.length ? spotAt(spots, x, y, z) : null; if (sp) return sp.paint; const i = which(x, y, z); return i < 0 ? null : hex[i]; }, colours: [...new Set([...hex, ...spots.map((sp) => sp.paint)])] };
     }
     // FINISHING: smoothSpot(). The code leaves requests (src/dsl.js), and after the build each one
     // relaxes the built meshes round its point and moves the paint with them (viewer/meshsmooth.js,
@@ -24659,15 +24662,93 @@ let SIMPLIFY_TARGET = 10000;
     // positions it had (userData.before): what asks "is this the imported surface?" must ask it of
     // the surface as built, not as smoothed.
     let finishingSeen = "";
+    // paintSpot(): every face of the built model within the radius, in the stated colour. The paint
+    // already lying there is recoloured, and the faces themselves are laid over in that colour too
+    // (some of them carry no paint at all), with their colour on record so a 3MF takes it.
+    function spotAt(spots, x, y, z, grow = 0) {
+      for (const sp of spots) {
+        let ax = sp.at[0], ay = sp.at[1], az = sp.at[2];
+        if (sp.to) {          // a stroke: the nearest point of it
+          const ux = sp.to[0] - ax, uy = sp.to[1] - ay, uz = sp.to[2] - az, f = Math.max(0, Math.min(1, ((x - ax) * ux + (y - ay) * uy + (z - az) * uz) / (ux * ux + uy * uy + uz * uz || 1)));
+          ax += ux * f; ay += uy * f; az += uz * f;
+        }
+        const dx = x - ax, dy = y - ay, dz = z - az;
+        if (dx * dx + dy * dy + dz * dz <= (sp.radius + grow) * (sp.radius + grow)) return sp;
+      }
+      return null;
+    }
+    function repaintSpots(live, spots) {
+      if (!spots.length) return;
+      const c = new THREE.Color(), v = new THREE.Vector3();
+      const hit = (x, y, z, grow = 0) => spotAt(spots, x, y, z, grow);
+      paintGroup.userData.spots = spots;      // (what paintLookup answers with first: the file must say what the window shows)
+      for (const d of paintGroup.children) {
+        const pos = d.geometry?.getAttribute("position"), col = d.geometry?.getAttribute("color");
+        if (!pos || !col) continue;
+        const P = pos.array, C = col.array;
+        let changed = false;
+        for (let o = 0; o + 8 < P.length; o += 9) {
+          const sp = hit(P[o], P[o + 1], P[o + 2]);
+          if (!sp || hit(P[o + 3], P[o + 4], P[o + 5]) !== sp || hit(P[o + 6], P[o + 7], P[o + 8]) !== sp) continue;     // wholly inside; the overlay below draws the edge
+          c.set(sp.paint);
+          for (let k = 0; k < 9; k += 3) { C[o + k] = c.r; C[o + k + 1] = c.g; C[o + k + 2] = c.b; }
+          if (d.userData.hex && o / 9 < d.userData.hex.length) d.userData.hex[o / 9] = sp.paint;
+          changed = true;
+        }
+        if (changed) col.needsUpdate = true;
+      }
+      const pos = [], col = [], hexes = [];
+      for (const m of live) {
+        const p = m.geometry.getAttribute("position"), idx = m.geometry.index, n = idx ? idx.count : p.count;
+        m.updateMatrixWorld(true);
+        const T = new Float32Array(9);
+        for (let i = 0; i + 2 < n; i += 3) {
+          for (let k = 0; k < 3; k++) { v.fromBufferAttribute(p, idx ? idx.getX(i + k) : i + k).applyMatrix4(m.matrixWorld); T[k * 3] = v.x; T[k * 3 + 1] = v.y; T[k * 3 + 2] = v.z; }
+          // a face the edge of the spot runs through is quartered until the pieces are small, so
+          // the edge is the spot's round one and not the saw of whole triangles
+          const piece = (a, depth) => {
+            const cx = (a[0] + a[3] + a[6]) / 3, cy = (a[1] + a[4] + a[7]) / 3, cz = (a[2] + a[5] + a[8]) / 3;
+            const size = Math.max(Math.hypot(a[3] - a[0], a[4] - a[1], a[5] - a[2]), Math.hypot(a[6] - a[3], a[7] - a[4], a[8] - a[5]), Math.hypot(a[0] - a[6], a[1] - a[7], a[2] - a[8]));
+            if (!hit(cx, cy, cz, size)) return;
+            const s0 = hit(a[0], a[1], a[2]), s1 = hit(a[3], a[4], a[5]), s2 = hit(a[6], a[7], a[8]), sc = hit(cx, cy, cz);
+            const whole = sc && s0 === sc && s1 === sc && s2 === sc;
+            if (whole || depth >= 7 || size < 0.06) {
+              if (!sc) return;
+              c.set(sc.paint);
+              for (let k = 0; k < 9; k++) pos.push(a[k]);
+              for (let k = 0; k < 3; k++) col.push(c.r, c.g, c.b);
+              hexes.push(sc.paint);
+              return;
+            }
+            const m = (i, j) => [(a[i] + a[j]) / 2, (a[i + 1] + a[j + 1]) / 2, (a[i + 2] + a[j + 2]) / 2];
+            const ab = m(0, 3), bc = m(3, 6), ca = m(6, 0), A = [a[0], a[1], a[2]], B = [a[3], a[4], a[5]], Cc = [a[6], a[7], a[8]];
+            piece([...A, ...ab, ...ca], depth + 1); piece([...ab, ...B, ...bc], depth + 1); piece([...ca, ...bc, ...Cc], depth + 1); piece([...ab, ...bc, ...ca], depth + 1);
+          };
+          piece(Array.from(T), 0);
+        }
+      }
+      if (!pos.length) return;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+      g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(col), 3));
+      g.computeVertexNormals();
+      const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.62, metalness: 0.03, polygonOffset: true, polygonOffsetFactor: -0.9, polygonOffsetUnits: -5 }));
+      mesh.raycast = () => {};
+      mesh.userData.hex = hexes;
+      paintGroup.add(mesh);
+    }
     async function applyFinishing() {
       const spots = dsl.takeFinishing?.() || [];
       window.brepscript.finishing = null;
+      paintGroup.userData.spots = [];
       if (!spots.length) return;
       // the same request once, however many times the code ran on the way to this build
-      const once = [...new Map(spots.map((sp) => [JSON.stringify(sp), sp])).values()];
+      const every = [...new Map(spots.map((sp) => [JSON.stringify(sp), sp])).values()];
+      const once = every.filter((sp) => !sp.paint), repaint = every.filter((sp) => sp.paint);
       const live = modelGroup.children.filter((m) => m.isMesh && m.geometry?.getAttribute("position"));
       if (!live.length) return;
       const t0 = performance.now();
+      if (!once.length) { repaintSpots(live, repaint); window.brepscript.finishing = { spots: 0, repainted: repaint.length, ms: Math.round(performance.now() - t0) }; window.brepscriptWake?.(); return; }
       const { smoothMeshes, moveWith } = await import("./meshsmooth.js");
       const meshes = live.map((m) => {
         const pos = m.geometry.getAttribute("position");
@@ -24684,7 +24765,8 @@ let SIMPLIFY_TARGET = 10000;
         pos.needsUpdate = true; d.geometry.computeVertexNormals();
       }
       finishingSeen = JSON.stringify(once);
-      window.brepscript.finishing = { spots: once.length, moved: touched, painted, ms: Math.round(performance.now() - t0) };
+      repaintSpots(live, repaint);
+      window.brepscript.finishing = { spots: once.length, moved: touched, painted, repainted: repaint.length, ms: Math.round(performance.now() - t0) };
       window.brepscriptWake?.();
     }
 
@@ -25075,14 +25157,35 @@ let SIMPLIFY_TARGET = 10000;
       // window and the file agree. Bigger ones stay bare: those are for check_cuts to report.
       try {
         if (paintGroup.children.length) {
-          const look = paintLookup();
+          const look = paintLookup(), near = look && paintLookup(0.08);
           const specks = look ? cutCheck({ minArea: 0, mark: false, raw: true }).filter((pt) => pt.area < 2) : [];
           const pos = [], col = [];
           for (const pt of specks) {
             // what is painted round it: the nearest paint to its middle, a little way out in any direction
+            // First what lies along its own outline: the faces a speck shares an edge with are the
+            // colour it sits in, each counted by the length of edge shared. (Along the edges, not at
+            // the corners: a corner touches everything that meets there, a snow cap round the bend too.)
             let hex = null;
-            for (const r of [0.3, 0.7, 1.2]) {
-              for (const [dx, dy, dz] of [[0, 0, 0], [r, 0, 0], [-r, 0, 0], [0, r, 0], [0, -r, 0], [0, 0, r], [0, 0, -r]]) {
+            const votes = new Map(), edges = new Map();
+            const key = (t, a) => `${t[a].toFixed(3)},${t[a + 1].toFixed(3)},${t[a + 2].toFixed(3)}`;
+            for (const t of pt.tris) for (let k = 0; k < 9; k += 3) {
+              const j = (k + 3) % 9, ka = key(t, k), kb = key(t, j), id = ka < kb ? ka + "|" + kb : kb + "|" + ka;
+              const e = edges.get(id);
+              if (e) e.n++; else edges.set(id, { n: 1, a: [t[k], t[k + 1], t[k + 2]], b: [t[j], t[j + 1], t[j + 2]] });
+            }
+            for (const e of edges.values()) {
+              if (e.n !== 1) continue;             // inside the speck
+              const len = Math.hypot(e.b[0] - e.a[0], e.b[1] - e.a[1], e.b[2] - e.a[2]);
+              for (const f of [0.25, 0.5, 0.75]) {
+                const h = near.at(e.a[0] + (e.b[0] - e.a[0]) * f, e.a[1] + (e.b[1] - e.a[1]) * f, e.a[2] + (e.b[2] - e.a[2]) * f);
+                if (h) votes.set(h, (votes.get(h) || 0) + len);
+              }
+            }
+            if (votes.size) hex = [...votes].sort((a, b) => b[1] - a[1])[0][0];
+            const D = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1], [0.7, 0.7, 0], [-0.7, 0.7, 0], [0.7, -0.7, 0], [-0.7, -0.7, 0], [0.7, 0, 0.7], [-0.7, 0, 0.7], [0, 0.7, 0.7], [0, -0.7, 0.7], [0.7, 0, -0.7], [-0.7, 0, -0.7], [0, 0.7, -0.7], [0, -0.7, -0.7]];
+            for (const r of hex ? [] : [0, 0.3, 0.6, 1, 1.5, 2.2]) {
+              for (const [ux, uy, uz] of r ? D : [[0, 0, 0]]) {
+                const dx = ux * r, dy = uy * r, dz = uz * r;
                 hex = look.at(pt.at[0] + dx, pt.at[1] + dy, pt.at[2] + dz);
                 if (hex) break;
               }
@@ -33375,7 +33478,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
       // Same functions the buttons call (viewer/assemblyview.js), so what the
       // assistant is told and what the person sees are one answer.
       // Bare faces a cut left showing on an imported mesh (cutCheck, above).
-      check_cuts({ minArea = 0.25, mark = true } = {}) { return cutCheck({ minArea, mark }); },
+      check_cuts({ minArea = 0.25, mark = true, raw = false } = {}) { return cutCheck({ minArea, mark, raw }); },
       async check_fit({ minVolume = 0.01 } = {}) {
         if (!lastSolids.length) throw new Error("nothing built — set_code or build first");
         toggleCard(partsCard, partsBtn, true);

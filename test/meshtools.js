@@ -69,6 +69,9 @@ check("a line with no feature near it stays where it was", far.every((p) => Math
   d.beginFinishing();
   d.smoothSpot({ at: [1, 2, 3], radius: 4 });
   const asked = d.takeFinishing();
+  d.paintSpot({ at: [1, 2, 3], paint: "#9d2235" });
+  const two = d.takeFinishing();
+  check("paintSpot() leaves its request for the page", two.length === 1 && two[0].paint === "#9D2235" && two[0].radius === 1.5, JSON.stringify(two));
   check("smoothSpot() leaves its request for the page", asked.length === 1 && asked[0].radius === 4 && asked[0].strength === 0.5, JSON.stringify(asked));
   check("...and reading it empties it", d.takeFinishing().length === 0);
   let said = "";
