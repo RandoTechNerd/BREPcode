@@ -320,6 +320,10 @@ function boundsOf(points) {
 // 3"), children last one first, and the whole string back to front.
 // "" means unpainted: the triangle prints in its part's own filament (own).
 export function paintCode(a, b, c, own, paintAt, filaments, maxDepth = 4) {
+  return encodePaintTree(paintTree(a, b, c, own, paintAt, filaments, maxDepth));
+}
+// The tree itself: a state (0 unpainted, n = filament n), or four sub-trees.
+export function paintTree(a, b, c, own, paintAt, filaments, maxDepth = 4) {
   const stateOf = (x, y, z) => {
     const hex = paintAt(x, y, z);
     if (!hex || hex === own) return 0;
@@ -327,18 +331,27 @@ export function paintCode(a, b, c, own, paintAt, filaments, maxDepth = 4) {
     return i < 0 ? 0 : i + 1;
   };
   const mid = (p, q) => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2];
+  // a big triangle is quartered further than a small one, so a paint edge crossing it is followed to
+  // about a tenth of a millimetre whatever its size (a long flat face used to come out in teeth)
+  const longest = Math.max(Math.hypot(b[0] - a[0], b[1] - a[1], b[2] - a[2]), Math.hypot(c[0] - b[0], c[1] - b[1], c[2] - b[2]), Math.hypot(a[0] - c[0], a[1] - c[1], a[2] - c[2]));
+  maxDepth = Math.max(maxDepth, Math.min(7, Math.ceil(Math.log2(Math.max(1, longest / 0.12)))));
   const build = (p0, p1, p2, depth) => {
     const cx = (p0[0] + p1[0] + p2[0]) / 3, cy = (p0[1] + p1[1] + p2[1]) / 3, cz = (p0[2] + p1[2] + p2[2]) / 3;
     const s = stateOf(cx, cy, cz);
     if (depth >= maxDepth) return s;
     const at = (p) => stateOf(p[0] + (cx - p[0]) * 0.15, p[1] + (cy - p[1]) * 0.15, p[2] + (cz - p[2]) * 0.15);
-    if (at(p0) === s && at(p1) === s && at(p2) === s) return s;
+    // one colour all over: its middle, near each corner, and (a long thin triangle can hide a band
+    // between those) half way along each side
+    const half = (p, q) => stateOf((p[0] + q[0]) / 2 * 0.9 + cx * 0.1, (p[1] + q[1]) / 2 * 0.9 + cy * 0.1, (p[2] + q[2]) / 2 * 0.9 + cz * 0.1);
+    if (at(p0) === s && at(p1) === s && at(p2) === s && half(p0, p1) === s && half(p1, p2) === s && half(p2, p0) === s) return s;
     const m01 = mid(p0, p1), m12 = mid(p1, p2), m20 = mid(p2, p0);
     const kids = [build(p0, m01, m20, depth + 1), build(m01, p1, m12, depth + 1), build(m12, p2, m20, depth + 1), build(m01, m12, m20, depth + 1)];
     return kids.every((k) => k === kids[0] && typeof k === "number") ? kids[0] : kids;
   };
-  const tree = build(a, b, c, 0);
-  if (tree === 0) return "";
+  return build(a, b, c, 0);
+}
+export function encodePaintTree(tree) {
+  if (tree === 0 || tree === undefined || tree === null) return "";
   const nib = [];
   const emit = (n) => {
     if (typeof n === "number") {
@@ -373,6 +386,96 @@ export function paintCode(a, b, c, own, paintAt, filaments, maxDepth = 4) {
 //
 // entries: Map(name -> bytes) of the original package. plan.parts: [{ id, path, action, comp12?,
 // matrix16?, mesh?: { verts: [[x, y, z]], tris: [[a, b, c, paintCode]] } }].
+// THE COLOUR CHECK: specks out.
+//
+// Paint that has been through a cut and a re-projection comes out with litter: a few triangles of
+// white inside a red scarf, a sliver of red on a white body, a triangle that is nine tenths one
+// colour with a crumb of another. None of it is the design; all of it prints (as a filament change).
+// This pass tidies the paint on a mesh before it is written:
+//   - a triangle that is almost all one colour becomes that colour
+//   - an island of one colour smaller than `speck` mm2, lying in another colour, takes that colour
+//   - a split triangle with the same colour on all three sides takes it too
+// A real boundary between two colours, however fine, is left as it is.
+// tris: [{ ids: [a, b, c] (welded vertex ids), tree, area }]; changed in place. Returns counts.
+export function cleanPaint(tris, { speck = 2, nearly = 0.8, crumb = 0.2 } = {}) {
+  const shares = (tree, f, into) => {
+    if (typeof tree === "number") { into.set(tree, (into.get(tree) || 0) + f); return into; }
+    for (const k of tree) shares(k, f / 4, into);
+    return into;
+  };
+  const lead = (tree) => {
+    if (typeof tree === "number") return tree;
+    let best = 0, share = -1;
+    for (const [st, f] of shares(tree, 1, new Map())) if (f > share) { share = f; best = st; }
+    return best;
+  };
+  let flattened = 0, absorbed = 0, healed = 0;
+  // who shares an edge with whom
+  const edge = new Map();
+  tris.forEach((t, i) => {
+    for (let k = 0; k < 3; k++) {
+      const a = t.ids[k], b = t.ids[(k + 1) % 3], key = a < b ? `${a},${b}` : `${b},${a}`;
+      const l = edge.get(key);
+      if (l) l.push(i); else edge.set(key, [i]);
+    }
+  });
+  const next = tris.map(() => []);
+  for (const l of edge.values()) if (l.length === 2) { next[l[0]].push(l[1]); next[l[1]].push(l[0]); }
+  // 1. nearly one colour: the crumb goes, UNLESS a neighbour carries that colour too. Then it is not a
+  // crumb but the tip of a real area reaching into this triangle (the red of a sign under the edge of
+  // its snow), and whitening it leaves a tooth.
+  const before = tris.map((t) => (typeof t.tree === "number" ? null : shares(t.tree, 1, new Map())));
+  const has = (i, st) => (before[i] ? (before[i].get(st) || 0) > 0.02 : tris[i].tree === st);
+  for (let i = 0; i < tris.length; i++) {
+    const t = tris[i], sh = before[i];
+    if (!sh) continue;
+    let best = 0, share = -1;
+    for (const [st, f] of sh) if (f > share) { share = f; best = st; }
+    if (!((1 - share) * t.area < crumb || (share >= nearly && (1 - share) * t.area < crumb * 3))) continue;
+    let real = false;
+    for (const [st, f] of sh) if (st !== best && f > 0.02 && next[i].some((n) => has(n, st))) real = true;
+    if (!real) { t.tree = best; flattened++; }
+  }
+  for (let pass = 0; pass < 3; pass++) {
+    // 2. small islands
+    const comp = new Int32Array(tris.length).fill(-1);
+    const comps = [];
+    for (let i = 0; i < tris.length; i++) {
+      if (comp[i] >= 0 || typeof tris[i].tree !== "number") continue;
+      const id = comps.length, members = [], stack = [i];
+      comp[i] = id;
+      let area = 0;
+      while (stack.length) {
+        const j = stack.pop();
+        members.push(j); area += tris[j].area;
+        for (const n of next[j]) if (comp[n] < 0 && tris[n].tree === tris[i].tree) { comp[n] = id; stack.push(n); }
+      }
+      comps.push({ members, area, state: tris[i].tree });
+    }
+    let moved = 0;
+    for (const c of comps) {
+      if (c.area >= speck) continue;
+      const tally = new Map();
+      for (const j of c.members) for (const n of next[j]) {
+        if (comp[n] === comp[j]) continue;
+        const st = lead(tris[n].tree);
+        tally.set(st, (tally.get(st) || 0) + 1);
+      }
+      let best = c.state, votes = 0, all = 0;
+      for (const [st, v] of tally) { all += v; if (v > votes) { votes = v; best = st; } }
+      if (best !== c.state && votes * 2 > all) { for (const j of c.members) tris[j].tree = best; absorbed += c.members.length; moved++; }
+    }
+    // 3. a split triangle walled in by one colour
+    for (let i = 0; i < tris.length; i++) {
+      if (typeof tris[i].tree === "number" || next[i].length < 3) continue;
+      const st = tris[next[i][0]].tree;
+      if (typeof st === "number" && next[i].every((n) => tris[n].tree === st)) { tris[i].tree = st; healed++; moved++; }
+    }
+    if (!moved) break;
+  }
+  return { flattened, absorbed, healed };
+}
+
 export function slicerProject3MF(entries, plan) {
   const dec = new TextDecoder();
   const out = new Map(entries);

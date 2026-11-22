@@ -20633,7 +20633,7 @@ ${joined}${SITE_TAIL}`), joined);
           // an edited slicer project goes back as that project: parts that were not touched (its
           // text, still text) exactly as they were, the body replaced by what was built
           const project = wantMono ? null : slicerProjectExport(exp);
-          if (project) window.brepscript.lastProjectExport = { kept: project.kept, dropped: project.dropped, replaced: project.replaced, painted: project.painted };
+          if (project) window.brepscript.lastProjectExport = { kept: project.kept, dropped: project.dropped, replaced: project.replaced, painted: project.painted, tidy: project.tidy };
           size = download(`${base}.3mf`,
             project ? project.bytes
               : distinct > 1 || paint || isBambu(printerKey, exp) ? exp.colored3MF(groups, base, opts3mf)
@@ -24885,7 +24885,7 @@ let SIMPLIFY_TARGET = 10000;
         } catch { /* no filament list: the paint cannot be named, so none is written */ }
         const paint = filaments.length ? paintLookup() : null;
         const own = filaments[0] || "";
-        const verts = [], tris = [], index = new Map();
+        const verts = [], tris = [], painted = [], index = new Map();
         const idOf = (x, y, z) => {
           const lx = L[0] * x + L[4] * y + L[8] * z + L[12], ly = L[1] * x + L[5] * y + L[9] * z + L[13], lz = L[2] * x + L[6] * y + L[10] * z + L[14];
           const key = `${+lx.toFixed(5)},${+ly.toFixed(5)},${+lz.toFixed(5)}`;
@@ -24902,11 +24902,17 @@ let SIMPLIFY_TARGET = 10000;
               && onKept(a[0], a[1], a[2]) >= 0 && onKept(b[0], b[1], b[2]) >= 0 && onKept(c[0], c[1], c[2]) >= 0) continue;
             const ia = idOf(a[0], a[1], a[2]), ib = idOf(b[0], b[1], b[2]), ic = idOf(c[0], c[1], c[2]);
             if (ia === ib || ib === ic || ia === ic) continue;
-            const code = paint ? (flip ? exp.paintCode(a, c, b, own, paint.at, filaments) : exp.paintCode(a, b, c, own, paint.at, filaments)) : "";
-            tris.push(flip ? [ia, ic, ib, code] : [ia, ib, ic, code]);
+            const tree = paint ? (flip ? exp.paintTree(a, c, b, own, paint.at, filaments) : exp.paintTree(a, b, c, own, paint.at, filaments)) : 0;
+            const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+            const area = Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+            painted.push({ ids: flip ? [ia, ic, ib] : [ia, ib, ic], tree, area });
           }
         }
-        if (!tris.length) return null;
+        if (!painted.length) return null;
+        // the colour check (exporters.cleanPaint): specks out, unless it has been turned off
+        const tidy = paint && localStorage.getItem("brepcode-paint-specks") !== "keep" ? exp.cleanPaint(painted) : null;
+        for (const t of painted) tris.push([t.ids[0], t.ids[1], t.ids[2], exp.encodePaintTree(t.tree)]);
+        mine.tidy = tidy;
         mine.mesh = { verts, tris };
         delete mine.part;
       }
@@ -24925,7 +24931,7 @@ let SIMPLIFY_TARGET = 10000;
       return {
         bytes: exp.slicerProject3MF(sp.entries, plan),
         kept: plan.parts.filter((e) => e.action === "keep").length, dropped: plan.parts.filter((e) => e.action === "drop").length,
-        replaced: !!mine, painted: mine ? mine.mesh.tris.filter((t) => t[3]).length : 0,
+        replaced: !!mine, painted: mine ? mine.mesh.tris.filter((t) => t[3]).length : 0, tidy: mine?.tidy || null,
       };
     }
 

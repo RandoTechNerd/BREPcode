@@ -496,7 +496,7 @@ export function continueSurface(mesh, opts = {}) {
   const onePaint = typeof opts.paint === "string" && /^#[0-9a-f]{6}$/i.test(opts.paint) ? opts.paint.toUpperCase() : null;
 
   let hash = 5381;
-  for (const ch of JSON.stringify([11, mesh.name, tris.length, outline, floor, step, reach, open, onePaint])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
+  for (const ch of JSON.stringify([13, mesh.name, tris.length, outline, floor, step, reach, open, onePaint])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
   const stem = `${mesh.name.replace(/\.[a-z0-9]+$/i, "")}~edge${(hash >>> 0).toString(36)}`;
   const done = [];
   for (let r = 0; IMPORTS.has(`${stem}-${r + 1}.stl`); r++) done.push(`${stem}-${r + 1}.stl`);
@@ -670,12 +670,12 @@ export function continueSurface(mesh, opts = {}) {
     }
     for (let k = 2; k < K; k++) for (let i = 0; i < n; i++) if (row(k)[i][2] < floor + 0.02) row(k)[i][2] = floor + 0.02;
 
-    // what is painted at the top of each strip. Read a millimetre and a half in from the edge first:
+    // what is painted at the top of each strip. Read a good millimetre in from the edge first:
     // the lip itself is where the two shapes ran together, and its paint is often the valley's, not
     // the band's that runs up to it (a scarf came round the side at half its width, read at the lip).
     // Nearer the edge only if it is bare further in.
     const st = run.map((s, i) => {
-      for (const d of [1.6, 0.8, 0.15]) {
+      for (const d of [1.1, 0.6, 0.15]) {
         const z = heightAt(s.bx - s.ox * d, s.by - s.oy * d);
         const found = stateAt(s.bx - s.ox * d, s.by - s.oy * d, Number.isFinite(z) ? z : P[i].top, 0.6);
         if (found) return found;
@@ -713,13 +713,16 @@ export function continueSurface(mesh, opts = {}) {
       for (let k = 0; k < M; k++) {
         const a = V[i][k], b = V[i][(k + 1) % M], c = V[i + 1][(k + 1) % M], d = V[i + 1][k];
         tri(a, b, c); tri(a, c, d);
-        if (k >= K) continue;
-        // Paint. The first band lies ON the mesh (it is the overlap that hides the seam), so it takes
+        // Paint. Every face of the strip takes its colour, the two that close it through the inside of
+        // the kept piece as well: where the kept piece is not there to hide them (a neighbour was cut
+        // away behind it) they show, and they must not show bare. The first band lies ON the mesh (it is the overlap that hides the seam), so it takes
         // exactly what is painted under it, piece by piece; from the cut down, the strip takes what
         // most of its neighbours found at the edge.
         let state = voted[i];
         if (onePaint) state = 1;
-        else if (k === 0) state = stateAt((a[0] + b[0] + c[0] + d[0]) / 4, (a[1] + b[1] + c[1] + d[1]) / 4, (a[2] + b[2] + c[2] + d[2]) / 4 - 0.03, 0.45);
+        // (...or, where nothing is found under it, what its strip carries on with: a bare quad there
+        // would be a tooth of the base colour in the band)
+        else if (k === 0) state = stateAt((a[0] + b[0] + c[0] + d[0]) / 4, (a[1] + b[1] + c[1] + d[1]) / 4, (a[2] + b[2] + c[2] + d[2]) / 4 - 0.03, 0.45) || voted[i];
         if (state) { skin.push(a, b, c, a, c, d); skinState.push(state, state); }
       }
     }
