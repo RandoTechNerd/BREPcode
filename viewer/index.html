@@ -33161,11 +33161,31 @@ ${SC.describeSelectionContext(anchor)}` : "");
           : "Your AI app is listening: what you send here goes to it.";
         $("chat-link-pause").textContent = this.paused ? "Send to it" : "Answer here";
       },
-      send(text, raw) {
-        this.queue.push({ id: this.nextId++, text: String(text || raw || ""), at: new Date().toISOString() });
-        if (pendingImgs.length) addMsg("bot", "The attached image stays here: the AI app cannot be sent pictures this way yet. It can take its own screenshot of the model.");
+      // Pictures go along. A phone photo can be many megabytes and the AI app
+      // has a ceiling per picture, so a big one is sent as a smaller JPEG copy
+      // (the bubble here keeps the original).
+      async shrink(p) {
+        if ((p.b64 || "").length < 1400000 || /gif/.test(p.mediaType)) return { name: p.name, mediaType: p.mediaType, data: p.b64 };
+        try {
+          const im = new Image();
+          await new Promise((res, rej) => { im.onload = res; im.onerror = rej; im.src = p.dataUrl; });
+          const k = Math.min(1, 1600 / Math.max(im.naturalWidth, im.naturalHeight));
+          const cv = document.createElement("canvas");
+          cv.width = Math.max(1, Math.round(im.naturalWidth * k)); cv.height = Math.max(1, Math.round(im.naturalHeight * k));
+          const g = cv.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height); g.drawImage(im, 0, 0, cv.width, cv.height);
+          return { name: String(p.name || "image").replace(/\.[a-z0-9]+$/i, "") + ".jpg", mediaType: "image/jpeg", data: cv.toDataURL("image/jpeg", 0.86).split(",")[1] };
+        } catch { return { name: p.name, mediaType: p.mediaType, data: p.b64 }; }
+      },
+      async send(text, raw) {
+        const imgs = pendingImgs.slice();
+        clearPendingImg();
         this.waitingEl?.remove();
-        this.waitingEl = addMsg("bot", "Sent to your AI app…", true);
+        this.waitingEl = addMsg("bot", imgs.length ? `Sent to your AI app, with ${imgs.length === 1 ? "the picture" : `${imgs.length} pictures`}…` : "Sent to your AI app…", true);
+        const images = [];
+        for (const p of imgs) images.push(await this.shrink(p));
+        const m = { id: this.nextId++, text: String(text || raw || ""), at: new Date().toISOString() };
+        if (images.length) m.images = images;
+        this.queue.push(m);
         for (const w of this.waiters.splice(0)) w();
       },
       take() { return this.queue.splice(0); },
@@ -33191,20 +33211,46 @@ ${SC.describeSelectionContext(anchor)}` : "");
         return {
           ok: true, messages, paused: chatLink.paused,
           next: messages.length
-            ? "Do what they ask with the usual tools, answer with chat_reply (they are reading the app, not your own window), then call chat_wait again."
+            ? "Do what they ask with the usual tools, answer with chat_reply (they are reading the app, not your own window; it can carry pictures back), then call chat_wait again."
             : "Nobody typed. Call chat_wait again to keep listening.",
         };
       },
       // Say something in this chat, as the answer to what chat_wait handed over.
-      chat_reply({ text = "" } = {}) {
+      // images: up to 5 of { data: base64, mediaType, name } (or a data: URL
+      // string); they show under the words and open full size on a click.
+      chat_reply({ text = "", images = [] } = {}) {
         const t = String(text || "").trim().slice(0, 8000);
-        if (!t) throw new Error("chat_reply needs text");
+        const pics = [];
+        for (const im of (Array.isArray(images) ? images : []).slice(0, MAX_CHAT_IMGS)) {
+          let src = "", name = "picture";
+          if (typeof im === "string") src = im;
+          else if (im && im.data) { src = `data:${im.mediaType || "image/png"};base64,${im.data}`; name = im.name || name; }
+          if (!/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(src)) throw new Error("chat_reply images must be PNG, JPEG, WebP or GIF, as base64");
+          if (src.length > 12500000) throw new Error("a chat_reply picture is over 9 MB: send a smaller one");
+          pics.push({ src, name });
+        }
+        if (!t && !pics.length) throw new Error("chat_reply needs text or images");
         chatLink.seen = Date.now();
         chatLink.waitingEl?.remove();
         chatLink.waitingEl = null;
         toggleCard(chatCard, chatBtn, true);
-        addMsg("bot", t);
-        chatLog.push({ role: "assistant", text: t });
+        const el = addMsg("bot", t);
+        if (pics.length) {
+          const row = document.createElement("div");
+          row.style.cssText = `display:flex; flex-wrap:wrap; gap:6px; margin-top:${t ? 6 : 0}px`;
+          pics.forEach((p, i) => {
+            const im = document.createElement("img");
+            im.src = p.src; im.alt = p.name;
+            im.className = "zoomable";
+            im.style.cssText = "max-width:100%; max-height:220px; border-radius:6px";
+            im.title = `${p.name}: click to see it full size`;
+            zoomable(im, () => pics, i);
+            im.addEventListener("load", () => { chatMsgs.scrollTop = chatMsgs.scrollHeight; });
+            row.appendChild(im);
+          });
+          el.appendChild(row);
+        }
+        chatLog.push({ role: "assistant", text: t || `(sent ${pics.length === 1 ? "a picture" : `${pics.length} pictures`})` });
         chatLink.paint();
         return { ok: true };
       },

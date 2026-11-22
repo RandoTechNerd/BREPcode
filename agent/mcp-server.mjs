@@ -90,8 +90,8 @@ const TOOLS = [
   { name: "explode", description: "For an assembly() model: slide its parts apart on screen, 0 (assembled) to 1 (fully exploded). Each copy moves away from the middle, or along the explode vector its part was given in assembly().", inputSchema: { type: "object", properties: { amount: { ...num, description: "0..1" } }, required: ["amount"] } },
   { name: "ruler_view", description: "A measured picture: the model seen square-on, without perspective, with a labelled millimetre grid drawn over it in the model's own coordinates. Use it to read WHERE things are before writing a cut or a move (top: x across, y up; front: x across, z up; right: y across, z up; bottom, back and left are the same three seen from behind, with the across axis counting up to the left). A screenshot shows how the model looks; this shows where each feature is, in the numbers the code uses.", inputSchema: { type: "object", properties: { view: { ...str, enum: ["top", "front", "right", "bottom", "back", "left"] }, step: { ...num, description: "grid spacing in mm (default: chosen to fit)" }, box: { type: "array", items: num, minItems: 4, maxItems: 4, description: "zoom in on a window of the view: [across min, up min, across max, up max] in mm, e.g. [-20, -30, 10, 0]" }, from: { type: "array", items: num, minItems: 3, maxItems: 3, description: "instead of view: look from this direction [x, y, z] (e.g. [-1, -0.5, 0.8]) for an angled picture without a grid, to judge how a surface or a seam looks" }, at: { type: "array", items: num, minItems: 3, maxItems: 3, description: "with from: the point to look at, mm (default the middle of the model)" }, span: { ...num, description: "with from: how many mm tall the picture is (default: the whole model)" } } } },
   { name: "check_cuts", description: "For a model cut from an imported mesh: find every bare face a cut left showing, by what it is and not how it looks (a face that is neither the mesh's own surface nor one continueSurface() made, not the underside, not buried). Returns clean:true, or patches largest first, each with at (its middle), facing (the way it looks), size and area in mm, and draws them in magenta on the model until the next build. Run it after every edit of an imported mesh and do not report the work done while a patch remains.", inputSchema: { type: "object", properties: { minArea: { ...num, description: "ignore patches smaller than this many mm² (default 0.25)" } } } },
-  { name: "chat_wait", description: "Listen to the chat inside the BREPcode window: holds until the user sends a message there (or the wait runs out) and returns messages: [{ id, text, at }]. Empty means nobody typed; call it again to keep listening. While you are listening the app routes its chat to you, with no key or sign-in on their side. Answer each message with chat_reply.", inputSchema: { type: "object", properties: { seconds: { ...num, description: "how long to hold before returning empty (default 50, at most 540)" } } } },
-  { name: "chat_reply", description: "Show your answer in the BREPcode window's chat, where the user is reading. Short and plain: what changed, or the question you need answered. Use it for every message chat_wait hands you.", inputSchema: { type: "object", properties: { text: { ...str, description: "the reply, plain text" } }, required: ["text"] } },
+  { name: "chat_wait", description: "Listen to the chat inside the BREPcode window: holds until the user sends a message there (or the wait runs out) and returns messages: [{ id, text, at, images }]. Pictures they attached (a sketch, a photo, a screenshot) come with the message for you to look at. Empty means nobody typed; call it again to keep listening. While you are listening the app routes its chat to you, with no key or sign-in on their side. Answer each message with chat_reply.", inputSchema: { type: "object", properties: { seconds: { ...num, description: "how long to hold before returning empty (default 50, at most 540)" } } } },
+  { name: "chat_reply", description: "Show your answer in the BREPcode window's chat, where the user is reading. Short and plain: what changed, or the question you need answered. Use it for every message chat_wait hands you. Add images (file paths) to show them a picture there: a render you saved, a marked-up view, a reference.", inputSchema: { type: "object", properties: { text: { ...str, description: "the reply, plain text" }, images: { type: "array", items: { type: "string" }, description: "optional: up to 5 picture files to show under the reply (absolute paths; PNG, JPEG, WebP or GIF)" } } } },
   { name: "catalog_list", description: "What the catalog covers: every family's id, title, names and example requests, or one category's (desk, wall, storage, kitchen, bathroom, garage, garden, electronics, home, fitness, gaming, pets, travel, kids, printer, vehicle, decor, access).", inputSchema: { type: "object", properties: { category: { ...str, description: "optional category id" } } } },
 ];
 
@@ -109,6 +109,20 @@ async function runTool(name, args = {}) {
     if (r.error || !r.png) return TEXT(r);
     const { png, ...info } = r;
     return { content: [{ type: "image", data: png, mimeType: "image/png" }, { type: "text", text: JSON.stringify(info) }] };
+  }
+  if (name === "chat_wait") {
+    const r = await call("POST", "/command", { action: name, ...args });
+    if (r.error || !Array.isArray(r.messages)) return TEXT(r);
+    const pics = [];
+    for (const m of r.messages) m.images = (m.images || []).map((im) => {
+      if (im.data) pics.push({ type: "image", data: im.data, mimeType: im.mediaType || "image/png" });
+      return { name: im.name, mediaType: im.mediaType, ...(im.path ? { path: im.path } : {}) };
+    });
+    return { content: [{ type: "text", text: JSON.stringify(r, null, 2) }, ...pics] };
+  }
+  if (name === "chat_reply") {
+    const { images, ...rest } = args;
+    return TEXT(await call("POST", "/command", { action: name, ...rest, ...(Array.isArray(images) && images.length ? { imagePaths: images } : {}) }));
   }
   if (name === "save_stl") {
     if (!args.path) return TEXT({ error: "save_stl needs a path" });

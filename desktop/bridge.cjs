@@ -174,7 +174,40 @@ const server = http.createServer(async (req, res) => {
       try { cmd = JSON.parse(Buffer.concat(chunks).toString() || "{}"); }
       catch { return send(res, 400, { error: "bad json" }); }
       if (!cmd || typeof cmd.action !== "string") return send(res, 400, { error: "missing action" });
+      // chat_reply can name picture FILES (imagePaths): they are read here and
+      // handed to the page as data, so the page never chooses a path.
+      if (cmd.action === "chat_reply" && Array.isArray(cmd.imagePaths) && cmd.imagePaths.length) {
+        const fs = require("node:fs");
+        const kinds = { png: "image/png", jpg: "image/jpeg", jpeg: "image/jpeg", webp: "image/webp", gif: "image/gif" };
+        const images = Array.isArray(cmd.images) ? cmd.images.slice() : [];
+        for (const f of cmd.imagePaths.slice(0, 5)) {
+          const kind = kinds[String(path.extname(String(f))).slice(1).toLowerCase()];
+          if (!kind) return send(res, 200, { error: `chat_reply: ${f} is not a PNG, JPEG, WebP or GIF picture` });
+          try {
+            const buf = fs.readFileSync(String(f));
+            if (buf.length > 9 * 1024 * 1024) return send(res, 200, { error: `chat_reply: ${f} is over 9 MB` });
+            images.push({ data: buf.toString("base64"), mediaType: kind, name: path.basename(String(f)) });
+          } catch (e) { return send(res, 200, { error: `chat_reply: could not read ${f}: ${e.message}` }); }
+        }
+        cmd = { ...cmd, images }; delete cmd.imagePaths;
+      }
       const out = await ask(cmd);
+      // chat_wait with saveDir: the pictures the user attached are written
+      // there and the reply carries their paths instead of the bytes.
+      if (cmd.action === "chat_wait" && cmd.saveDir && Array.isArray(out?.messages)) {
+        const fs = require("node:fs");
+        try {
+          const dir = path.resolve(String(cmd.saveDir));
+          fs.mkdirSync(dir, { recursive: true });
+          for (const m of out.messages) for (const [i, im] of (m.images || []).entries()) {
+            if (!im.data) continue;
+            const ext = ({ "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/gif": "gif" })[im.mediaType] || "png";
+            const file = path.join(dir, `brepcode-chat-${Date.now()}-${m.id}-${i + 1}.${ext}`);
+            fs.writeFileSync(file, Buffer.from(im.data, "base64"));
+            im.path = file; im.bytes = fs.statSync(file).size; delete im.data;
+          }
+        } catch (e) { out.saveError = `could not write to ${cmd.saveDir}: ${e.message}`; }
+      }
       // An STL can be megabytes and the assistant has no use for the text —
       // it wants a file. Writing it here keeps the path on this side of the
       // bridge, where the page cannot choose it.
