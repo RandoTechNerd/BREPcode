@@ -496,7 +496,7 @@ export function continueSurface(mesh, opts = {}) {
   const onePaint = typeof opts.paint === "string" && /^#[0-9a-f]{6}$/i.test(opts.paint) ? opts.paint.toUpperCase() : null;
 
   let hash = 5381;
-  for (const ch of JSON.stringify([5, mesh.name, tris.length, outline, floor, step, reach, open, onePaint])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
+  for (const ch of JSON.stringify([6, mesh.name, tris.length, outline, floor, step, reach, open, onePaint])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
   const stem = `${mesh.name.replace(/\.[a-z0-9]+$/i, "")}~edge${(hash >>> 0).toString(36)}`;
   const done = [];
   for (let r = 0; IMPORTS.has(`${stem}-${r + 1}.stl`); r++) done.push(`${stem}-${r + 1}.stl`);
@@ -553,7 +553,14 @@ export function continueSurface(mesh, opts = {}) {
   };
   for (const run of runs) {
     const backs = eased(run.map((s) => s.back), 4, 2);
-    run.forEach((s, i) => { s.back = backs[i]; s.bx = s.x - s.ox * s.back; s.by = s.y - s.oy * s.back; });
+    // ...and back onto the line itself at the two ends of the run, so .edge has no step where the
+    // new surface begins and ends (a step there is a notch in the kept piece, with bare sides)
+    const n = run.length;
+    run.forEach((s, i) => {
+      const u = Math.min(1, Math.min(i, n - 1 - i) * step / 1.8);
+      s.back = backs[i] * u * u * (3 - 2 * u);
+      s.bx = s.x - s.ox * s.back; s.by = s.y - s.oy * s.back;
+    });
   }
   const edge = S.map((s) => (s.bx !== undefined ? [s.bx, s.by] : [s.x, s.y]));
   CONTINUED.set(stem, { edge });
