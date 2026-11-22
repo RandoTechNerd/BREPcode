@@ -890,7 +890,10 @@ export function continueSurface(mesh, opts = {}) {
 // round. paintOver: [{ from, to, paint }] states the colour of a stretch.
 // ease: [{ from, to }] makes a stretch of the profile one even slope.
 // beginAfter: degrees: read the profile at `from`, but begin the new surface
-// (and its cut) only after turning that far, at the cut itself. Its first row
+// (and its cut) only after turning that far, at the cut itself. noUndercut:
+// true stops each strip curving at its widest and takes it straight down to
+// the floor (no notch along the bottom, no loose islands in the first
+// printed layers). Its first row
 // is then put exactly on the mesh as it is there, and eased into the sweep
 // over alignOver degrees (default 30; align: false turns it off). The
 // surface takes the paint found along the profile, strip by strip; paint:
@@ -960,7 +963,7 @@ export function sweepAround(mesh, opts = {}) {
   const noPaint = opts.paint === "none";
 
   let hash = 5381;
-  for (const ch of JSON.stringify([4, mesh.name, tris.length, a, d, opts.from, s0, s1, floor, maxR, step, clear, onePaint, noPaint, matchEnd, matchStart, blend, follow, tuckList, paintOver, opts.ease || null, beginAt, opts.align !== false, alignOver, tuckOver, tuckAfter, 11])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
+  for (const ch of JSON.stringify([4, mesh.name, tris.length, a, d, opts.from, s0, s1, floor, maxR, step, clear, onePaint, noPaint, matchEnd, matchStart, blend, follow, tuckList, paintOver, opts.ease || null, beginAt, opts.align !== false, alignOver, tuckOver, tuckAfter, !!opts.noUndercut, 12])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
   const stem = `${mesh.name.replace(/\.[a-z0-9]+$/i, "")}~round${(hash >>> 0).toString(36)}`;
   const name = `${stem}.stl`, outName = `${stem}-outside.stl`;
   const made = () => { const n = importedMesh(name, { repair: "BASIC" }); n.outside = importedMesh(outName, { repair: "BASIC" }); return n; };
@@ -1143,7 +1146,28 @@ export function sweepAround(mesh, opts = {}) {
     alignD = D;
   }
   const J = Array.from({ length: m - j0 }, (_, k) => k + j0);
-  const P = J.map((j) => S.map((__, i) => at(i, angles[turn(i, j)], radius(i, turn(i, j)))));
+  // noUndercut: a round thing lying on a flat back curves in again under itself before it reaches the
+  // floor, and cutting to that carves a notch along the bottom (loose islands in the first printed
+  // layers). With this, each strip stops curving at its widest and goes STRAIGHT DOWN to the floor.
+  const hl = Math.hypot(w0[0], w0[1]) || 1, hOut = [w0[0] / hl, w0[1] / hl];
+  const straightDown = (grid) => {
+    if (!opts.noUndercut) return grid;
+    for (let i = 0; i < n; i++) {
+      let best = -Infinity, k = -1;
+      for (let j = 0; j < grid.length; j++) {
+        const o = (grid[j][i][0] - Q0[i][0]) * hOut[0] + (grid[j][i][1] - Q0[i][1]) * hOut[1];
+        if (o > best + 1e-9) best = o; else if (j > 0 && grid[j][i][2] < grid[j - 1][i][2] + 1e-9) { k = j - 1; break; }
+      }
+      if (k < 0) continue;
+      for (let j = k + 1; j < grid.length; j++) {
+        const z = j === grid.length - 1 ? floor - 1 : Math.max(floor - 1, grid[k][i][2] - (j - k) * step * 1.5);
+        grid[j][i] = [grid[k][i][0], grid[k][i][1], z];
+      }
+    }
+    return grid;
+  };
+  const Q0 = S.map((sv) => [a[0] + sv * d[0], a[1] + sv * d[1], a[2] + sv * d[2]]);
+  const P = straightDown(J.map((j) => S.map((__, i) => at(i, angles[turn(i, j)], radius(i, turn(i, j))))));
   const Q = S.map((s) => [a[0] + s * d[0], a[1] + s * d[1], a[2] + s * d[2]]);
 
   // what is painted along the profile, strip by strip
@@ -1220,8 +1244,8 @@ export function sweepAround(mesh, opts = {}) {
   CONTINUED.set(name, { positions: pos, states: Uint16Array.from(skinState), source: mesh.name, ...(onePaint ? { colors: [onePaint] } : {}), ...(paintOver.length ? { also } : {}) });
 
   // everything OUTSIDE it, out to `clear` mm: what the kept pieces are cut with
-  const I = J.map((j) => S.map((__, i) => at(i, angles[turnOut(i, j)], Math.max(0.05, radius(i, turnOut(i, j)) - 0.05))));
-  const O = J.map((j) => S.map((__, i) => at(i, angles[turnOut(i, j)], radius(i, turnOut(i, j)) + clear)));
+  const I = straightDown(J.map((j) => S.map((__, i) => at(i, angles[turnOut(i, j)], Math.max(0.05, radius(i, turnOut(i, j)) - 0.05)))));
+  const O = straightDown(J.map((j) => S.map((__, i) => at(i, angles[turnOut(i, j)], radius(i, turnOut(i, j)) + clear))));
   const cut = [];
   const q4 = (p, q, r, s) => cut.push(p, q, r, p, r, s);
   for (let j = 0; j + 1 < J.length; j++) {
