@@ -885,7 +885,10 @@ export function continueSurface(mesh, opts = {}) {
 // over the last `blend` mm (default 3), so no ledge is left where they meet.
 // follow: false turns off the reading of how the profile was CHANGING as it
 // came round to `from` (on by default: a leaning hat gets smaller as it goes
-// round, and the sweep goes on getting smaller at the same rate). The
+// round, and the sweep goes on getting smaller at the same rate). tuck: mm
+// (or [[s, mm], ...]) draws it in under itself by that much as it goes
+// round. paintOver: [{ from, to, paint }] states the colour of a stretch.
+// ease: [{ from, to }] makes a stretch of the profile one even slope. The
 // surface takes the paint found along the profile, strip by strip; paint:
 // "#rrggbb" or "none" as in continueSurface(). Coordinates are the import's
 // own. Both solids run below the floor: trim them to it yourself.
@@ -923,12 +926,27 @@ export function sweepAround(mesh, opts = {}) {
   // thing is whole, and each point of it carries on changing at the rate it was changing: the
   // surface goes on curving the way it was already curving.
   const follow = opts.follow !== false;
+  // tuck: mm, or [[s, mm], ...] along the axis: how much SMALLER the thing is by the time it has
+  // turned a good way round (about 70 degrees), for a shape that is drawn in under itself more than
+  // its profile says (a belly that should not look bulbous). Between the listed places it is eased.
+  const tuckList = Array.isArray(opts.tuck) ? opts.tuck.filter((t) => Array.isArray(t) && Number.isFinite(+t[0]) && Number.isFinite(+t[1])).map((t) => [+t[0], +t[1]]).sort((p, q) => p[0] - q[0])
+    : Number.isFinite(+opts.tuck) && +opts.tuck ? [[s0, +opts.tuck], [s1, +opts.tuck]] : [];
+  const tuckAt = (sAt) => {
+    if (!tuckList.length) return 0;
+    if (sAt <= tuckList[0][0]) return tuckList[0][1];
+    for (let k = 1; k < tuckList.length; k++) if (sAt <= tuckList[k][0]) { const f = (sAt - tuckList[k - 1][0]) / Math.max(1e-9, tuckList[k][0] - tuckList[k - 1][0]); return tuckList[k - 1][1] + (tuckList[k][1] - tuckList[k - 1][1]) * f; }
+    return tuckList[tuckList.length - 1][1];
+  };
+  // paintOver: [{ from, to, paint: "#rrggbb" }, ...]: that stretch along the axis is that colour,
+  // whatever was read there (the rolled edge of a scarf that read as the snow beside it)
+  const paintOver = (Array.isArray(opts.paintOver) ? opts.paintOver : []).filter((o) => o && Number.isFinite(+o.from) && Number.isFinite(+o.to) && /^#[0-9a-f]{6}$/i.test(String(o.paint || "")))
+    .map((o) => ({ from: Math.min(+o.from, +o.to), to: Math.max(+o.from, +o.to), paint: String(o.paint).toUpperCase() }));
   const blend = Math.max(0.3, +opts.blend || 3);
   const onePaint = typeof opts.paint === "string" && /^#[0-9a-f]{6}$/i.test(opts.paint) ? opts.paint.toUpperCase() : null;
   const noPaint = opts.paint === "none";
 
   let hash = 5381;
-  for (const ch of JSON.stringify([4, mesh.name, tris.length, a, d, opts.from, s0, s1, floor, maxR, step, clear, onePaint, noPaint, matchEnd, matchStart, blend, follow, 5])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
+  for (const ch of JSON.stringify([4, mesh.name, tris.length, a, d, opts.from, s0, s1, floor, maxR, step, clear, onePaint, noPaint, matchEnd, matchStart, blend, follow, tuckList, paintOver, opts.ease || null, 7])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
   const stem = `${mesh.name.replace(/\.[a-z0-9]+$/i, "")}~round${(hash >>> 0).toString(36)}`;
   const name = `${stem}.stl`, outName = `${stem}-outside.stl`;
   const made = () => { const n = importedMesh(name, { repair: "BASIC" }); n.outside = importedMesh(outName, { repair: "BASIC" }); return n; };
@@ -967,6 +985,18 @@ export function sweepAround(mesh, opts = {}) {
     while (l >= 0 && R[l] <= 0) l--;
     while (r < n && R[r] <= 0) r++;
     R[i] = l >= 0 && r < n ? R[l] + (R[r] - R[l]) * (i - l) / (r - l) : R[l >= 0 ? l : r];
+  }
+  // ease: [{ from, to }, ...]: over that stretch the profile runs in ONE even slope from what it is
+  // at one end to what it is at the other, whatever steps it read between (a rolled edge that read
+  // as a ledge becomes part of the band it belongs to, sloping away)
+  for (const e of (Array.isArray(opts.ease) ? opts.ease : [])) {
+    if (!e || !Number.isFinite(+e.from) || !Number.isFinite(+e.to)) continue;
+    const lo = Math.min(+e.from, +e.to), hi = Math.max(+e.from, +e.to);
+    let i0 = -1, i1 = -1;
+    for (let i = 0; i < n; i++) if (S[i] >= lo - 1e-9 && S[i] <= hi + 1e-9) { if (i0 < 0) i0 = i; i1 = i; }
+    if (i0 < 0 || i1 - i0 < 2) continue;
+    const r0 = R[i0], r1 = R[i1];
+    for (let i = i0 + 1; i < i1; i++) { const u = (S[i] - S[i0]) / (S[i1] - S[i0]); R[i] = r0 + (r1 - r0) * u * u * (3 - 2 * u); }
   }
   let rMax = 0;
   for (const r of R) if (r > rMax) rMax = r;
@@ -1066,7 +1096,7 @@ export function sweepAround(mesh, opts = {}) {
   }
   const turn = (i, j) => Math.min(j, stop[i]), turnOut = (i, j) => Math.min(j, stopOut[i]);
   const radius = (i, j) => {
-    let r = R[i] + rate[i] * angles[j];
+    let r = R[i] + rate[i] * angles[j] - tuckAt(S[i]) * Math.min(1, angles[j] / 1.2);
     if (endDrift) r += endDrift[j] * Math.max(0, Math.min(1, (S[i] - (s1 - blend)) / blend));
     if (startDrift) r += startDrift[j] * Math.max(0, Math.min(1, ((s0 + blend) - S[i]) / blend));
     return Math.max(0.1, r);
@@ -1099,6 +1129,11 @@ export function sweepAround(mesh, opts = {}) {
     const mid = [(P[0][i][0] + P[0][i + 1][0]) / 2, (P[0][i][1] + P[0][i + 1][1]) / 2, (P[0][i][2] + P[0][i + 1][2]) / 2];
     strip.push(onePaint ? 1 : noPaint ? 0 : stateAt(mid));
   }
+  const also = {};
+  paintOver.forEach((o, k) => {
+    also[UNDER + 1 + k] = o.paint;
+    for (let i = 0; i + 1 < n; i++) { const m = (S[i] + S[i + 1]) / 2; if (m >= o.from && m <= o.to) strip[i] = UNDER + 1 + k; }
+  });
 
   const write = (out, label) => {
     let vol = 0;
@@ -1137,7 +1172,7 @@ export function sweepAround(mesh, opts = {}) {
   if (round.flip) for (let i = 0; i + 2 < skin.length; i += 3) { const t = skin[i + 1]; skin[i + 1] = skin[i + 2]; skin[i + 2] = t; }
   const pos = new Float32Array(skin.length * 3);
   skin.forEach((p, i) => { pos[i * 3] = p[0]; pos[i * 3 + 1] = p[1]; pos[i * 3 + 2] = p[2]; });
-  CONTINUED.set(name, { positions: pos, states: Uint16Array.from(skinState), source: mesh.name, ...(onePaint ? { colors: [onePaint] } : {}) });
+  CONTINUED.set(name, { positions: pos, states: Uint16Array.from(skinState), source: mesh.name, ...(onePaint ? { colors: [onePaint] } : {}), ...(paintOver.length ? { also } : {}) });
 
   // everything OUTSIDE it, out to `clear` mm: what the kept pieces are cut with
   const I = angles.map((_, j) => S.map((__, i) => at(i, angles[turnOut(i, j)], Math.max(0.05, radius(i, turnOut(i, j)) - 0.05))));
