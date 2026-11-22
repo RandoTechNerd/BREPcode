@@ -298,8 +298,12 @@ export const getExactMesh = (name) => EXACT_MESH.get(name) ?? null;
 // cut: round, and down to the back, the way its free sides already go.
 //
 //   const body = importedMesh("ornament.stl");
-//   const outline = [[x, y], ...];                       // what was kept
-//   group(intersection(body, slab(outline)), continueSurface(body, { outline }))
+//   const side = continueSurface(body, { along: cutLine, floor });   // cutLine: [[x, y], ...], kept shape on its left
+//   const kept = intersection(body, slab([...restOfTheOutline, ...side.edge]));
+//   group(kept, side)
+//
+// side.edge is the line the skin actually starts from, which is the line to
+// cut the kept piece to (it sits a little inside cutLine: see below).
 //
 // It works from the mesh itself, not from a guessed shape. Along the outline,
 // wherever the cut runs through material, it reads the surface's height above
@@ -349,9 +353,12 @@ export function continueSurface(mesh, opts = {}) {
   const nodes = (names) => {
     const all = names.map((n) => importedMesh(n, { repair: "BASIC" }));
     if (!all.length) throw new Error("continueSurface(): the outline does not run through the mesh anywhere, so there is no cut to continue");
-    return all.length === 1 ? all[0] : group(...all);
+    const made = all.length === 1 ? all[0] : group(...all);
+    // .edge: where the skin starts, point for point along the cut: cut the kept piece to THIS line
+    made.edge = (CONTINUED.get(stem)?.edge || outline).map((p) => [p[0], p[1]]);
+    return made;
   };
-  if (done.length) return nodes(done);
+  if (done.length && CONTINUED.has(stem)) return nodes(done);
 
   // ---- the surface's height at a point: the highest triangle over it ------
   let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -415,20 +422,36 @@ export function continueSurface(mesh, opts = {}) {
     const l = Math.hypot(sx, sy) || 1;
     S[i].ox = sx / l; S[i].oy = sy / l;
   }
+  // WHERE THE CONTINUATION STARTS. A cut between two fused figures usually
+  // lands in the little valley where they met, and there the surface has
+  // already flattened out: a skin started from the valley floor sets off
+  // level and bulges. So each sample looks back over the last 3 mm for where
+  // the surface was still falling most steeply toward the cut, and the skin
+  // starts THERE, at that angle. Those points are the edge the kept piece
+  // should be cut to (returned as .edge), so nothing of the valley is left
+  // standing proud of the skin.
+  const above = (s, d) => heightAt(s.x - s.ox * d, s.y - s.oy * d) - floor;
   for (const s of S) {
-    const hIn = heightAt(s.x - s.ox * 0.2, s.y - s.oy * 0.2);
-    s.h = hIn - floor;
-    s.on = s.h > 0.4;
+    s.on = above(s, 0.2) > 0.4;
+    s.back = 0.2;
     if (!s.on) continue;
-    // how steeply it is falling toward the cut: over the last millimetre and
-    // over the last two and a bit, the steeper of the two (one facet lying
-    // flat at the very edge must not read as a flat top)
-    const deep = heightAt(s.x - s.ox * 1.0, s.y - s.oy * 1.0) - floor;
-    const deeper = heightAt(s.x - s.ox * 2.4, s.y - s.oy * 2.4) - floor;
-    const fall = Math.max(0, ((Number.isFinite(deep) ? deep : s.h) - s.h) / 0.8, ((Number.isFinite(deeper) ? deeper : s.h) - s.h) / 2.2);
-    s.a = Math.min(Math.atan(fall), 80 * Math.PI / 180);
-    s.zIn = (Number.isFinite(deep) && deep > 0.4 ? Math.min(deep, s.h) : s.h) * 0.5;
+    let best = -1;
+    for (let d = 0.2; d <= 3.01; d += 0.4) {
+      const a = above(s, d), b = above(s, d + 0.6);
+      if (!(a > 0.4) || !Number.isFinite(b)) continue;
+      const f = (b - a) / 0.6;
+      if (f > best * 1.1 + 0.02) { best = f; s.back = d; }
+    }
   }
+  const settle = (s) => {
+    s.px = s.x - s.ox * s.back; s.py = s.y - s.oy * s.back;
+    s.h = above(s, s.back);
+    const deep = above(s, s.back + 0.6), deeper = above(s, s.back + 1.5);
+    const fall = Math.max(0, ((Number.isFinite(deep) ? deep : s.h) - s.h) / 0.6, ((Number.isFinite(deeper) ? deeper : s.h) - s.h) / 1.5);
+    s.a = Math.min(Math.atan(fall), 82 * Math.PI / 180);
+    s.zIn = (Number.isFinite(deep) && deep > 0.4 ? Math.min(deep, s.h) : s.h) * 0.5;
+    if (!(s.h > 0.4)) { s.back = 0.2; s.px = s.x - s.ox * 0.2; s.py = s.y - s.oy * 0.2; s.h = Math.max(0.41, above(s, 0.2)); s.a = 0; s.zIn = s.h * 0.5; }
+  };
 
   // ---- runs of samples that cut through material -------------------------
   const runs = [];
@@ -463,6 +486,14 @@ export function continueSurface(mesh, opts = {}) {
   };
 
   const K = 9, names = [];
+  runs.forEach((run) => {
+    // how far back each strip starts, eased along the run so the new edge is a smooth line
+    const backs = run.map((_, i) => { let sum = 0, cnt = 0; for (let d = -4; d <= 4; d++) if (run[i + d]) { sum += run[i + d].back; cnt++; } return sum / cnt; });
+    run.forEach((s, i) => { s.back = backs[i]; settle(s); });
+  });
+  const edge = S.map((s) => (s.on && s.px !== undefined ? [s.px, s.py] : [s.x, s.y]));
+  if (open) edge.push(outline[outline.length - 1].slice(0, 2));
+  CONTINUED.set(stem, { edge });
   runs.forEach((run, r) => {
     const n = run.length;
     // height and slope eased along the run, so the skin has no steps of its own
@@ -484,7 +515,7 @@ export function continueSurface(mesh, opts = {}) {
       let moved = false;
       for (let i = 0; i + 1 < n; i++) {
         const a = run[i], b = run[i + 1];
-        const ex = (b.x + b.ox * W[i + 1]) - (a.x + a.ox * W[i]), ey = (b.y + b.oy * W[i + 1]) - (a.y + a.oy * W[i]);
+        const ex = (b.px + b.ox * W[i + 1]) - (a.px + a.ox * W[i]), ey = (b.py + b.oy * W[i + 1]) - (a.py + a.oy * W[i]);
         if (ex * a.tx + ey * a.ty < 0.15 * step) { W[i] *= 0.75; W[i + 1] *= 0.75; moved = true; }
       }
       if (!moved) break;
@@ -498,12 +529,12 @@ export function continueSurface(mesh, opts = {}) {
       for (let k = 0; k < K; k++) {
         const th = A[i] + (Math.PI / 2 + under - A[i]) * (k / (K - 1));
         const d = Math.max(0.35, R[i] * (Math.sin(th) - Math.sin(A[i])) * scale);
-        sec.push([s.x + s.ox * (k ? d : 0), s.y + s.oy * (k ? d : 0), k === K - 1 ? floor : floor + waist * H[i] + R[i] * Math.cos(th)]);
+        sec.push([s.px + s.ox * (k ? d : 0), s.py + s.oy * (k ? d : 0), k === K - 1 ? floor : floor + waist * H[i] + R[i] * Math.cos(th)]);
       }
-      sec.push([s.x - s.ox * 0.9, s.y - s.oy * 0.9, floor]);
-      sec.push([s.x - s.ox * 0.9, s.y - s.oy * 0.9, floor + Math.max(0.2, s.zIn)]);
+      sec.push([s.px - s.ox * 0.9, s.py - s.oy * 0.9, floor]);
+      sec.push([s.px - s.ox * 0.9, s.py - s.oy * 0.9, floor + Math.max(0.2, s.zIn)]);
       V.push(sec);
-      st.push(stateAt(s.x - s.ox * 0.2, s.y - s.oy * 0.2, floor + s.h));
+      st.push(stateAt(s.px, s.py, floor + s.h));
     });
     // one stray reading does not make a stripe: each strip takes what most of its neighbours found
     const voted = st.map((_, i) => {
