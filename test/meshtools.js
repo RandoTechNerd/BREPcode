@@ -79,5 +79,29 @@ check("a line with no feature near it stays where it was", far.every((p) => Math
   check("without a point it says what it needs", /needs at/.test(said), said);
 }
 
+// ---- sweepAround: a barrel lying on its side, half of it missing ------------
+{
+  // a cylinder of radius 5 along x, axis at z = 4, from x = -6 to 6: only the y >= 0 half and a little over the top exists
+  const T = [], N = 48;
+  const pt = (x, k) => { const t = -Math.PI / 2 + Math.PI * (200 / 180) * k / N; return [x, 5 * Math.cos(t), 4 + 5 * Math.sin(t)]; };
+  const q = (p0, p1, p2, p3) => T.push(p0, p1, p2, p0, p2, p3);
+  for (let k = 0; k < N; k++) { q(pt(-6, k), pt(6, k), pt(6, k + 1), pt(-6, k + 1)); T.push([-6, 0, 4], pt(-6, k + 1), pt(-6, k), [6, 0, 4], pt(6, k), pt(6, k + 1)); }
+  let s = "solid half\n";
+  for (let i = 0; i < T.length; i += 3) s += `facet normal 0 0 0\nouter loop\n${[0, 1, 2].map((k) => `vertex ${T[i + k].join(" ")}`).join("\n")}\nendloop\nendfacet\n`;
+  d.registerImport("half.stl", `${s}endsolid half`);
+  const half = d.importedMesh("half.stl");
+  const round = d.sweepAround(half, { axis: { point: [0, 0, 4], dir: [1, 0, 0] }, from: [0, -1, 8.9], span: [-5, 5], floor: 0 });
+  check("sweepAround() gives a piece and what is outside it", round?.kind === "import" && round.outside?.kind === "import");
+  const pts = [...String(d.getImport(round.name)).matchAll(/vertex (\S+) (\S+) (\S+)/g)].map((m) => m.slice(1).map(Number));
+  let worst = 0, lowest = Infinity, far = Infinity;
+  for (const [, y, z] of pts) { const r = Math.hypot(y, z - 4); if (r > 0.01) worst = Math.max(worst, Math.abs(r - 5)); if (z < lowest) lowest = z; if (y < far) far = y; }
+  check("its surface keeps the barrel's radius all the way round", pts.length > 100 && worst < 0.02, String(worst));
+  check("it goes on round until it is under the floor", lowest < -0.4, String(lowest));
+  check("it turns AWAY from where it was whole, into the missing half", far < -4.9, String(far));
+  let said = "";
+  try { d.sweepAround(half, { axis: { point: [0, 0, 4], dir: [1, 0, 0] }, from: [0, 0, 4], span: [-5, 5] }); } catch (e) { said = e.message; }
+  check("a point on the axis is refused in plain words", /on the axis/.test(said), said);
+}
+
 console.log(`\nmesh tools: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);

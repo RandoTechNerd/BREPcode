@@ -25041,6 +25041,27 @@ let SIMPLIFY_TARGET = 10000;
           }
         }
         if (!painted.length) return null;
+        // PINHOLES CLOSED. A sliver a few microns wide can go missing on the way here (welded away, or
+        // never made by the cut), and one missing face is enough for a slicer to call the body open.
+        // Three open edges that run round in a ring are such a hole: the face that fills it is put back.
+        {
+          const has = new Set();
+          for (const t of painted) for (let k = 0; k < 3; k++) has.add(t.ids[k] + ">" + t.ids[(k + 1) % 3]);
+          const next = new Map();          // a -> [b...] for every edge a>b that nothing runs back along
+          for (const t of painted) for (let k = 0; k < 3; k++) {
+            const p0 = t.ids[k], p1 = t.ids[(k + 1) % 3];
+            if (!has.has(p1 + ">" + p0)) { const l = next.get(p0); if (l) l.push(p1); else next.set(p0, [p1]); }
+          }
+          const done = new Set();
+          for (const [p0, outs] of next) for (const p1 of outs) for (const p2 of next.get(p1) || []) {
+            if (p2 === p0 || !(next.get(p2) || []).includes(p0)) continue;
+            const key = [p0, p1, p2].sort((x, y) => x - y).join(",");
+            if (done.has(key)) continue;
+            done.add(key);
+            painted.push({ ids: [p0, p2, p1], tree: 0, area: 0 });
+          }
+          if (done.size) mine.closed = done.size;
+        }
         // the colour check (exporters.cleanPaint): specks out, unless it has been turned off
         const tidy = paint && localStorage.getItem("brepcode-paint-specks") !== "keep" ? exp.cleanPaint(painted) : null;
         for (const t of painted) tris.push([t.ids[0], t.ids[1], t.ids[2], exp.encodePaintTree(t.tree)]);

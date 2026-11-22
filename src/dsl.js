@@ -860,6 +860,197 @@ export function continueSurface(mesh, opts = {}) {
   return nodes(names);
 }
 
+// sweepAround(mesh, { axis: { point, dir }, from, span, floor, maxRadius, step, clear, paint })
+//
+// For a ROUND thing cut through: a hat (a cone on a ring), a ball, a
+// barrel, a bottle neck. continueSurface() carries a cut edge DOWN to the
+// floor, which is right for a wall and wrong for these: a ring does not drop
+// to the bed, it goes on ROUND to it. This reads the mesh's own profile where
+// it is still whole (the half-plane through the axis and the point `from`)
+// and turns it about the axis, away from `from` and toward the floor, until
+// it is all below the floor. So the ring stays a ring and the cone a cone.
+//
+//   const hat = sweepAround(body, { axis: { point: [9.6, 5.9, 3.9], dir: [0.1, 0.85, -0.52] },
+//     from: [6.5, 13.3, 10.4], span: [-6.8, 3.8], floor: 3.32 });
+//   const kept = difference(wasKept, hat.outside);      // what stood in front of the round shape goes
+//   return group(kept, intersection(hat, aboveTheFloor));
+//
+// axis: a point on the thing's axis and its direction. span: [from, to] in mm
+// along the axis from that point, the stretch to rebuild. maxRadius: ignore
+// anything further from the axis than this (a neighbour standing in the same
+// half-plane). .outside is the solid of everything OUTSIDE the swept surface
+// (out to `clear` mm past it, default 4): cut the kept pieces with it. The
+// surface takes the paint found along the profile, strip by strip; paint:
+// "#rrggbb" or "none" as in continueSurface(). Coordinates are the import's
+// own. Both solids run below the floor: trim them to it yourself.
+export function sweepAround(mesh, opts = {}) {
+  const tris = meshOf(mesh, "sweepAround");
+  const v3 = (p) => Array.isArray(p) && p.length === 3 && p.every(Number.isFinite);
+  if (!v3(opts.axis?.point) || !v3(opts.axis?.dir) || !v3(opts.from)) {
+    throw new Error("sweepAround() needs axis: { point: [x, y, z], dir: [x, y, z] } and from: [x, y, z], a point on the surface where it is still whole");
+  }
+  if (!Array.isArray(opts.span) || !(+opts.span[1] > +opts.span[0])) throw new Error("sweepAround() needs span: [from, to], mm along the axis from its point");
+  const a = opts.axis.point, dl = Math.hypot(...opts.axis.dir);
+  if (dl < 1e-9) throw new Error("sweepAround(): the axis direction is zero");
+  const d = opts.axis.dir.map((x) => x / dl);
+  const dot = (p, q) => p[0] * q[0] + p[1] * q[1] + p[2] * q[2];
+  const cross = (p, q) => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
+  const rel = [opts.from[0] - a[0], opts.from[1] - a[1], opts.from[2] - a[2]], along = dot(rel, d);
+  let u0 = [rel[0] - along * d[0], rel[1] - along * d[1], rel[2] - along * d[2]];
+  const ul = Math.hypot(...u0);
+  if (ul < 1e-6) throw new Error("sweepAround(): `from` lies on the axis; give a point on the surface");
+  u0 = u0.map((x) => x / ul);
+  let w0 = cross(d, u0);
+  if (Math.abs(w0[2]) < 1e-6) throw new Error("sweepAround(): from `from` the surface turns level, not toward the floor; pick a point to one side of the top");
+  if (w0[2] > 0) w0 = w0.map((x) => -x);          // turning this way goes DOWN
+  const floor = floorOf(tris, opts.floor);
+  const step = Math.max(0.15, +opts.step || 0.3), s0 = +opts.span[0], s1 = +opts.span[1];
+  const maxR = Number.isFinite(+opts.maxRadius) && +opts.maxRadius > 0 ? +opts.maxRadius : ul * 1.6 + 2;
+  const clear = Math.max(0.5, +opts.clear || 4);
+  const onePaint = typeof opts.paint === "string" && /^#[0-9a-f]{6}$/i.test(opts.paint) ? opts.paint.toUpperCase() : null;
+  const noPaint = opts.paint === "none";
+
+  let hash = 5381;
+  for (const ch of JSON.stringify([2, mesh.name, tris.length, a, d, opts.from, s0, s1, floor, maxR, step, clear, onePaint, noPaint])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
+  const stem = `${mesh.name.replace(/\.[a-z0-9]+$/i, "")}~round${(hash >>> 0).toString(36)}`;
+  const name = `${stem}.stl`, outName = `${stem}-outside.stl`;
+  const made = () => { const n = importedMesh(name, { repair: "BASIC" }); n.outside = importedMesh(outName, { repair: "BASIC" }); return n; };
+  if (IMPORTS.has(name) && IMPORTS.has(outName) && CONTINUED.has(name)) return made();
+
+  // THE PROFILE: the mesh cut by the half-plane through the axis and `from`, as radius against
+  // distance along the axis, the OUTER surface (the largest radius within maxRadius)
+  const n = Math.max(2, Math.round((s1 - s0) / step)) + 1;
+  const S = Array.from({ length: n }, (_, i) => s0 + (s1 - s0) * i / (n - 1));
+  const R = new Float64Array(n).fill(-1);
+  const side = (x, y, z) => (x - a[0]) * w0[0] + (y - a[1]) * w0[1] + (z - a[2]) * w0[2];
+  for (let t = 0; t < tris.length; t += 9) {
+    const h = [side(tris[t], tris[t + 1], tris[t + 2]), side(tris[t + 3], tris[t + 4], tris[t + 5]), side(tris[t + 6], tris[t + 7], tris[t + 8])];
+    if ((h[0] > 0 && h[1] > 0 && h[2] > 0) || (h[0] < 0 && h[1] < 0 && h[2] < 0)) continue;
+    const cut = [];
+    for (let k = 0; k < 3; k++) {
+      const j = (k + 1) % 3;
+      if ((h[k] > 0) === (h[j] > 0)) continue;
+      const f = h[k] / (h[k] - h[j]), o = t + k * 3, q = t + j * 3;
+      const p = [tris[o] + (tris[q] - tris[o]) * f - a[0], tris[o + 1] + (tris[q + 1] - tris[o + 1]) * f - a[1], tris[o + 2] + (tris[q + 2] - tris[o + 2]) * f - a[2]];
+      cut.push([dot(p, d), dot(p, u0)]);
+    }
+    if (cut.length !== 2) continue;
+    const [p, q] = cut[0][0] <= cut[1][0] ? cut : [cut[1], cut[0]];
+    if (p[1] <= 0 && q[1] <= 0) continue;                      // the other side of the axis
+    for (let i = 0; i < n; i++) {
+      if (S[i] < p[0] - 1e-9 || S[i] > q[0] + 1e-9) continue;
+      const f = q[0] - p[0] < 1e-9 ? 0 : (S[i] - p[0]) / (q[0] - p[0]), r = p[1] + (q[1] - p[1]) * f;
+      if (r > 0 && r <= maxR && r > R[i]) R[i] = r;
+    }
+  }
+  if (![...R].some((r) => r > 0)) throw new Error("sweepAround(): the mesh has no surface in that half-plane within maxRadius of the axis; check the axis, `from` and span");
+  for (let i = 0; i < n; i++) {
+    if (R[i] > 0) continue;                                    // a gap: what is either side of it
+    let l = i - 1, r = i + 1;
+    while (l >= 0 && R[l] <= 0) l--;
+    while (r < n && R[r] <= 0) r++;
+    R[i] = l >= 0 && r < n ? R[l] + (R[r] - R[l]) * (i - l) / (r - l) : R[l >= 0 ? l : r];
+  }
+  let rMax = 0;
+  for (const r of R) if (r > rMax) rMax = r;
+
+  // TURNED ABOUT THE AXIS until every point of it is under the floor
+  const dPhi = step / rMax, angles = [0];
+  const at = (i, phi, r) => {
+    const c = Math.cos(phi), sn = Math.sin(phi);
+    return [a[0] + S[i] * d[0] + r * (c * u0[0] + sn * w0[0]), a[1] + S[i] * d[1] + r * (c * u0[1] + sn * w0[1]), a[2] + S[i] * d[2] + r * (c * u0[2] + sn * w0[2])];
+  };
+  for (let j = 1; j < 2000; j++) {
+    const phi = j * dPhi;
+    angles.push(phi);
+    let top = -Infinity;
+    for (let i = 0; i < n; i++) { const z = at(i, phi, R[i] + clear)[2], z2 = at(i, phi, R[i])[2]; if (z > top) top = z; if (z2 > top) top = z2; }
+    if (top < floor - 0.5 || phi > Math.PI * 1.1) break;
+  }
+  const m = angles.length;
+  const P = angles.map((phi) => S.map((_, i) => at(i, phi, R[i])));
+  const Q = S.map((s) => [a[0] + s * d[0], a[1] + s * d[1], a[2] + s * d[2]]);
+
+  // what is painted along the profile, strip by strip
+  const paint = paintProvider?.(mesh.name) || null;
+  const near = [];
+  if (paint?.states?.length && !onePaint && !noPaint) {
+    const X = paint.positions;
+    for (let t = 0; t < paint.states.length; t++) {
+      const o = t * 9, p = [(X[o] + X[o + 3] + X[o + 6]) / 3 - a[0], (X[o + 1] + X[o + 4] + X[o + 7]) / 3 - a[1], (X[o + 2] + X[o + 5] + X[o + 8]) / 3 - a[2]];
+      const s = dot(p, d);
+      if (s < s0 - 1 || s > s1 + 1 || Math.abs(dot(p, w0)) > 1.5 || dot(p, u0) < 0) continue;
+      near.push(p[0] + a[0], p[1] + a[1], p[2] + a[2], paint.states[t]);
+    }
+  }
+  const stateAt = (p, within = 0.9) => {
+    let best = within * within, st = 0;
+    for (let i = 0; i < near.length; i += 4) {
+      const dx = near[i] - p[0], dy = near[i + 1] - p[1], dz = near[i + 2] - p[2], q = dx * dx + dy * dy + dz * dz;
+      if (q < best) { best = q; st = near[i + 3]; }
+    }
+    return st;
+  };
+  const strip = [];
+  for (let i = 0; i + 1 < n; i++) {
+    const mid = [(P[0][i][0] + P[0][i + 1][0]) / 2, (P[0][i][1] + P[0][i + 1][1]) / 2, (P[0][i][2] + P[0][i + 1][2]) / 2];
+    strip.push(onePaint ? 1 : noPaint ? 0 : stateAt(mid));
+  }
+
+  const write = (out, label) => {
+    let vol = 0;
+    for (let i = 0; i < out.length; i += 3) {
+      const p = out[i], q = out[i + 1], r = out[i + 2];
+      vol += p[0] * (q[1] * r[2] - q[2] * r[1]) - p[1] * (q[0] * r[2] - q[2] * r[0]) + p[2] * (q[0] * r[1] - q[1] * r[0]);
+    }
+    const flip = vol < 0, lines = [`solid ${label}`];
+    for (let i = 0; i < out.length; i += 3) {
+      const p = out[i], q = flip ? out[i + 2] : out[i + 1], r = flip ? out[i + 1] : out[i + 2];
+      lines.push("facet normal 0 0 0", "outer loop", `vertex ${p[0]} ${p[1]} ${p[2]}`, `vertex ${q[0]} ${q[1]} ${q[2]}`, `vertex ${r[0]} ${r[1]} ${r[2]}`, "endloop", "endfacet");
+    }
+    lines.push(`endsolid ${label}`);
+    return lines.join("\n");
+  };
+
+  // the round piece: the swept surface, closed through the axis
+  const out = [], skin = [], skinState = [];
+  const quad = (p, q, r, s, state) => {
+    out.push(p, q, r, p, r, s);
+    if (state) { skin.push(p, q, r, p, r, s); skinState.push(state, state); }
+  };
+  for (let j = 0; j + 1 < m; j++) {
+    for (let i = 0; i + 1 < n; i++) quad(P[j][i], P[j + 1][i], P[j + 1][i + 1], P[j][i + 1], strip[i]);
+    out.push(Q[0], P[j + 1][0], P[j][0], Q[n - 1], P[j][n - 1], P[j + 1][n - 1]);
+    if (strip[0]) { skin.push(Q[0], P[j + 1][0], P[j][0]); skinState.push(strip[0]); }
+    if (strip[n - 2]) { skin.push(Q[n - 1], P[j][n - 1], P[j + 1][n - 1]); skinState.push(strip[n - 2]); }
+  }
+  for (let i = 0; i + 1 < n; i++) {
+    out.push(Q[i], P[0][i], P[0][i + 1], Q[i], P[0][i + 1], Q[i + 1]);
+    out.push(Q[i], Q[i + 1], P[m - 1][i + 1], Q[i], P[m - 1][i + 1], P[m - 1][i]);
+  }
+  IMPORTS.set(name, write(out, "round"));
+  const pos = new Float32Array(skin.length * 3);
+  skin.forEach((p, i) => { pos[i * 3] = p[0]; pos[i * 3 + 1] = p[1]; pos[i * 3 + 2] = p[2]; });
+  CONTINUED.set(name, { positions: pos, states: Uint16Array.from(skinState), source: mesh.name, ...(onePaint ? { colors: [onePaint] } : {}) });
+
+  // everything OUTSIDE it, out to `clear` mm: what the kept pieces are cut with
+  const I = angles.map((phi) => S.map((_, i) => at(i, phi, Math.max(0.05, R[i] - 0.05))));
+  const O = angles.map((phi) => S.map((_, i) => at(i, phi, R[i] + clear)));
+  const cut = [];
+  const q4 = (p, q, r, s) => cut.push(p, q, r, p, r, s);
+  for (let j = 0; j + 1 < m; j++) {
+    for (let i = 0; i + 1 < n; i++) { q4(O[j][i], O[j + 1][i], O[j + 1][i + 1], O[j][i + 1]); q4(I[j][i], I[j][i + 1], I[j + 1][i + 1], I[j + 1][i]); }
+    q4(I[j][0], I[j + 1][0], O[j + 1][0], O[j][0]);
+    q4(I[j][n - 1], O[j][n - 1], O[j + 1][n - 1], I[j + 1][n - 1]);
+  }
+  for (let i = 0; i + 1 < n; i++) {
+    q4(I[0][i], O[0][i], O[0][i + 1], I[0][i + 1]);
+    q4(I[m - 1][i], I[m - 1][i + 1], O[m - 1][i + 1], O[m - 1][i]);
+  }
+  IMPORTS.set(outName, write(cut, "outside"));
+  return made();
+}
+
 // ------------------------------------------------------------ build estimate
 //
 // A rough triangles/seconds guess straight off the shape TREE — no kernel.
