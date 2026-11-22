@@ -425,13 +425,15 @@ export async function parse3MFObjects(buf) {
   // One entry per PART. An assembly's components are the parts — that is the
   // granularity a slicer shows and the one worth editing.
   const out = [];
-  const push = (path, id, transform, label) => {
+  const push = (path, id, transform, label, compXf = null, itemXf = null) => {
     const acc = [];
     collect(path, id, transform, 0, acc, new Set());
     // srcPath/srcId identify the object this part came from, so the colour
     // fallback can look up its pid/pindex without re-deriving the traversal
     if (acc.length) {
-      const o = { name: label, positions: new Float32Array(acc), srcPath: path, srcId: id };
+      // compXf / itemXf: the part's own transform and its object's place on the plate, as the file
+      // wrote them (kept so an export can hand the project back with this part untouched)
+      const o = { name: label, positions: new Float32Array(acc), srcPath: path, srcId: id, compXf, itemXf };
       // paint: the painted pieces as their own triangles, each with the
       // extruder it was painted for and that extruder's colour
       if (acc.paint?.states.length) {
@@ -456,7 +458,7 @@ export async function parse3MFObjects(buf) {
         obj.components.forEach((c, i) => {
           push(c.path ? norm(c.path) : rootPath, c.objectid,
             it.transform && c.transform ? `${c.transform}|${it.transform}` : (c.transform || it.transform),
-            `part ${out.length + 1}`);
+            `part ${out.length + 1}`, c.transform || null, it.transform || null);
         });
       } else {
         push(rootPath, it.objectid, it.transform, `part ${out.length + 1}`);

@@ -20630,8 +20630,13 @@ ${joined}${SITE_TAIL}`), joined);
           // painted colours from an imported slicer project go out as paint again
           const paint = wantMono ? null : paintLookup();
           if (paint) { opts3mf.paintAt = paint.at; opts3mf.paintColours = paint.colours; }
+          // an edited slicer project goes back as that project: parts that were not touched (its
+          // text, still text) exactly as they were, the body replaced by what was built
+          const project = wantMono ? null : slicerProjectExport(exp);
+          if (project) window.brepscript.lastProjectExport = { kept: project.kept, dropped: project.dropped, replaced: project.replaced, painted: project.painted };
           size = download(`${base}.3mf`,
-            distinct > 1 || paint || isBambu(printerKey, exp) ? exp.colored3MF(groups, base, opts3mf)
+            project ? project.bytes
+              : distinct > 1 || paint || isBambu(printerKey, exp) ? exp.colored3MF(groups, base, opts3mf)
                          : exp.stlTo3MF(await exportSTL(), base, opts3mf),
             "model/3mf");
           // The plate the file was ACTUALLY centred on, which is the printer's
@@ -24488,6 +24493,7 @@ let SIMPLIFY_TARGET = 10000;
     // and a fresh cut face shows the part's own colour.
     const paintGroup = new THREE.Group();
     scene.add(paintGroup);
+    let slicerProject = null;           // the imported slicer 3MF, whole: { file, entries, off, parts: [{ importName, id, path, comp, item, negative }] }
     const importPaint = new Map();      // import name -> { positions, states, colors } in the import's own frame
     function keepPaint(name, o, off) {
       const P = o?.paint;
@@ -24527,7 +24533,7 @@ let SIMPLIFY_TARGET = 10000;
     }
     // The built surface, as triangles in a grid of cells, and "how far is this
     // point from it" (only ever asked about points that are on it or well off).
-    function surfaceIndex(given = null) {
+    function surfaceIndex(given = null, tol = 0.02) {
       const tris = [];
       const v = new THREE.Vector3();
       for (const m of given ? [] : modelGroup.children) {
@@ -24552,7 +24558,7 @@ let SIMPLIFY_TARGET = 10000;
       const cell = Math.max(span / 160, Math.cbrt(((mx[0] - mn[0]) * (mx[1] - mn[1]) * (mx[2] - mn[2]) || 1) / count) * 1.5, 0.05);
       const nx = Math.max(1, Math.ceil((mx[0] - mn[0]) / cell) + 1), ny = Math.max(1, Math.ceil((mx[1] - mn[1]) / cell) + 1), nz = Math.max(1, Math.ceil((mx[2] - mn[2]) / cell) + 1);
       const cells = new Map();
-      const PAD = 0.03;
+      const PAD = Math.max(0.03, tol + 0.01);
       for (let t = 0; t < count; t++) {
         const o = t * 9;
         const lo = [0, 0, 0], hi = [0, 0, 0];
@@ -24607,7 +24613,7 @@ let SIMPLIFY_TARGET = 10000;
         const dx = px - qx, dy = py - qy, dz = pz - qz;
         return dx * dx + dy * dy + dz * dz;
       };
-      const TOL2 = 0.02 * 0.02;
+      const TOL2 = tol * tol;
       return (px, py, pz) => {
         const x = Math.floor((px - mn[0]) / cell), y = Math.floor((py - mn[1]) / cell), z = Math.floor((pz - mn[2]) / cell);
         if (!given && (x < 0 || y < 0 || z < 0 || x >= nx || y >= ny || z >= nz)) return false;
@@ -24641,9 +24647,292 @@ let SIMPLIFY_TARGET = 10000;
       if (!which) return null;
       return { at: (x, y, z) => { const i = which(x, y, z); return i < 0 ? null : hex[i]; }, colours: [...new Set(hex)] };
     }
+    // BARE CUT FACES, FOUND AND COUNTED.
+    //
+    // Cutting a figure out of a fused mesh leaves flat faces where the cutter went through: bare
+    // (no paint), often a different colour from what is round them, and easy to miss in a picture
+    // taken from the wrong side. This finds every one by what it is rather than how it looks: a
+    // face of the built model that is neither the imported mesh's own surface nor a surface
+    // continueSurface() made, is not the underside, and is not buried inside another solid.
+    // Neighbouring faces are gathered into patches, largest first, and drawn in magenta on the
+    // model until the next build.
+    const cutMarks = new THREE.Group();
+    scene.add(cutMarks);
+    const clearCutMarks = () => { for (const c of [...cutMarks.children]) { c.geometry?.dispose?.(); c.material?.dispose?.(); cutMarks.remove(c); } };
+    const importTris = new Map();          // import name -> { text length, Float32Array }
+    function trianglesOf(name) {
+      const text = dsl.getImport?.(name);
+      if (typeof text !== "string") return null;
+      const hit = importTris.get(name);
+      if (hit && hit.len === text.length) return hit.tris;
+      const out = [];
+      for (const m of text.matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)) out.push(+m[1], +m[2], +m[3]);
+      const tris = new Float32Array(out.length - out.length % 9);
+      tris.set(out.slice(0, tris.length));
+      importTris.set(name, { len: text.length, tris });
+      return tris;
+    }
+    function cutCheck({ minArea = 0.25, mark = true } = {}) {
+      clearCutMarks();
+      if (!lastShape || !modelGroup.children.some((m) => m.isMesh)) throw new Error("nothing built: set_code or build first");
+      // every import in the tree, where the tree puts it
+      const placed = [];
+      const walk = (n, m, depth) => {
+        if (!n || typeof n !== "object" || depth > 200) return;
+        if (Array.isArray(n)) { for (const k of n) walk(k, m, depth + 1); return; }
+        if (!n.__brepscript) return;
+        if (n.kind === "import") { placed.push({ name: n.name, matrix: m }); return; }
+        const mm = n.kind === "xform" && n.matrix?.elements ? m.clone().multiply(new THREE.Matrix4().fromArray(n.matrix.elements)) : m;
+        for (const key in n) { if (key === "matrix" || key === "opts") continue; const v = n[key]; if (v && typeof v === "object") walk(v, mm, depth + 1); }
+      };
+      walk(lastShape, new THREE.Matrix4(), 0);
+      if (!placed.length) return { ok: true, imported: false, bareArea: 0, patches: [], note: "The model has no imported mesh, so there is nothing a cut could have left bare." };
+      let total = 0;
+      const parts = placed.map((pl) => ({ ...pl, tris: trianglesOf(pl.name) })).filter((pl) => pl.tris?.length);
+      for (const pl of parts) total += pl.tris.length;
+      const ref = new Float32Array(total);
+      let w = 0;
+      for (const pl of parts) {
+        const e = pl.matrix.elements, T = pl.tris;
+        for (let i = 0; i < T.length; i += 3) {
+          const x = T[i], y = T[i + 1], z = T[i + 2];
+          ref[w++] = e[0] * x + e[4] * y + e[8] * z + e[12];
+          ref[w++] = e[1] * x + e[5] * y + e[9] * z + e[13];
+          ref[w++] = e[2] * x + e[6] * y + e[10] * z + e[14];
+        }
+      }
+      const known = surfaceIndex(ref, 0.06);
+      // the built model
+      const built = [];
+      const v = new THREE.Vector3();
+      for (const m of modelGroup.children) {
+        if (!m.isMesh || !m.visible) continue;
+        const pos = m.geometry?.getAttribute("position");
+        if (!pos) continue;
+        m.updateMatrixWorld(true);
+        const idx = m.geometry.index, n = idx ? idx.count : pos.count;
+        for (let i = 0; i < n; i++) { v.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(m.matrixWorld); built.push(v.x, v.y, v.z); }
+      }
+      const B = new Float32Array(built), nb = B.length / 9;
+      let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+      for (let i = 0; i < B.length; i += 3) { if (B[i] < x0) x0 = B[i]; if (B[i] > x1) x1 = B[i]; if (B[i + 1] < y0) y0 = B[i + 1]; if (B[i + 1] > y1) y1 = B[i + 1]; if (B[i + 2] < z0) z0 = B[i + 2]; }
+      // is a point inside the model? Straight up from it, faces crossed going out, less faces crossed going in
+      const CELL = 1, gx = Math.ceil((x1 - x0) / CELL) + 1, gy = Math.ceil((y1 - y0) / CELL) + 1;
+      const cols = new Map();
+      for (let t = 0; t < nb; t++) {
+        const o = t * 9;
+        const i0 = Math.floor((Math.min(B[o], B[o + 3], B[o + 6]) - x0) / CELL), i1 = Math.floor((Math.max(B[o], B[o + 3], B[o + 6]) - x0) / CELL);
+        const j0 = Math.floor((Math.min(B[o + 1], B[o + 4], B[o + 7]) - y0) / CELL), j1 = Math.floor((Math.max(B[o + 1], B[o + 4], B[o + 7]) - y0) / CELL);
+        for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) { const k = i * gy + j, l = cols.get(k); if (l) l.push(t); else cols.set(k, [t]); }
+      }
+      const inside = (px, py, pz) => {
+        const i = Math.floor((px - x0) / CELL), j = Math.floor((py - y0) / CELL);
+        if (i < 0 || j < 0 || i >= gx || j >= gy) return false;
+        const list = cols.get(i * gy + j);
+        if (!list) return false;
+        let wind = 0;
+        for (const t of list) {
+          const o = t * 9, ax = B[o], ay = B[o + 1], bx = B[o + 3], by = B[o + 4], cx = B[o + 6], cy = B[o + 7];
+          const den = (by - cy) * (ax - cx) + (cx - bx) * (ay - cy);
+          if (Math.abs(den) < 1e-12) continue;
+          const u = ((by - cy) * (px - cx) + (cx - bx) * (py - cy)) / den, q = ((cy - ay) * (px - cx) + (ax - cx) * (py - cy)) / den, r = 1 - u - q;
+          if (u < 0 || q < 0 || r < 0) continue;
+          if (u * B[o + 2] + q * B[o + 5] + r * B[o + 8] <= pz) continue;
+          wind += den > 0 ? 1 : -1;          // facing up: on the way out; facing down: on the way in
+        }
+        return wind > 0;
+      };
+      // the bare faces
+      const bare = [];
+      for (let t = 0; t < nb; t++) {
+        const o = t * 9;
+        const ux = B[o + 3] - B[o], uy = B[o + 4] - B[o + 1], uz = B[o + 5] - B[o + 2], vx = B[o + 6] - B[o], vy = B[o + 7] - B[o + 1], vz = B[o + 8] - B[o + 2];
+        let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
+        const len = Math.hypot(nx, ny, nz);
+        if (len < 1e-9) continue;
+        nx /= len; ny /= len; nz /= len;
+        const cx = (B[o] + B[o + 3] + B[o + 6]) / 3, cy = (B[o + 1] + B[o + 4] + B[o + 7]) / 3, cz = (B[o + 2] + B[o + 5] + B[o + 8]) / 3;
+        if (known(cx, cy, cz) >= 0) continue;                      // the mesh's own surface, or a continued one
+        if (nz < -0.7 && cz < z0 + 0.08) continue;                 // the underside it stands on
+        if (inside(cx + nx * 0.2, cy + ny * 0.2, cz + nz * 0.2)) continue;   // buried in another solid
+        bare.push({ t, area: len / 2, c: [cx, cy, cz], n: [nx, ny, nz] });
+      }
+      // neighbours into patches
+      const G = 1.2, where = new Map();
+      bare.forEach((b, i) => { const k = `${Math.floor(b.c[0] / G)},${Math.floor(b.c[1] / G)},${Math.floor(b.c[2] / G)}`; const l = where.get(k); if (l) l.push(i); else where.set(k, [i]); });
+      const group = new Int32Array(bare.length).fill(-1);
+      const patches = [];
+      for (let i = 0; i < bare.length; i++) {
+        if (group[i] >= 0) continue;
+        const id = patches.length, stack = [i], members = [];
+        group[i] = id;
+        while (stack.length) {
+          const j = stack.pop();
+          members.push(j);
+          const gxk = Math.floor(bare[j].c[0] / G), gyk = Math.floor(bare[j].c[1] / G), gzk = Math.floor(bare[j].c[2] / G);
+          for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) {
+            for (const k of where.get(`${gxk + a},${gyk + b},${gzk + c}`) || []) if (group[k] < 0) { group[k] = id; stack.push(k); }
+          }
+        }
+        patches.push(members);
+      }
+      const r2 = (x) => Math.round(x * 100) / 100;
+      const out = patches.map((members) => {
+        let area = 0; const at = [0, 0, 0], n = [0, 0, 0], lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+        for (const j of members) {
+          const b = bare[j];
+          area += b.area;
+          for (let k = 0; k < 3; k++) { at[k] += b.c[k] * b.area; n[k] += b.n[k] * b.area; if (b.c[k] < lo[k]) lo[k] = b.c[k]; if (b.c[k] > hi[k]) hi[k] = b.c[k]; }
+        }
+        const nl = Math.hypot(...n) || 1;
+        return { area: r2(area), at: at.map((x) => r2(x / area)), facing: n.map((x) => r2(x / nl)), size: lo.map((x, k) => r2(hi[k] - x)), members };
+      }).filter((pt) => pt.area >= minArea).sort((a, b) => b.area - a.area);
+      if (mark && out.length) {
+        const pos = [];
+        for (const pt of out) for (const j of pt.members) { const o = bare[j].t * 9; for (let k = 0; k < 9; k++) pos.push(B[o + k]); }
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.BufferAttribute(new Float32Array(pos), 3));
+        const mesh = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: 0xff00ff, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -6 }));
+        mesh.raycast = () => {};
+        cutMarks.add(mesh);
+        window.brepscriptWake?.();
+      }
+      const bareArea = r2(out.reduce((sum, pt) => sum + pt.area, 0));
+      return {
+        ok: true, imported: true, clean: !out.length, bareArea, count: out.length,
+        patches: out.slice(0, 24).map(({ members, ...pt }) => pt),
+        note: out.length
+          ? "Each patch is a bare face a cut left showing (drawn in magenta until the next build): at is its middle, facing the way it looks, size its extent, all in mm. Close each with continueSurface along the cut that made it (with paint: if the edge's own paint is not what it should be), or move the cut into the valley so there is no face, then check again."
+          : "No bare cut faces show: every face is the imported mesh's own surface, a continued one, the underside, or buried.",
+      };
+    }
+
+    // THE EDITED MODEL, BACK INTO THE PROJECT IT CAME FROM (exporters.slicerProject3MF).
+    // A part the code still has whole, moved at most, is kept as the file had it; one the code no
+    // longer names is dropped; the body, which the edit cut and added to, is replaced by everything
+    // built that is not one of the kept parts. Returns null when there is no project to return to.
+    function slicerProjectExport(exp) {
+      const sp = slicerProject;
+      if (!sp || !lastShape || !modelGroup.children.some((m) => m.isMesh)) return null;
+      const seen = new Map();          // import name -> [{ matrix, whole }]
+      const walk = (n, m, whole, depth) => {
+        if (!n || typeof n !== "object" || depth > 200) return;
+        if (Array.isArray(n)) { for (const k of n) walk(k, m, whole, depth + 1); return; }
+        if (!n.__brepscript) return;
+        if (n.kind === "import") { if (!seen.has(n.name)) seen.set(n.name, []); seen.get(n.name).push({ matrix: m, whole }); return; }
+        const mm = n.kind === "xform" && n.matrix?.elements ? m.clone().multiply(new THREE.Matrix4().fromArray(n.matrix.elements)) : m;
+        const still = whole && (n.kind === "xform" || n.kind === "group");      // anything else (a cut, a join) changes what is under it
+        for (const key in n) { if (key === "matrix" || key === "opts") continue; const v = n[key]; if (v && typeof v === "object") walk(v, mm, still, depth + 1); }
+      };
+      walk(lastShape, new THREE.Matrix4(), true, 0);
+      if (!sp.parts.some((pt) => seen.has(pt.importName))) return null;
+      const body = sp.parts.find((pt) => !pt.negative);
+      if (!body) return null;
+      // 3MF writes a transform as twelve numbers, a point times a 4 x 3: the same thing as a matrix
+      const from12 = (t) => {
+        if (!t) return new THREE.Matrix4();
+        const n = String(t).trim().split(/\s+/).map(Number);
+        return new THREE.Matrix4().set(n[0], n[3], n[6], n[9], n[1], n[4], n[7], n[10], n[2], n[5], n[8], n[11], 0, 0, 0, 1);
+      };
+      const num = (v) => String(+(+v).toPrecision(12));
+      const to12 = (m) => { const e = m.elements; return [e[0], e[1], e[2], e[4], e[5], e[6], e[8], e[9], e[10], e[12], e[13], e[14]].map(num).join(" "); };
+      const to16 = (m) => { const e = m.elements; return [e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14], 0, 0, 0, 1].map(num).join(" "); };
+      const shift = new THREE.Matrix4().makeTranslation(sp.off[0], sp.off[1], sp.off[2]);
+      const unshift = new THREE.Matrix4().makeTranslation(-sp.off[0], -sp.off[1], -sp.off[2]);
+      const plan = { parts: [] };
+      const kept = [];
+      for (const pt of sp.parts) {
+        const hits = seen.get(pt.importName) || [];
+        const whole = hits.length === 1 && hits[0].whole;
+        if (whole && !pt.negative) {
+          const entry = { id: pt.id, path: pt.path, action: "keep" };
+          const A = hits[0].matrix;
+          if (!A.equals(new THREE.Matrix4())) {
+            // where the file put it, then the move the code gives it, seen from inside the file's own frame
+            const item = from12(pt.item), comp = from12(pt.comp);
+            const delta = item.clone().invert().multiply(unshift).multiply(A).multiply(shift).multiply(item);
+            entry.comp12 = to12(delta.clone().multiply(comp));
+            entry.delta = delta;          // the same move, for the copy of its transform the slicer keeps in its own settings
+          }
+          plan.parts.push(entry);
+          if (pt !== body) kept.push({ name: pt.importName, matrix: A });
+        } else if (pt === body) plan.parts.push({ id: pt.id, path: pt.path, action: "replace", part: pt });
+        else plan.parts.push({ id: pt.id, path: pt.path, action: "drop" });
+      }
+      const mine = plan.parts.find((e) => e.action === "replace");
+      if (mine) {
+        // everything built that is not a kept part's own surface
+        let total = 0;
+        const refs = kept.map((k) => ({ ...k, tris: trianglesOf(k.name) })).filter((k) => k.tris?.length);
+        for (const k of refs) total += k.tris.length;
+        const ref = new Float32Array(total);
+        let w = 0;
+        for (const k of refs) {
+          const e = k.matrix.elements, T = k.tris;
+          for (let i = 0; i < T.length; i += 3) {
+            const x = T[i], y = T[i + 1], z = T[i + 2];
+            ref[w++] = e[0] * x + e[4] * y + e[8] * z + e[12]; ref[w++] = e[1] * x + e[5] * y + e[9] * z + e[13]; ref[w++] = e[2] * x + e[6] * y + e[10] * z + e[14];
+          }
+        }
+        const onKept = total ? surfaceIndex(ref, 0.015) : null;
+        const pt = mine.part;
+        const local = from12(pt.item).multiply(from12(pt.comp)).invert().multiply(unshift);
+        const L = local.elements, flip = local.determinant() < 0;
+        let filaments = [];
+        try {
+          const cfgName = [...sp.entries.keys()].find((k) => /project_settings\.config$/i.test(k));
+          filaments = (JSON.parse(new TextDecoder().decode(sp.entries.get(cfgName))).filament_colour || []).map((h) => String(h).slice(0, 7).toUpperCase());
+        } catch { /* no filament list: the paint cannot be named, so none is written */ }
+        const paint = filaments.length ? paintLookup() : null;
+        const own = filaments[0] || "";
+        const verts = [], tris = [], index = new Map();
+        const idOf = (x, y, z) => {
+          const lx = L[0] * x + L[4] * y + L[8] * z + L[12], ly = L[1] * x + L[5] * y + L[9] * z + L[13], lz = L[2] * x + L[6] * y + L[10] * z + L[14];
+          const key = `${+lx.toFixed(5)},${+ly.toFixed(5)},${+lz.toFixed(5)}`;
+          let i = index.get(key);
+          if (i === undefined) { i = verts.length; index.set(key, i); verts.push([lx, ly, lz]); }
+          return i;
+        };
+        for (const g of colorGroupsForExport()) {
+          for (const t of g.tris) {
+            const a = g.verts[t[0]], b = g.verts[t[1]], c = g.verts[t[2]];
+            // a kept part's own face: its middle AND its three corners lie on that part (a face of the
+            // body that merely passes close to a letter must stay, or the body is left with a hole)
+            if (onKept && onKept((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3) >= 0
+              && onKept(a[0], a[1], a[2]) >= 0 && onKept(b[0], b[1], b[2]) >= 0 && onKept(c[0], c[1], c[2]) >= 0) continue;
+            const ia = idOf(a[0], a[1], a[2]), ib = idOf(b[0], b[1], b[2]), ic = idOf(c[0], c[1], c[2]);
+            if (ia === ib || ib === ic || ia === ic) continue;
+            const code = paint ? (flip ? exp.paintCode(a, c, b, own, paint.at, filaments) : exp.paintCode(a, b, c, own, paint.at, filaments)) : "";
+            tris.push(flip ? [ia, ic, ib, code] : [ia, ib, ic, code]);
+          }
+        }
+        if (!tris.length) return null;
+        mine.mesh = { verts, tris };
+        delete mine.part;
+      }
+      // (a part's settings carry their own copy of its transform, sixteen numbers: moved by the same delta)
+      const cfgName = [...sp.entries.keys()].find((k) => /model_settings\.config$/i.test(k));
+      const cfg = cfgName ? new TextDecoder().decode(sp.entries.get(cfgName)) : "";
+      for (const entry of plan.parts) {
+        if (!entry.delta) continue;
+        const was = new RegExp(`<part\b[^>]*\bid="${entry.id}"[^>]*>[\s\S]*?key="matrix" value="([^"]*)"`).exec(cfg)?.[1];
+        if (was) {
+          const n = was.trim().split(/\s+/).map(Number);
+          if (n.length === 16 && n.every(Number.isFinite)) entry.matrix16 = to16(entry.delta.clone().multiply(new THREE.Matrix4().set(...n)));
+        }
+        delete entry.delta;
+      }
+      return {
+        bytes: exp.slicerProject3MF(sp.entries, plan),
+        kept: plan.parts.filter((e) => e.action === "keep").length, dropped: plan.parts.filter((e) => e.action === "drop").length,
+        replaced: !!mine, painted: mine ? mine.mesh.tris.filter((t) => t[3]).length : 0,
+      };
+    }
+
     let paintStamp = 0;
     function syncPaint() {
       const stamp = ++paintStamp;
+      clearCutMarks();
       for (const c of [...paintGroup.children]) { c.geometry?.dispose?.(); c.material?.dispose?.(); paintGroup.remove(c); }
       if (!importPaint.size || !lastShape || previewGroup.children.length || !modelGroup.visible) return;   // (a continued skin's paint needs its source's)
       const occ = paintOccurrences(lastShape);
@@ -25372,6 +25661,18 @@ let SIMPLIFY_TARGET = 10000;
           pushHistory();
           paintPartsBar();
           names.forEach((n, i) => keepPaint(n, objects[i], off));   // painted colours, kept by import name
+          // a slicer project: kept whole, so a 3MF export can hand it back with its parts (and its
+          // text, as text) still what they were (slicerProjectExport)
+          slicerProject = null;
+          if (ext === "3mf" && objects.every((o) => o.srcId)) {
+            try {
+              const entries = await (await getInventory()).unzipEntries(buf, /./);
+              if ([...entries.keys()].some((k) => /model_settings\.config$/i.test(k))) {
+                slicerProject = { file: file.name, entries, off: [...off],
+                  parts: names.map((n, i) => ({ importName: n, id: objects[i].srcId, path: objects[i].srcPath, comp: objects[i].compXf, item: objects[i].itemXf, negative: !!objects[i].negative })) };
+              }
+            } catch { /* not a package this can hand back: the export writes plain meshes */ }
+          }
           // Anything slow comes in as a PREVIEW first.
           //
           // Building is what costs the time — the kernel has to turn triangles
@@ -32858,7 +33159,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
           for (const k of scene.children) {
             let lit = false;
             k.traverse((o) => { if (o.isLight) lit = true; });
-            if (k === modelGroup || k === paintGroup || lit) continue;
+            if (k === modelGroup || k === paintGroup || k === cutMarks || lit) continue;
             if (k.visible) { put.push(k); k.visible = false; }
           }
           scene.background = new THREE.Color(0x5d6672);
@@ -32895,7 +33196,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
         for (const k of scene.children) {
           let lit = false;
           k.traverse((o) => { if (o.isLight) lit = true; });
-          if (k === modelGroup || k === paintGroup || lit) continue;
+          if (k === modelGroup || k === paintGroup || k === cutMarks || lit) continue;
           if (k.visible) { put.push(k); k.visible = false; }
         }
         scene.background = new THREE.Color(0x5d6672);
@@ -32984,6 +33285,8 @@ ${SC.describeSelectionContext(anchor)}` : "");
       //
       // Same functions the buttons call (viewer/assemblyview.js), so what the
       // assistant is told and what the person sees are one answer.
+      // Bare faces a cut left showing on an imported mesh (cutCheck, above).
+      check_cuts({ minArea = 0.25, mark = true } = {}) { return cutCheck({ minArea, mark }); },
       async check_fit({ minVolume = 0.01 } = {}) {
         if (!lastSolids.length) throw new Error("nothing built — set_code or build first");
         toggleCard(partsCard, partsBtn, true);

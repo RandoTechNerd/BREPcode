@@ -358,6 +358,85 @@ export function paintCode(a, b, c, own, paintAt, filaments, maxDepth = 4) {
   return out;
 }
 
+// A SLICER PROJECT, HANDED BACK AS A PROJECT.
+//
+// A Bambu Studio / OrcaSlicer 3MF is more than meshes: each part has its name, its filament, and for
+// a text part the text itself (font, size, wording), which is what lets the slicer reopen it as
+// text. Exporting the built model as plain coloured meshes throws all of that away. This takes the
+// file as it was imported and changes only what the edit changed:
+//   keep     the part is still there, whole: its mesh and its settings are left exactly as they were
+//            (moved: its transform is updated, nothing else)
+//   drop     the part is gone: its mesh, its place in the object and its settings are removed
+//   replace  the part was cut or added to (the body): its mesh is replaced by the built one, in the
+//            part's own frame, with the paint written per triangle
+// Everything else in the package (plate, printer, filaments, thumbnails) is passed through.
+//
+// entries: Map(name -> bytes) of the original package. plan.parts: [{ id, path, action, comp12?,
+// matrix16?, mesh?: { verts: [[x, y, z]], tris: [[a, b, c, paintCode]] } }].
+export function slicerProject3MF(entries, plan) {
+  const dec = new TextDecoder();
+  const out = new Map(entries);
+  const textOf = (name) => { const v = out.get(name); return typeof v === "string" ? v : dec.decode(v); };
+  const find = (re) => [...out.keys()].find((k) => re.test(k));
+  const esc = (t) => String(t).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  // the meshes
+  const byPath = new Map();
+  for (const part of plan.parts) {
+    const path = String(part.path || "").replace(/^\/+/, "");
+    if (!byPath.has(path)) byPath.set(path, []);
+    byPath.get(path).push(part);
+  }
+  for (const [path, parts] of byPath) {
+    if (!out.has(path)) continue;
+    let xml = textOf(path);
+    for (const part of parts) {
+      const block = new RegExp(`<object\\b[^>]*\\bid="${esc(part.id)}"[^>]*>[\\s\\S]*?</object>\\s*`);
+      if (part.action === "drop") xml = xml.replace(block, "");
+      else if (part.action === "replace" && part.mesh) {
+        const f = (v) => +(+v).toFixed(5);
+        const mesh = `<mesh>\n     <vertices>\n${part.mesh.verts.map((v) => `      <vertex x="${f(v[0])}" y="${f(v[1])}" z="${f(v[2])}"/>`).join("\n")}\n     </vertices>\n     <triangles>\n${part.mesh.tris.map((t) => `      <triangle v1="${t[0]}" v2="${t[1]}" v3="${t[2]}"${t[3] ? ` paint_color="${t[3]}"` : ""}/>`).join("\n")}\n     </triangles>\n    </mesh>`;
+        xml = xml.replace(block, (m) => m.replace(/<mesh>[\s\S]*<\/mesh>/, () => mesh));
+      }
+    }
+    out.set(path, xml);
+  }
+  // the object the parts belong to
+  const rootName = find(/(^|\/)3dmodel\.model$/i);
+  if (rootName) {
+    let xml = textOf(rootName);
+    for (const part of plan.parts) {
+      const comp = new RegExp(`<component\\b[^>]*\\bobjectid="${esc(part.id)}"[^>]*/>\\s*`);
+      if (part.action === "drop") xml = xml.replace(comp, "");
+      else if (part.comp12) {
+        xml = xml.replace(comp, (m) => (/\btransform="[^"]*"/.test(m)
+          ? m.replace(/\btransform="[^"]*"/, `transform="${part.comp12}"`)
+          : m.replace(/\/>/, ` transform="${part.comp12}"/>`)));
+      }
+    }
+    out.set(rootName, xml);
+  }
+  // each part's settings (name, filament, and for a text part its text)
+  const cfgName = find(/model_settings\.config$/i);
+  if (cfgName) {
+    let xml = textOf(cfgName);
+    for (const part of plan.parts) {
+      const block = new RegExp(`<part\\b[^>]*\\bid="${esc(part.id)}"[^>]*>[\\s\\S]*?</part>\\s*`);
+      if (part.action === "drop") xml = xml.replace(block, "");
+      else {
+        xml = xml.replace(block, (m) => {
+          let t = m;
+          if (part.matrix16) t = t.replace(/(<metadata key="matrix" value=")[^"]*(")/, `$1${part.matrix16}$2`);
+          if (part.action === "replace" && part.mesh) t = t.replace(/(<mesh_stat\b[^>]*\bface_count=")\d+(")/, `$1${part.mesh.tris.length}$2`);
+          return t;
+        });
+      }
+    }
+    out.set(cfgName, xml);
+  }
+  for (const [name, data] of plan.extra || []) out.set(name, data);
+  return storedZip([...out]);
+}
+
 export function colored3MF(groups, name = "brepcode-model", opts = {}) {
   const palette = [];                       // distinct colours, in first-seen order
   const byColour = new Map();               // colour -> merged {verts, tris}

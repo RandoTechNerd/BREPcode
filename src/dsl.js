@@ -496,7 +496,7 @@ export function continueSurface(mesh, opts = {}) {
   const onePaint = typeof opts.paint === "string" && /^#[0-9a-f]{6}$/i.test(opts.paint) ? opts.paint.toUpperCase() : null;
 
   let hash = 5381;
-  for (const ch of JSON.stringify([6, mesh.name, tris.length, outline, floor, step, reach, open, onePaint])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
+  for (const ch of JSON.stringify([11, mesh.name, tris.length, outline, floor, step, reach, open, onePaint])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
   const stem = `${mesh.name.replace(/\.[a-z0-9]+$/i, "")}~edge${(hash >>> 0).toString(36)}`;
   const done = [];
   for (let r = 0; IMPORTS.has(`${stem}-${r + 1}.stl`); r++) done.push(`${stem}-${r + 1}.stl`);
@@ -534,17 +534,28 @@ export function continueSurface(mesh, opts = {}) {
       if (f > best * 1.1 + 0.02) { best = f; s.back = d; }
     }
   }
+  // The cut is sampled every `step`, so it really ends up to a step beyond the last sample that found
+  // material: each run takes in the sample either side of it (past, marked: it has no surface of its
+  // own and borrows its neighbour's), or a thin strip of the cut face is left bare at each end.
   const runs = [];
   {
     let start = open ? 0 : S.findIndex((s) => !s.on);
     if (start < 0) start = 0;
-    let cur = null;
+    let cur = null, before = null;
+    const close = (after) => {
+      if (cur?.length >= 2) {                 // (two strips is a cut a millimetre wide: still a bare face)
+        if (before) { before.past = true; cur.unshift(before); }
+        if (after) { after.past = true; cur.push(after); }
+        runs.push(cur);
+      }
+      cur = null;
+    };
     for (let c = 0; c < N; c++) {
       const s = S[(start + c) % N];
       if (s.on) (cur ??= []).push(s);
-      else { if (cur?.length >= 4) runs.push(cur); cur = null; }
+      else { if (cur) close(s); before = s; }
     }
-    if (cur?.length >= 4) runs.push(cur);
+    if (cur) close(null);
   }
   const eased = (arr, half, passes = 1) => {
     let out = arr;
@@ -591,6 +602,7 @@ export function continueSurface(mesh, opts = {}) {
     const zAt = (s, d) => { const z = heightAt(s.bx - s.ox * d, s.by - s.oy * d); return Number.isFinite(z) && z > floor + 0.2 ? z : null; };
     // per strip: the mesh a little way in (two fixed rows and a guide beyond them), and the fall there
     const P = run.map((s) => {
+      if (s.past) return null;
       let top = zAt(s, 0) ?? floor + 0.45;
       for (const a of [-0.3, -0.15, 0.15, 0.3]) {           // never below the cut face it has to cover
         const z = heightAt(s.bx + s.tx * a, s.by + s.ty * a);
@@ -600,6 +612,7 @@ export function continueSurface(mesh, opts = {}) {
       const fall = Math.max(0, (in9 - top) / 1.0, (in18 - top) / 1.8);
       return { top, in3: Math.max(in3, top), in9: Math.max(in9, in3, top), a: Math.min(Math.atan(fall), 80 * Math.PI / 180), h: top - floor };
     });
+    for (let i = 0; i < n; i++) if (!P[i]) P[i] = { ...(P[i + 1] || P[i - 1] || P.find(Boolean)) };
     // HOW FAR OUT it meets the floor: what a round form of that height, falling at that angle, would need;
     // then evened along the run, and the foot line itself smoothed, so the new outline is a clean curve
     // (taken as the LEAST over the centimetre around each strip before easing: a band that sits proud
@@ -611,7 +624,7 @@ export function continueSurface(mesh, opts = {}) {
     // short one reads as a swelling of the surface, never as a block with flat ends
     // (over at most a sixth of its length: a short one still has to cover the face it was made for)
     const fadeLen = Math.max(step, Math.min(2.2, n * step / 6));
-    const fade = run.map((_, i) => { const u = Math.min(1, Math.min(i, n - 1 - i) * step / fadeLen); return 0.3 + 0.7 * u * u * (3 - 2 * u); });
+    const fade = run.map((_, i) => { const u = Math.min(1, Math.min(i, n - 1 - i) * step / fadeLen); return 0.55 + 0.45 * u * u * (3 - 2 * u); });
     W = W.map((w, i) => w * fade[i]);
     let foot = run.map((s, i) => [s.bx + s.ox * W[i], s.by + s.oy * W[i]]);
     for (let pass = 0; pass < 12; pass++) {
@@ -657,7 +670,18 @@ export function continueSurface(mesh, opts = {}) {
     }
     for (let k = 2; k < K; k++) for (let i = 0; i < n; i++) if (row(k)[i][2] < floor + 0.02) row(k)[i][2] = floor + 0.02;
 
-    const st = run.map((s, i) => stateAt(s.bx - s.ox * 0.15, s.by - s.oy * 0.15, P[i].top));
+    // what is painted at the top of each strip. Read a millimetre and a half in from the edge first:
+    // the lip itself is where the two shapes ran together, and its paint is often the valley's, not
+    // the band's that runs up to it (a scarf came round the side at half its width, read at the lip).
+    // Nearer the edge only if it is bare further in.
+    const st = run.map((s, i) => {
+      for (const d of [1.6, 0.8, 0.15]) {
+        const z = heightAt(s.bx - s.ox * d, s.by - s.oy * d);
+        const found = stateAt(s.bx - s.ox * d, s.by - s.oy * d, Number.isFinite(z) ? z : P[i].top, 0.6);
+        if (found) return found;
+      }
+      return 0;
+    });
     const voted = st.map((_, i) => {
       const tally = new Map();
       for (let d = -3; d <= 3; d++) if (st[i + d] !== undefined) tally.set(st[i + d], (tally.get(st[i + d]) || 0) + 1);
