@@ -106,7 +106,7 @@ const rewrite = (text) => rewrites.reduce((t, [a, b]) => t.split(a).join(b), tex
 //   node build-site.mjs --with-locked-key  -> key included (private hand-off
 //                                             or a deliberate house key)
 const WITH_KEY = process.argv.includes("--with-locked-key");
-const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "curved.js",
+const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "curved.js", "meshsmooth.js",
   "trace.js", "toolinsert.js", "lockbox.js", "codes.js", "svg.js", "recipes.js", "webllm.js", "catalogroute.js", "browserparts.js", "simplify.js", "tour.js", "breppy.js", "filaments.js", "cutterkit.js",
   "slicer.js", "stepcode.js",
   // short links. Only fetched when someone ticks the box, but leaving it out

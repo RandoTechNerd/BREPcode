@@ -291,6 +291,38 @@ export const getImport = (name) => IMPORTS.get(name) ?? null;
 // still has geometry after a reopen.
 export const getExactMesh = (name) => EXACT_MESH.get(name) ?? null;
 
+// ------------------------------------------------------- smoothSpot (finishing)
+//
+// smoothSpot({ at: [x, y, z], radius: 3, strength: 0.5 })
+//
+// Relax the BUILT surface round a point: lumps, creases and the join between
+// two meshes even out inside `radius` mm of `at`, fading to nothing at its
+// edge. It is a finishing pass, not a shape: write it as a line of its own
+// before the return, with `at` in the model's final coordinates (the point a
+// right-click "Ask about this" gives). It applies to mesh models (imports and
+// what is cut from them), shows in the window and goes out in a 3MF; the
+// kernel's own STL and STEP are the model before finishing.
+//
+// The work is done by the page after the build (viewer/meshsmooth.js, loaded
+// only when a model has one of these); this only writes the request down.
+const FINISHING = [];
+export function smoothSpot(opts = {}) {
+  const at = opts.at;
+  if (!Array.isArray(at) || at.length !== 3 || !at.every(Number.isFinite)) {
+    throw new Error("smoothSpot() needs at: [x, y, z], the point to smooth round, e.g. smoothSpot({ at: [12, 20, 9], radius: 3 })");
+  }
+  const radius = Number(opts.radius);
+  FINISHING.push({
+    at: [at[0], at[1], at[2]],
+    radius: Number.isFinite(radius) && radius > 0 ? Math.min(radius, 25) : 3,
+    strength: Math.max(0, Math.min(1, opts.strength === undefined ? 0.5 : Number(opts.strength) || 0)),
+  });
+}
+// What the last run of the code asked for; reading it empties it. beginFinishing() is called before
+// the code runs, so a request from a run that failed is not carried into the next.
+export function beginFinishing() { FINISHING.length = 0; }
+export function takeFinishing() { return FINISHING.splice(0); }
+
 // ------------------------------------------- mesh tools: crease cut, fill-and-fair
 //
 // Two tools for taking a figure out of a fused mesh (a scan, a sculpt, a

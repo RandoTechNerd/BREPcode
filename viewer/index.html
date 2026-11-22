@@ -14041,6 +14041,7 @@ ${joined}${SITE_TAIL}`), joined);
     // null when there is none. See showCloseMap.
     let closeMapFor = null;
     async function rebuild() {
+      dsl.beginFinishing?.();          // smoothSpot() requests are this run's, not a failed one's before it
       // The close map marks where ONE piece of code differs from the file. It
       // used to go only when someone typed in the editor, so a Design step, an
       // undo, the assistant, or deleting the whole model left the dots hanging
@@ -14449,6 +14450,7 @@ ${joined}${SITE_TAIL}`), joined);
         refreshOutlines();    // and re-trace the CAD edges on the new geometry
 
         syncPaint();          // an import's painted colours, while the code is still the import's
+        await applyFinishing();   // smoothSpot() requests, on the built mesh and the paint lying on it
 
         lastBuildMs = performance.now() - t0;
         if (window.brepscript.firstBuildMs === undefined) {
@@ -19094,9 +19096,13 @@ ${joined}${SITE_TAIL}`), joined);
         if (!pos || !m.visible) continue;
         const color = "#" + m.material.color.getHexString();
         let g = byColor.get(color);
-        if (!g) { g = { color, verts: [], tris: [] }; byColor.set(color, g); }
+        if (!g) { g = { color, verts: [], tris: [], before: [] }; byColor.set(color, g); }
         const base = g.verts.length;
-        for (let i = 0; i < pos.count; i++) g.verts.push([pos.getX(i), pos.getY(i), pos.getZ(i)]);
+        const was = m.geometry.userData.before;        // where each point was before any smoothSpot()
+        for (let i = 0; i < pos.count; i++) {
+          g.verts.push([pos.getX(i), pos.getY(i), pos.getZ(i)]);
+          g.before.push(was ? [was[i * 3], was[i * 3 + 1], was[i * 3 + 2]] : g.verts[g.verts.length - 1]);
+        }
         const idx = m.geometry.index;
         if (idx) {
           for (let i = 0; i < idx.count; i += 3) g.tris.push([base + idx.getX(i), base + idx.getX(i + 1), base + idx.getX(i + 2)]);
@@ -24647,6 +24653,41 @@ let SIMPLIFY_TARGET = 10000;
       if (!which) return null;
       return { at: (x, y, z) => { const i = which(x, y, z); return i < 0 ? null : hex[i]; }, colours: [...new Set(hex)] };
     }
+    // FINISHING: smoothSpot(). The code leaves requests (src/dsl.js), and after the build each one
+    // relaxes the built meshes round its point and moves the paint with them (viewer/meshsmooth.js,
+    // fetched the first time a model has a request, never otherwise). Every changed mesh keeps the
+    // positions it had (userData.before): what asks "is this the imported surface?" must ask it of
+    // the surface as built, not as smoothed.
+    let finishingSeen = "";
+    async function applyFinishing() {
+      const spots = dsl.takeFinishing?.() || [];
+      window.brepscript.finishing = null;
+      if (!spots.length) return;
+      // the same request once, however many times the code ran on the way to this build
+      const once = [...new Map(spots.map((sp) => [JSON.stringify(sp), sp])).values()];
+      const live = modelGroup.children.filter((m) => m.isMesh && m.geometry?.getAttribute("position"));
+      if (!live.length) return;
+      const t0 = performance.now();
+      const { smoothMeshes, moveWith } = await import("./meshsmooth.js");
+      const meshes = live.map((m) => {
+        const pos = m.geometry.getAttribute("position");
+        if (!m.geometry.userData.before) m.geometry.userData.before = new Float32Array(pos.array);
+        return { positions: pos.array, index: m.geometry.index ? m.geometry.index.array : null };
+      });
+      const { moved, touched } = smoothMeshes(meshes, once);
+      for (const m of live) { m.geometry.getAttribute("position").needsUpdate = true; m.geometry.computeVertexNormals(); m.geometry.computeBoundingSphere(); m.geometry.computeBoundingBox(); }
+      let painted = 0;
+      for (const d of paintGroup.children) {
+        const pos = d.geometry?.getAttribute("position");
+        if (!pos) continue;
+        painted += moveWith(pos.array, moved);
+        pos.needsUpdate = true; d.geometry.computeVertexNormals();
+      }
+      finishingSeen = JSON.stringify(once);
+      window.brepscript.finishing = { spots: once.length, moved: touched, painted, ms: Math.round(performance.now() - t0) };
+      window.brepscriptWake?.();
+    }
+
     // BARE CUT FACES, FOUND AND COUNTED.
     //
     // Cutting a figure out of a fused mesh leaves flat faces where the cutter went through: bare
@@ -24703,17 +24744,23 @@ let SIMPLIFY_TARGET = 10000;
       }
       const known = surfaceIndex(ref, 0.06);
       // the built model
-      const built = [];
+      const built = [], asBuilt = [];
       const v = new THREE.Vector3();
       for (const m of modelGroup.children) {
         if (!m.isMesh || !m.visible) continue;
         const pos = m.geometry?.getAttribute("position");
         if (!pos) continue;
         m.updateMatrixWorld(true);
+        const was = m.geometry.userData.before;        // before any smoothSpot()
         const idx = m.geometry.index, n = idx ? idx.count : pos.count;
-        for (let i = 0; i < n; i++) { v.fromBufferAttribute(pos, idx ? idx.getX(i) : i).applyMatrix4(m.matrixWorld); built.push(v.x, v.y, v.z); }
+        for (let i = 0; i < n; i++) {
+          const j = idx ? idx.getX(i) : i;
+          v.fromBufferAttribute(pos, j).applyMatrix4(m.matrixWorld); built.push(v.x, v.y, v.z);
+          if (was) { v.set(was[j * 3], was[j * 3 + 1], was[j * 3 + 2]).applyMatrix4(m.matrixWorld); }
+          asBuilt.push(v.x, v.y, v.z);
+        }
       }
-      const B = new Float32Array(built), nb = B.length / 9;
+      const B = new Float32Array(built), B0 = new Float32Array(asBuilt), nb = B.length / 9;
       let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (let i = 0; i < B.length; i += 3) { if (B[i] < x0) x0 = B[i]; if (B[i] > x1) x1 = B[i]; if (B[i + 1] < y0) y0 = B[i + 1]; if (B[i + 1] > y1) y1 = B[i + 1]; if (B[i + 2] < z0) z0 = B[i + 2]; }
       // is a point inside the model? Straight up from it, faces crossed going out, less faces crossed going in
@@ -24752,7 +24799,8 @@ let SIMPLIFY_TARGET = 10000;
         if (len < 1e-9) continue;
         nx /= len; ny /= len; nz /= len;
         const cx = (B[o] + B[o + 3] + B[o + 6]) / 3, cy = (B[o + 1] + B[o + 4] + B[o + 7]) / 3, cz = (B[o + 2] + B[o + 5] + B[o + 8]) / 3;
-        if (known(cx, cy, cz) >= 0) continue;                      // the mesh's own surface, or a continued one
+        // the mesh's own surface, or a continued one (asked of the surface as built: a smoothed patch has moved)
+        if (known((B0[o] + B0[o + 3] + B0[o + 6]) / 3, (B0[o + 1] + B0[o + 4] + B0[o + 7]) / 3, (B0[o + 2] + B0[o + 5] + B0[o + 8]) / 3) >= 0) continue;
         if (nz < -0.7 && cz < z0 + 0.08) continue;                 // the underside it stands on
         if (inside(cx + nx * 0.2, cy + ny * 0.2, cz + nz * 0.2)) continue;   // buried in another solid
         bare.push({ t, area: len / 2, c: [cx, cy, cz], n: [nx, ny, nz] });
@@ -24899,8 +24947,9 @@ let SIMPLIFY_TARGET = 10000;
             const a = g.verts[t[0]], b = g.verts[t[1]], c = g.verts[t[2]];
             // a kept part's own face: its middle AND its three corners lie on that part (a face of the
             // body that merely passes close to a letter must stay, or the body is left with a hole)
-            if (onKept && onKept((a[0] + b[0] + c[0]) / 3, (a[1] + b[1] + c[1]) / 3, (a[2] + b[2] + c[2]) / 3) >= 0
-              && onKept(a[0], a[1], a[2]) >= 0 && onKept(b[0], b[1], b[2]) >= 0 && onKept(c[0], c[1], c[2]) >= 0) continue;
+            const a0 = g.before?.[t[0]] || a, b0 = g.before?.[t[1]] || b, c0 = g.before?.[t[2]] || c;
+            if (onKept && onKept((a0[0] + b0[0] + c0[0]) / 3, (a0[1] + b0[1] + c0[1]) / 3, (a0[2] + b0[2] + c0[2]) / 3) >= 0
+              && onKept(a0[0], a0[1], a0[2]) >= 0 && onKept(b0[0], b0[1], b0[2]) >= 0 && onKept(c0[0], c0[1], c0[2]) >= 0) continue;
             const ia = idOf(a[0], a[1], a[2]), ib = idOf(b[0], b[1], b[2]), ic = idOf(c[0], c[1], c[2]);
             if (ia === ib || ib === ic || ia === ic) continue;
             const tree = paint ? (flip ? exp.paintTree(a, c, b, own, paint.at, filaments) : exp.paintTree(a, b, c, own, paint.at, filaments)) : 0;

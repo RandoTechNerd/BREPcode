@@ -50,5 +50,31 @@ check("a line near a free edge moves just clear of it", line.every((p) => p[0] >
 const far = d.creaseLine(mound, [[0, -3], [0, 3]], { search: 1 });
 check("a line with no feature near it stays where it was", far.every((p) => Math.abs(p[0]) < 0.01), JSON.stringify(far[3]));
 
+// ---- smoothSpot: a flat sheet with one spike in it --------------------------
+{
+  const { smoothMeshes, moveWith } = await import("../viewer/meshsmooth.js");
+  const N = 21, pos = [], idx = [];
+  for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) pos.push(i, j, i === 10 && j === 10 ? 3 : 0);
+  for (let j = 0; j + 1 < N; j++) for (let i = 0; i + 1 < N; i++) { const a = j * N + i; idx.push(a, a + 1, a + N + 1, a, a + N + 1, a + N); }
+  const mesh = { positions: new Float32Array(pos), index: new Uint32Array(idx) };
+  const paint = new Float32Array([10, 10, 3, 2, 2, 0]);          // a point on the spike, and one far away
+  const r = smoothMeshes([mesh], [{ at: [10, 10, 0], radius: 4, strength: 0.6 }]);
+  const spike = mesh.positions[(10 * N + 10) * 3 + 2];
+  check("a spike inside the radius is taken down", spike < 1 && spike > -0.5, String(spike));
+  check("nothing outside the radius moves", mesh.positions[(2 * N + 2) * 3 + 2] === 0 && mesh.positions[(10 * N + 16) * 3 + 2] === 0);
+  check("it reports what moved", r.touched > 5 && r.moved.length === r.touched, String(r.touched));
+  moveWith(paint, r.moved);
+  check("paint on the spike comes down with it", Math.abs(paint[2] - spike) < 0.4, String(paint[2]));
+  check("paint far away stays put", paint[3] === 2 && paint[5] === 0);
+  d.beginFinishing();
+  d.smoothSpot({ at: [1, 2, 3], radius: 4 });
+  const asked = d.takeFinishing();
+  check("smoothSpot() leaves its request for the page", asked.length === 1 && asked[0].radius === 4 && asked[0].strength === 0.5, JSON.stringify(asked));
+  check("...and reading it empties it", d.takeFinishing().length === 0);
+  let said = "";
+  try { d.smoothSpot({ radius: 3 }); } catch (e) { said = e.message; }
+  check("without a point it says what it needs", /needs at/.test(said), said);
+}
+
 console.log(`\nmesh tools: ${passed} passed, ${failed} failed`);
 process.exit(failed ? 1 : 0);
