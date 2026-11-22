@@ -937,6 +937,9 @@ export function sweepAround(mesh, opts = {}) {
     : Number.isFinite(+opts.tuck) && +opts.tuck ? [[s0, +opts.tuck], [s1, +opts.tuck]] : [];
   // tuckOver: degrees over which the tuck takes hold (default about 70; small, for one that must be in place almost at once)
   const tuckOver = Math.max(2, +opts.tuckOver || 68.75) * Math.PI / 180;
+  // tuckAfter: degrees turned before the tuck begins at all (so it is nil where the new surface starts); it then eases in, with no kink, over tuckOver
+  const tuckAfter = Math.max(0, +opts.tuckAfter || 0) * Math.PI / 180;
+  const tuckRamp = (phi) => { const u = Math.max(0, Math.min(1, (phi - tuckAfter) / tuckOver)); return tuckAfter ? u * u * (3 - 2 * u) : u; };
   const tuckAt = (sAt) => {
     if (!tuckList.length) return 0;
     if (sAt <= tuckList[0][0]) return tuckList[0][1];
@@ -957,7 +960,7 @@ export function sweepAround(mesh, opts = {}) {
   const noPaint = opts.paint === "none";
 
   let hash = 5381;
-  for (const ch of JSON.stringify([4, mesh.name, tris.length, a, d, opts.from, s0, s1, floor, maxR, step, clear, onePaint, noPaint, matchEnd, matchStart, blend, follow, tuckList, paintOver, opts.ease || null, beginAt, opts.align !== false, alignOver, tuckOver, 10])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
+  for (const ch of JSON.stringify([4, mesh.name, tris.length, a, d, opts.from, s0, s1, floor, maxR, step, clear, onePaint, noPaint, matchEnd, matchStart, blend, follow, tuckList, paintOver, opts.ease || null, beginAt, opts.align !== false, alignOver, tuckOver, tuckAfter, 11])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
   const stem = `${mesh.name.replace(/\.[a-z0-9]+$/i, "")}~round${(hash >>> 0).toString(36)}`;
   const name = `${stem}.stl`, outName = `${stem}-outside.stl`;
   const made = () => { const n = importedMesh(name, { repair: "BASIC" }); n.outside = importedMesh(outName, { repair: "BASIC" }); return n; };
@@ -1112,7 +1115,7 @@ export function sweepAround(mesh, opts = {}) {
   // no step: the new surface starts as the old one and turns into the sweep.
   let alignD = null, alignFrom = 0;
   const radius = (i, j) => {
-    let r = R[i] + rate[i] * angles[j] - tuckAt(S[i]) * Math.min(1, angles[j] / tuckOver);
+    let r = R[i] + rate[i] * angles[j] - tuckAt(S[i]) * tuckRamp(angles[j]);
     if (alignD) { const u = Math.max(0, 1 - (angles[j] - alignFrom) / alignOver); r += alignD[i] * u * u * (3 - 2 * u); }
     if (endDrift) r += endDrift[j] * Math.max(0, Math.min(1, (S[i] - (s1 - blend)) / blend));
     if (startDrift) r += startDrift[j] * Math.max(0, Math.min(1, ((s0 + blend) - S[i]) / blend));
