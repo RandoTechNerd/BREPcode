@@ -928,7 +928,7 @@ export function sweepAround(mesh, opts = {}) {
   const noPaint = opts.paint === "none";
 
   let hash = 5381;
-  for (const ch of JSON.stringify([4, mesh.name, tris.length, a, d, opts.from, s0, s1, floor, maxR, step, clear, onePaint, noPaint, matchEnd, matchStart, blend, follow, 1])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
+  for (const ch of JSON.stringify([4, mesh.name, tris.length, a, d, opts.from, s0, s1, floor, maxR, step, clear, onePaint, noPaint, matchEnd, matchStart, blend, follow, 5])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
   const stem = `${mesh.name.replace(/\.[a-z0-9]+$/i, "")}~round${(hash >>> 0).toString(36)}`;
   const name = `${stem}.stl`, outName = `${stem}-outside.stl`;
   const made = () => { const n = importedMesh(name, { repair: "BASIC" }); n.outside = importedMesh(outName, { repair: "BASIC" }); return n; };
@@ -977,14 +977,8 @@ export function sweepAround(mesh, opts = {}) {
     const c = Math.cos(phi), sn = Math.sin(phi);
     return [a[0] + S[i] * d[0] + r * (c * u0[0] + sn * w0[0]), a[1] + S[i] * d[1] + r * (c * u0[1] + sn * w0[1]), a[2] + S[i] * d[2] + r * (c * u0[2] + sn * w0[2])];
   };
-  for (let j = 1; j < 2000; j++) {
-    const phi = j * dPhi;
-    angles.push(phi);
-    let top = -Infinity;
-    for (let i = 0; i < n; i++) { const z = at(i, phi, R[i] + clear)[2], z2 = at(i, phi, R[i])[2]; if (z > top) top = z; if (z2 > top) top = z2; }
-    if (top < floor - 0.5 || phi > Math.PI * 1.1) break;
-  }
-  const m = angles.length;
+  for (let j = 1; j < 4000 && j * dPhi <= Math.PI; j++) angles.push(j * dPhi);
+  let m = angles.length;
   // the radius the mesh has at one place along the axis, in the half-plane turned by phi (-1: none there)
   const radiusAt = (sAt, phi) => {
     const c = Math.cos(phi), sn = Math.sin(phi);
@@ -1032,15 +1026,52 @@ export function sweepAround(mesh, opts = {}) {
       raw[i] = (R[i] - r1) / back;
       if (r2 > 0 && Math.abs(r2 - r1) < 2) raw[i] = (raw[i] + (r1 - r2) / back) / 2;
     }
-    for (let i = 0; i < n; i++) { let sum = 0, cnt = 0; for (let k = -2; k <= 2; k++) if (i + k >= 0 && i + k < n) { sum += raw[i + k]; cnt++; } rate[i] = sum / cnt; }
+    // (at a step in the profile, a band's edge, the edge shifting a hair as it comes round reads as
+    // a huge change for the one or two points on it, and they would grow into teeth. The rate is the
+    // middle one of its neighbourhood, then evened out, and never more than a leaning hat's worth.)
+    const mid = new Float64Array(n);
+    for (let i = 0; i < n; i++) { const w = []; for (let k = -3; k <= 3; k++) if (i + k >= 0 && i + k < n) w.push(raw[i + k]); w.sort((p, q) => p - q); mid[i] = w[w.length >> 1]; }
+    for (let i = 0; i < n; i++) { let sum = 0, cnt = 0; for (let k = -2; k <= 2; k++) if (i + k >= 0 && i + k < n) { sum += mid[i + k]; cnt++; } rate[i] = Math.max(-3, Math.min(3, sum / cnt)); }
   }
+  // WHERE EACH POINT STOPS. A point of the profile turns until it is under the floor and no further:
+  // carried on, a thing whose axis is well above the floor comes up again on its far side. One that
+  // never reaches the floor (it is nearer the axis than the axis is to the floor) stops at its lowest.
+  // (what is cut away in front of it goes on until ITS outer edge is under the floor: that is later)
+  const stop = new Int32Array(n), stopOut = new Int32Array(n);
+  {
+    let last = 1;
+    // (once under the floor a point goes on turning with its neighbours, so the surface between them
+    // stays a surface; it is held only at the last place it is still under, before it would come up again)
+    const find = (i, more) => {
+      let low = Infinity, lowAt = m - 1, under = -1;
+      for (let j = 0; j < m; j++) {
+        const z = at(i, angles[j], Math.max(0.1, R[i] + rate[i] * angles[j]) + more)[2];
+        if (z < floor - 0.5) under = j;
+        else if (under >= 0) return under;
+        if (z < low) { low = z; lowAt = j; }
+      }
+      return under >= 0 ? under : lowAt;
+    };
+    // ...and the sweep itself ends once every point has first gone under (with what is cut away in front)
+    const first = (i, more) => { for (let j = 0; j < m; j++) if (at(i, angles[j], Math.max(0.1, R[i] + rate[i] * angles[j]) + more)[2] < floor - 0.5) return j; return -1; };
+    for (let i = 0; i < n; i++) {
+      stop[i] = find(i, 0);
+      stopOut[i] = Math.max(stop[i], find(i, clear));
+      const f = Math.max(first(i, 0), first(i, clear));
+      const end = f >= 0 ? f : stopOut[i];
+      if (end > last) last = end;
+    }
+    m = Math.min(m, last + 1);
+    angles.length = m;
+  }
+  const turn = (i, j) => Math.min(j, stop[i]), turnOut = (i, j) => Math.min(j, stopOut[i]);
   const radius = (i, j) => {
     let r = R[i] + rate[i] * angles[j];
     if (endDrift) r += endDrift[j] * Math.max(0, Math.min(1, (S[i] - (s1 - blend)) / blend));
     if (startDrift) r += startDrift[j] * Math.max(0, Math.min(1, ((s0 + blend) - S[i]) / blend));
     return Math.max(0.1, r);
   };
-  const P = angles.map((phi, j) => S.map((_, i) => at(i, phi, radius(i, j))));
+  const P = angles.map((_, j) => S.map((__, i) => at(i, angles[turn(i, j)], radius(i, turn(i, j)))));
   const Q = S.map((s) => [a[0] + s * d[0], a[1] + s * d[1], a[2] + s * d[2]]);
 
   // what is painted along the profile, strip by strip
@@ -1109,8 +1140,8 @@ export function sweepAround(mesh, opts = {}) {
   CONTINUED.set(name, { positions: pos, states: Uint16Array.from(skinState), source: mesh.name, ...(onePaint ? { colors: [onePaint] } : {}) });
 
   // everything OUTSIDE it, out to `clear` mm: what the kept pieces are cut with
-  const I = angles.map((phi, j) => S.map((_, i) => at(i, phi, Math.max(0.05, radius(i, j) - 0.05))));
-  const O = angles.map((phi, j) => S.map((_, i) => at(i, phi, radius(i, j) + clear)));
+  const I = angles.map((_, j) => S.map((__, i) => at(i, angles[turnOut(i, j)], Math.max(0.05, radius(i, turnOut(i, j)) - 0.05))));
+  const O = angles.map((_, j) => S.map((__, i) => at(i, angles[turnOut(i, j)], radius(i, turnOut(i, j)) + clear)));
   const cut = [];
   const q4 = (p, q, r, s) => cut.push(p, q, r, p, r, s);
   for (let j = 0; j + 1 < m; j++) {
