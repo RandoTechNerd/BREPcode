@@ -505,13 +505,20 @@ export async function parse3MFObjects(buf) {
 //
 // Returns hex strings positioned to match parse3MFObjects(), with null where a
 // part has no colour to report.
+// One clear colour per extruder, for files that name extruders but not their filaments.
+const DEFAULT_EXTRUDER_COLOURS = ["#F2F2F2", "#D62828", "#2A9D4B", "#2F6FDB", "#F4C430", "#8E44AD", "#F28C28",
+  "#1FB5B0", "#E75480", "#5C3A1E", "#222222", "#9CCB3B", "#7FA7E8", "#B8B8B8", "#C0392B", "#16A085"];
 export async function parse3MFPartColours(buf) {
   let cfg = "", proj = "";
   try { cfg = new TextDecoder().decode(await unzipEntry(buf, /model_settings\.config$/i)); } catch { cfg = ""; }
   try { proj = new TextDecoder().decode(await unzipEntry(buf, /project_settings\.config$/i)); } catch { /* colours unknown */ }
 
-  const filaments = (/"filament_colour"\s*:\s*\[([^\]]*)\]/.exec(proj)?.[1] || "")
+  let filaments = (/"filament_colour"\s*:\s*\[([^\]]*)\]/.exec(proj)?.[1] || "")
     .split(",").map((t) => t.trim().replace(/^"|"$/g, "")).filter((t) => /^#[0-9a-f]{6}$/i.test(t));
+  // Parts on numbered extruders but no filament list (a part splitter's
+  // output, a project saved without its settings): the slicer shows each
+  // extruder in its own default colour, so this does too, rather than one grey.
+  if (!filaments.length && /key="extruder"\s+value="\d+"/.test(cfg)) filaments = Array.from({ length: 64 }, (_, i) => DEFAULT_EXTRUDER_COLOURS[i % DEFAULT_EXTRUDER_COLOURS.length]);
 
   // Parts appear in the same order as the components they describe.
   const out = [];
@@ -544,6 +551,14 @@ export async function parse3MFPartColours(buf) {
       const pal = new Map();
       for (const g of xml.matchAll(/<m:colorgroup\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/m:colorgroup>/g)) {
         pal.set(g[1], [...g[2].matchAll(/<m:color\b[^>]*\bcolor="(#[0-9a-fA-F]{6})/g)].map((c) => c[1].toUpperCase()));
+      }
+      // <basematerials> (the core spec's own colours): each <base> has a displaycolor
+      for (const g of xml.matchAll(/<(?:\w+:)?basematerials\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/(?:\w+:)?basematerials>/g)) {
+        pal.set(g[1], [...g[2].matchAll(/<(?:\w+:)?base\b[^>]*\bdisplaycolor="(#[0-9a-fA-F]{6})/g)].map((c) => c[1].toUpperCase()));
+      }
+      // a colorgroup written without the m: prefix
+      for (const g of xml.matchAll(/<colorgroup\b[^>]*\bid="([^"]+)"[^>]*>([\s\S]*?)<\/colorgroup>/g)) {
+        pal.set(g[1], [...g[2].matchAll(/<color\b[^>]*\bcolor="(#[0-9a-fA-F]{6})/g)].map((c) => c[1].toUpperCase()));
       }
       palettes.set(norm(name), pal);
       for (const o of xml.matchAll(/<object\b([^>]*)>/g)) {
