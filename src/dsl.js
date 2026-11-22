@@ -911,7 +911,7 @@ export function sweepAround(mesh, opts = {}) {
   const noPaint = opts.paint === "none";
 
   let hash = 5381;
-  for (const ch of JSON.stringify([2, mesh.name, tris.length, a, d, opts.from, s0, s1, floor, maxR, step, clear, onePaint, noPaint])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
+  for (const ch of JSON.stringify([3, mesh.name, tris.length, a, d, opts.from, s0, s1, floor, maxR, step, clear, onePaint, noPaint])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
   const stem = `${mesh.name.replace(/\.[a-z0-9]+$/i, "")}~round${(hash >>> 0).toString(36)}`;
   const name = `${stem}.stl`, outName = `${stem}-outside.stl`;
   const made = () => { const n = importedMesh(name, { repair: "BASIC" }); n.outside = importedMesh(outName, { repair: "BASIC" }); return n; };
@@ -1009,7 +1009,7 @@ export function sweepAround(mesh, opts = {}) {
       lines.push("facet normal 0 0 0", "outer loop", `vertex ${p[0]} ${p[1]} ${p[2]}`, `vertex ${q[0]} ${q[1]} ${q[2]}`, `vertex ${r[0]} ${r[1]} ${r[2]}`, "endloop", "endfacet");
     }
     lines.push(`endsolid ${label}`);
-    return lines.join("\n");
+    return { text: lines.join("\n"), flip };
   };
 
   // the round piece: the swept surface, closed through the axis
@@ -1028,7 +1028,10 @@ export function sweepAround(mesh, opts = {}) {
     out.push(Q[i], P[0][i], P[0][i + 1], Q[i], P[0][i + 1], Q[i + 1]);
     out.push(Q[i], Q[i + 1], P[m - 1][i + 1], Q[i], P[m - 1][i + 1], P[m - 1][i]);
   }
-  IMPORTS.set(name, write(out, "round"));
+  const round = write(out, "round");
+  IMPORTS.set(name, round.text);
+  // (the paint faces the same way as the solid's faces: turned over with them, or it is drawn on the inside)
+  if (round.flip) for (let i = 0; i + 2 < skin.length; i += 3) { const t = skin[i + 1]; skin[i + 1] = skin[i + 2]; skin[i + 2] = t; }
   const pos = new Float32Array(skin.length * 3);
   skin.forEach((p, i) => { pos[i * 3] = p[0]; pos[i * 3 + 1] = p[1]; pos[i * 3 + 2] = p[2]; });
   CONTINUED.set(name, { positions: pos, states: Uint16Array.from(skinState), source: mesh.name, ...(onePaint ? { colors: [onePaint] } : {}) });
@@ -1047,7 +1050,7 @@ export function sweepAround(mesh, opts = {}) {
     q4(I[0][i], O[0][i], O[0][i + 1], I[0][i + 1]);
     q4(I[m - 1][i], I[m - 1][i + 1], O[m - 1][i + 1], O[m - 1][i]);
   }
-  IMPORTS.set(outName, write(cut, "outside"));
+  IMPORTS.set(outName, write(cut, "outside").text);
   return made();
 }
 
