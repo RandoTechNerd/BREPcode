@@ -888,7 +888,9 @@ export function continueSurface(mesh, opts = {}) {
 // round, and the sweep goes on getting smaller at the same rate). tuck: mm
 // (or [[s, mm], ...]) draws it in under itself by that much as it goes
 // round. paintOver: [{ from, to, paint }] states the colour of a stretch.
-// ease: [{ from, to }] makes a stretch of the profile one even slope. The
+// ease: [{ from, to }] makes a stretch of the profile one even slope.
+// beginAfter: degrees: read the profile at `from`, but begin the new surface
+// (and its cut) only after turning that far, at the cut itself. The
 // surface takes the paint found along the profile, strip by strip; paint:
 // "#rrggbb" or "none" as in continueSurface(). Coordinates are the import's
 // own. Both solids run below the floor: trim them to it yourself.
@@ -942,11 +944,15 @@ export function sweepAround(mesh, opts = {}) {
   const paintOver = (Array.isArray(opts.paintOver) ? opts.paintOver : []).filter((o) => o && Number.isFinite(+o.from) && Number.isFinite(+o.to) && /^#[0-9a-f]{6}$/i.test(String(o.paint || "")))
     .map((o) => ({ from: Math.min(+o.from, +o.to), to: Math.max(+o.from, +o.to), paint: String(o.paint).toUpperCase() }));
   const blend = Math.max(0.3, +opts.blend || 3);
+  // beginAfter: degrees. The profile is read at `from` (high up, where the thing is clean), but the
+  // new surface and what it cuts away only BEGIN after it has turned this far: at the cut itself.
+  // Above that the model is left exactly as it was.
+  const beginAt = Math.max(0, Math.min(170, +opts.beginAfter || 0)) * Math.PI / 180;
   const onePaint = typeof opts.paint === "string" && /^#[0-9a-f]{6}$/i.test(opts.paint) ? opts.paint.toUpperCase() : null;
   const noPaint = opts.paint === "none";
 
   let hash = 5381;
-  for (const ch of JSON.stringify([4, mesh.name, tris.length, a, d, opts.from, s0, s1, floor, maxR, step, clear, onePaint, noPaint, matchEnd, matchStart, blend, follow, tuckList, paintOver, opts.ease || null, 7])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
+  for (const ch of JSON.stringify([4, mesh.name, tris.length, a, d, opts.from, s0, s1, floor, maxR, step, clear, onePaint, noPaint, matchEnd, matchStart, blend, follow, tuckList, paintOver, opts.ease || null, beginAt, 8])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
   const stem = `${mesh.name.replace(/\.[a-z0-9]+$/i, "")}~round${(hash >>> 0).toString(36)}`;
   const name = `${stem}.stl`, outName = `${stem}-outside.stl`;
   const made = () => { const n = importedMesh(name, { repair: "BASIC" }); n.outside = importedMesh(outName, { repair: "BASIC" }); return n; };
@@ -1101,18 +1107,25 @@ export function sweepAround(mesh, opts = {}) {
     if (startDrift) r += startDrift[j] * Math.max(0, Math.min(1, ((s0 + blend) - S[i]) / blend));
     return Math.max(0.1, r);
   };
-  const P = angles.map((_, j) => S.map((__, i) => at(i, angles[turn(i, j)], radius(i, turn(i, j)))));
+  // (the rows that are built: from where it begins, opts.beginAfter, on)
+  let j0 = 0;
+  while (j0 < m - 2 && angles[j0] < beginAt - 1e-9) j0++;
+  const J = Array.from({ length: m - j0 }, (_, k) => k + j0);
+  const P = J.map((j) => S.map((__, i) => at(i, angles[turn(i, j)], radius(i, turn(i, j)))));
   const Q = S.map((s) => [a[0] + s * d[0], a[1] + s * d[1], a[2] + s * d[2]]);
 
   // what is painted along the profile, strip by strip
   const paint = paintProvider?.(mesh.name) || null;
   const near = [];
+  // (read in the half-plane where the surface BEGINS, which is where its first row lies on the mesh)
+  const cB = Math.cos(angles[j0]), sB = Math.sin(angles[j0]);
+  const uBegin = [cB * u0[0] + sB * w0[0], cB * u0[1] + sB * w0[1], cB * u0[2] + sB * w0[2]], wBegin = [cB * w0[0] - sB * u0[0], cB * w0[1] - sB * u0[1], cB * w0[2] - sB * u0[2]];
   if (paint?.states?.length && !onePaint && !noPaint) {
     const X = paint.positions;
     for (let t = 0; t < paint.states.length; t++) {
       const o = t * 9, p = [(X[o] + X[o + 3] + X[o + 6]) / 3 - a[0], (X[o + 1] + X[o + 4] + X[o + 7]) / 3 - a[1], (X[o + 2] + X[o + 5] + X[o + 8]) / 3 - a[2]];
       const s = dot(p, d);
-      if (s < s0 - 1 || s > s1 + 1 || Math.abs(dot(p, w0)) > 1.5 || dot(p, u0) < 0) continue;
+      if (s < s0 - 1 || s > s1 + 1 || Math.abs(dot(p, wBegin)) > 1.5 || dot(p, uBegin) < 0) continue;
       near.push(p[0] + a[0], p[1] + a[1], p[2] + a[2], paint.states[t]);
     }
   }
@@ -1156,7 +1169,7 @@ export function sweepAround(mesh, opts = {}) {
     out.push(p, q, r, p, r, s);
     if (state) { skin.push(p, q, r, p, r, s); skinState.push(state, state); }
   };
-  for (let j = 0; j + 1 < m; j++) {
+  for (let j = 0; j + 1 < J.length; j++) {
     for (let i = 0; i + 1 < n; i++) quad(P[j][i], P[j + 1][i], P[j + 1][i + 1], P[j][i + 1], strip[i]);
     out.push(Q[0], P[j + 1][0], P[j][0], Q[n - 1], P[j][n - 1], P[j + 1][n - 1]);
     if (strip[0]) { skin.push(Q[0], P[j + 1][0], P[j][0]); skinState.push(strip[0]); }
@@ -1164,7 +1177,7 @@ export function sweepAround(mesh, opts = {}) {
   }
   for (let i = 0; i + 1 < n; i++) {
     out.push(Q[i], P[0][i], P[0][i + 1], Q[i], P[0][i + 1], Q[i + 1]);
-    out.push(Q[i], Q[i + 1], P[m - 1][i + 1], Q[i], P[m - 1][i + 1], P[m - 1][i]);
+    out.push(Q[i], Q[i + 1], P[J.length - 1][i + 1], Q[i], P[J.length - 1][i + 1], P[J.length - 1][i]);
   }
   const round = write(out, "round");
   IMPORTS.set(name, round.text);
@@ -1175,18 +1188,18 @@ export function sweepAround(mesh, opts = {}) {
   CONTINUED.set(name, { positions: pos, states: Uint16Array.from(skinState), source: mesh.name, ...(onePaint ? { colors: [onePaint] } : {}), ...(paintOver.length ? { also } : {}) });
 
   // everything OUTSIDE it, out to `clear` mm: what the kept pieces are cut with
-  const I = angles.map((_, j) => S.map((__, i) => at(i, angles[turnOut(i, j)], Math.max(0.05, radius(i, turnOut(i, j)) - 0.05))));
-  const O = angles.map((_, j) => S.map((__, i) => at(i, angles[turnOut(i, j)], radius(i, turnOut(i, j)) + clear)));
+  const I = J.map((j) => S.map((__, i) => at(i, angles[turnOut(i, j)], Math.max(0.05, radius(i, turnOut(i, j)) - 0.05))));
+  const O = J.map((j) => S.map((__, i) => at(i, angles[turnOut(i, j)], radius(i, turnOut(i, j)) + clear)));
   const cut = [];
   const q4 = (p, q, r, s) => cut.push(p, q, r, p, r, s);
-  for (let j = 0; j + 1 < m; j++) {
+  for (let j = 0; j + 1 < J.length; j++) {
     for (let i = 0; i + 1 < n; i++) { q4(O[j][i], O[j + 1][i], O[j + 1][i + 1], O[j][i + 1]); q4(I[j][i], I[j][i + 1], I[j + 1][i + 1], I[j + 1][i]); }
     q4(I[j][0], I[j + 1][0], O[j + 1][0], O[j][0]);
     q4(I[j][n - 1], O[j][n - 1], O[j + 1][n - 1], I[j + 1][n - 1]);
   }
   for (let i = 0; i + 1 < n; i++) {
     q4(I[0][i], O[0][i], O[0][i + 1], I[0][i + 1]);
-    q4(I[m - 1][i], I[m - 1][i + 1], O[m - 1][i + 1], O[m - 1][i]);
+    q4(I[J.length - 1][i], I[J.length - 1][i + 1], O[J.length - 1][i + 1], O[J.length - 1][i]);
   }
   IMPORTS.set(outName, write(cut, "outside").text);
   return made();
