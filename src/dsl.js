@@ -879,7 +879,13 @@ export function continueSurface(mesh, opts = {}) {
 // along the axis from that point, the stretch to rebuild. maxRadius: ignore
 // anything further from the axis than this (a neighbour standing in the same
 // half-plane). .outside is the solid of everything OUTSIDE the swept surface
-// (out to `clear` mm past it, default 4): cut the kept pieces with it. The
+// (out to `clear` mm past it, default 4): cut the kept pieces with it.
+// matchEnd: true (or matchStart) where the thing goes on whole past that end
+// of the span: the sweep is eased onto the radius the mesh really has there
+// over the last `blend` mm (default 3), so no ledge is left where they meet.
+// follow: false turns off the reading of how the profile was CHANGING as it
+// came round to `from` (on by default: a leaning hat gets smaller as it goes
+// round, and the sweep goes on getting smaller at the same rate). The
 // surface takes the paint found along the profile, strip by strip; paint:
 // "#rrggbb" or "none" as in continueSurface(). Coordinates are the import's
 // own. Both solids run below the floor: trim them to it yourself.
@@ -907,11 +913,22 @@ export function sweepAround(mesh, opts = {}) {
   const step = Math.max(0.15, +opts.step || 0.3), s0 = +opts.span[0], s1 = +opts.span[1];
   const maxR = Number.isFinite(+opts.maxRadius) && +opts.maxRadius > 0 ? +opts.maxRadius : ul * 1.6 + 2;
   const clear = Math.max(0.5, +opts.clear || 4);
+  // matchEnd / matchStart: at that end of the span the thing goes on, whole, all the way round (the
+  // rest of a hat past where its neighbour touched it). Few things are perfectly round, so a pure
+  // sweep arrives a little proud or shy of it and leaves a ledge: with this the swept surface is
+  // eased, over the last `blend` mm of the span, onto the radius the mesh really has at that end.
+  const matchEnd = !!opts.matchEnd, matchStart = !!opts.matchStart;
+  // follow (on unless false): few things are perfectly round about one axis (a hat leans, a ball is
+  // a little egg-shaped), so the profile is read at two more angles back from `from`, where the
+  // thing is whole, and each point of it carries on changing at the rate it was changing: the
+  // surface goes on curving the way it was already curving.
+  const follow = opts.follow !== false;
+  const blend = Math.max(0.3, +opts.blend || 3);
   const onePaint = typeof opts.paint === "string" && /^#[0-9a-f]{6}$/i.test(opts.paint) ? opts.paint.toUpperCase() : null;
   const noPaint = opts.paint === "none";
 
   let hash = 5381;
-  for (const ch of JSON.stringify([3, mesh.name, tris.length, a, d, opts.from, s0, s1, floor, maxR, step, clear, onePaint, noPaint])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
+  for (const ch of JSON.stringify([4, mesh.name, tris.length, a, d, opts.from, s0, s1, floor, maxR, step, clear, onePaint, noPaint, matchEnd, matchStart, blend, follow, 1])) hash = ((hash << 5) + hash + ch.charCodeAt(0)) | 0;
   const stem = `${mesh.name.replace(/\.[a-z0-9]+$/i, "")}~round${(hash >>> 0).toString(36)}`;
   const name = `${stem}.stl`, outName = `${stem}-outside.stl`;
   const made = () => { const n = importedMesh(name, { repair: "BASIC" }); n.outside = importedMesh(outName, { repair: "BASIC" }); return n; };
@@ -968,7 +985,62 @@ export function sweepAround(mesh, opts = {}) {
     if (top < floor - 0.5 || phi > Math.PI * 1.1) break;
   }
   const m = angles.length;
-  const P = angles.map((phi) => S.map((_, i) => at(i, phi, R[i])));
+  // the radius the mesh has at one place along the axis, in the half-plane turned by phi (-1: none there)
+  const radiusAt = (sAt, phi) => {
+    const c = Math.cos(phi), sn = Math.sin(phi);
+    const u = [c * u0[0] + sn * w0[0], c * u0[1] + sn * w0[1], c * u0[2] + sn * w0[2]], w = [c * w0[0] - sn * u0[0], c * w0[1] - sn * u0[1], c * w0[2] - sn * u0[2]];
+    let best = -1;
+    for (let t = 0; t < tris.length; t += 9) {
+      const h0 = (tris[t] - a[0]) * w[0] + (tris[t + 1] - a[1]) * w[1] + (tris[t + 2] - a[2]) * w[2];
+      const h1 = (tris[t + 3] - a[0]) * w[0] + (tris[t + 4] - a[1]) * w[1] + (tris[t + 5] - a[2]) * w[2];
+      const h2 = (tris[t + 6] - a[0]) * w[0] + (tris[t + 7] - a[1]) * w[1] + (tris[t + 8] - a[2]) * w[2];
+      if ((h0 > 0 && h1 > 0 && h2 > 0) || (h0 < 0 && h1 < 0 && h2 < 0)) continue;
+      const h = [h0, h1, h2], cut = [];
+      for (let k = 0; k < 3; k++) {
+        const j = (k + 1) % 3;
+        if ((h[k] > 0) === (h[j] > 0)) continue;
+        const f = h[k] / (h[k] - h[j]), o = t + k * 3, q = t + j * 3;
+        const pt = [tris[o] + (tris[q] - tris[o]) * f - a[0], tris[o + 1] + (tris[q + 1] - tris[o + 1]) * f - a[1], tris[o + 2] + (tris[q + 2] - tris[o + 2]) * f - a[2]];
+        cut.push([dot(pt, d), dot(pt, u)]);
+      }
+      if (cut.length !== 2) continue;
+      const [p0, p1] = cut[0][0] <= cut[1][0] ? cut : [cut[1], cut[0]];
+      if (sAt < p0[0] - 1e-9 || sAt > p1[0] + 1e-9) continue;
+      const f = p1[0] - p0[0] < 1e-9 ? 0 : (sAt - p0[0]) / (p1[0] - p0[0]), r = p0[1] + (p1[1] - p0[1]) * f;
+      if (r > 0 && r <= maxR && r > best) best = r;
+    }
+    return best;
+  };
+  // how far the real thing is from the swept one at an end, angle by angle (evened out; where the
+  // mesh has nothing, as before it)
+  const drift = (sAt, r0) => {
+    const D = new Float64Array(m);
+    let last = 0;
+    for (let j = 1; j < m; j++) { const r = radiusAt(sAt, angles[j]); if (r > 0 && Math.abs(r - r0) < 4) last = r - r0; D[j] = last; }
+    const out = new Float64Array(m);
+    for (let j = 0; j < m; j++) { let sum = 0, cnt = 0; for (let k = -3; k <= 3; k++) if (j + k >= 0 && j + k < m) { sum += D[j + k]; cnt++; } out[j] = sum / cnt; }
+    out[0] = 0;
+    return out;
+  };
+  const endDrift = matchEnd ? drift(s1, R[n - 1]) : null, startDrift = matchStart ? drift(s0, R[0]) : null;
+  const rate = new Float64Array(n);          // mm of radius per radian turned, point by point
+  if (follow) {
+    const back = 12 * Math.PI / 180, raw = new Float64Array(n);
+    for (let i = 0; i < n; i++) {
+      const r1 = radiusAt(S[i], -back), r2 = radiusAt(S[i], -2 * back);
+      if (!(r1 > 0) || Math.abs(r1 - R[i]) > 2) continue;
+      raw[i] = (R[i] - r1) / back;
+      if (r2 > 0 && Math.abs(r2 - r1) < 2) raw[i] = (raw[i] + (r1 - r2) / back) / 2;
+    }
+    for (let i = 0; i < n; i++) { let sum = 0, cnt = 0; for (let k = -2; k <= 2; k++) if (i + k >= 0 && i + k < n) { sum += raw[i + k]; cnt++; } rate[i] = sum / cnt; }
+  }
+  const radius = (i, j) => {
+    let r = R[i] + rate[i] * angles[j];
+    if (endDrift) r += endDrift[j] * Math.max(0, Math.min(1, (S[i] - (s1 - blend)) / blend));
+    if (startDrift) r += startDrift[j] * Math.max(0, Math.min(1, ((s0 + blend) - S[i]) / blend));
+    return Math.max(0.1, r);
+  };
+  const P = angles.map((phi, j) => S.map((_, i) => at(i, phi, radius(i, j))));
   const Q = S.map((s) => [a[0] + s * d[0], a[1] + s * d[1], a[2] + s * d[2]]);
 
   // what is painted along the profile, strip by strip
@@ -1037,8 +1109,8 @@ export function sweepAround(mesh, opts = {}) {
   CONTINUED.set(name, { positions: pos, states: Uint16Array.from(skinState), source: mesh.name, ...(onePaint ? { colors: [onePaint] } : {}) });
 
   // everything OUTSIDE it, out to `clear` mm: what the kept pieces are cut with
-  const I = angles.map((phi) => S.map((_, i) => at(i, phi, Math.max(0.05, R[i] - 0.05))));
-  const O = angles.map((phi) => S.map((_, i) => at(i, phi, R[i] + clear)));
+  const I = angles.map((phi, j) => S.map((_, i) => at(i, phi, Math.max(0.05, radius(i, j) - 0.05))));
+  const O = angles.map((phi, j) => S.map((_, i) => at(i, phi, radius(i, j) + clear)));
   const cut = [];
   const q4 = (p, q, r, s) => cut.push(p, q, r, p, r, s);
   for (let j = 0; j + 1 < m; j++) {
