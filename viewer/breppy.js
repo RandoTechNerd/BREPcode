@@ -873,11 +873,12 @@ export function bringOut() {
 function chatButton() {
   const head = $("gear-btn")?.parentElement;
   if (!head || $("bp-out")) return;
+  style();   // his picture is sized by the stylesheet: without it (a first visit, before he has ever been shown) it comes in at full size
   const b = document.createElement("button");
   b.id = "bp-out";
   b.title = "Bring Breppy out";
   b.setAttribute("aria-label", "Bring Breppy out");
-  b.innerHTML = `<img src="${img("hello")}" alt=""><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 2h6v6M10 2L3 9"/></svg>`;
+  b.innerHTML = `<img src="${img("hello")}" alt="" width="16" height="20"><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 2h6v6M10 2L3 9"/></svg>`;
   b.addEventListener("click", (e) => { e.stopPropagation(); bringOut(); });
   head.prepend(b);
   syncHomes();
@@ -887,12 +888,13 @@ function aboutButton() {
   // its menu last-first, so he is the last to go
   const titleBox = document.querySelector("#about > header > div:first-child");
   if (!titleBox || $("bp-home-about")) return;
+  style();
   const b = document.createElement("button");
   b.id = "bp-home-about";
   b.className = "bp-home";
   b.title = "Bring Breppy out";
   b.setAttribute("aria-label", "Bring Breppy out");
-  b.innerHTML = `<img src="${img("hello")}" alt="">`;
+  b.innerHTML = `<img src="${img("hello")}" alt="" width="16" height="20">`;
   b.addEventListener("click", (e) => { e.stopPropagation(); if ($("about")?.classList.contains("open")) $("about-btn")?.click(); setTimeout(bringOut, 150); });
   titleBox.after(b);
   syncHomes();
