@@ -2978,6 +2978,22 @@
   </style>
 </head>
 <body>
+  <!-- brepcode.com/mados: the MADOS studio (viewer/madosstudio.js) opens at
+       once, before the rest of the app loads. Its sampler and table are built
+       ahead of time, so nothing waits for the CAD kernel; the app hands it
+       window.__madosHooks (build, kitMeshes) once it is up, for "Build your
+       own". ?mados=1&kit=<id> still opens that kit's assembly page instead. -->
+  <script type="module" async>
+    const L = location;
+    const want = (/[?&]mados=1(&|$)/.test(L.search) || /^#mados$/i.test(L.hash)
+      || (/(^|\/)mados\/?(index\.html)?$/i.test(L.pathname) && !/(^|\/)m\/mados\/?$/i.test(L.pathname)))
+      && !/[?&]kit=/.test(L.search);
+    if (want) {
+      window.__madosStudio = true;
+      import("./madosstudio.js").then((m) => { window.__madosStudioPage = m.showMadosStudio(); })
+        .catch((e) => { window.__madosStudio = false; console.error("MADOS studio:", e); });
+    }
+  </script>
   <div id="stage"></div>
 
   <!-- Measure (beta). An overlay rather than a dock card: it is only ever on
@@ -3892,6 +3908,18 @@
               <path d="M6 3.5V2.4h4v1.1" />
             </svg>
             <span><b>Case builder <small class="beta">new</small></b><small>size a case, paint its grid of boxes and separators</small></span>
+          </button>
+          <!-- The MADOS builder (viewer/madosbuilder.js, also brepcode.com/mados):
+               MADOS building blocks (mados3d.com, CC0) of any size, every face
+               painted with the official sockets and snap / twist / diagonal joints. -->
+          <button id="mados-row">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+                 stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 1.5l6 3.2v6.6L8 14.5l-6-3.2V4.7z" />
+              <path d="M2 4.7l6 3.2 6-3.2M8 7.9v6.6" />
+              <path d="M4.6 7.6v2M11.4 7.6v2" />
+            </svg>
+            <span><b>MADOS blocks <small class="beta">new</small></b><small>size a building block, pick each face's joints</small></span>
           </button>
           <!-- The makeup tray builder (its own app, brepcode.com/makeup), in a
                window: stacking magnetic trays with labels, lid and hinge. In
@@ -14146,6 +14174,18 @@ ${joined}${SITE_TAIL}`), joined);
         fireBuilt(false);      // a share that cannot build must stop glowing
         return;
       }
+      // MADOS blocks cut and add the official joint shapes, which ship as
+      // files (./mados/*.stl). Fetch the ones this model names before the
+      // build asks for them, so a share link or a reopened model just works.
+      if (/\bmados(Block|Part|Kit)\s*\(/.test(src)) {
+        try { await ensureMadosAssets(shape); } catch (e) {
+          lastBuildFailure = { reason: String(e?.message || e), stage: "code" };
+          setStatus("err", `Couldn't load the MADOS joint shapes: ${e?.message || e}`);
+          fireBuilt(false);
+          return;
+        }
+        if (mine !== token) return;
+      }
 
       let attempt = null;      // the feature list this build asked for (for a failure report)
       try {
@@ -24144,6 +24184,115 @@ let SIMPLIFY_TARGET = 10000;
         preset,
       });
     }
+    // MADOS joint shapes (viewer/mados/*.stl, from the official CC0 CAD
+    // tools): the model names them as importedMesh("mados-snap-3.stl");
+    // fetch and register each one once.
+    const madosLoaded = new Map();
+    function ensureMadosAssets(shape) {
+      const need = new Set(), seen = new Set();
+      const walk = (o) => {
+        if (!o || typeof o !== "object" || seen.has(o)) return;
+        seen.add(o);
+        if (o.kind === "import" && /^mados-[\w-]+\.stl$/.test(o.name || "")) need.add(o.name);
+        for (const v of Array.isArray(o) ? o : Object.values(o)) if (v && typeof v === "object") walk(v);
+      };
+      walk(shape);
+      return Promise.all([...need].map((n) => {
+        if (!madosLoaded.has(n)) {
+          madosLoaded.set(n, fetch(`./mados/${n.slice(6)}`).then((r) => {
+            if (!r.ok) throw new Error(`${n} (${r.status})`);
+            return r.arrayBuffer();
+          }).then((b) => { dsl.registerImport(n, new Uint8Array(b)); }).catch((e) => { madosLoaded.delete(n); throw e; }));
+        }
+        return madosLoaded.get(n);
+      }));
+    }
+    // The MADOS builder (viewer/madosbuilder.js): brepcode.com/mados and the
+    // Toolbox. Build puts a madosBlock() model in the editor, undoable.
+    async function openMadosBuilder() {
+      let B;
+      try { B = await import("./madosbuilder.js"); } catch (e) {
+        setStatus("err", `Couldn't open the MADOS builder: ${e?.message || e}`);
+        return;
+      }
+      B.showMadosBuilder({ ...madosHooks(), startKit: madosKitAsked });
+      madosKitAsked = null;
+    }
+    // the MADOS studio (viewer/madosstudio.js): Sampler, Little table, Build your own
+    async function openMadosStudio() {
+      try { (await import("./madosstudio.js")).showMadosStudio({ hooks: madosHooks() }); } catch (e) {
+        setStatus("err", `Couldn't open the MADOS studio: ${e?.message || e}`);
+      }
+    }
+    // what the MADOS builder, assembly page and studio may do to the app
+    function madosHooks() {
+      return {
+        openBuilder: () => openMadosBuilder(),
+        openStudio: () => openMadosStudio(),
+        build: async (src, name) => {
+          pushHistory(code.value);
+          // MADOS joints are imported meshes, which the estimate prices about
+          // five times too high (a five-part kit: ~100 s guessed, 20 s built),
+          // so only a builder model guessed past four minutes waits for Build
+          const res = await applyGeneratedCode(src, { show: "params", heavyLimit: 240 });
+          if (name) {
+            modelName = String(name).slice(0, 60);
+            try { localStorage.setItem("brepcode-modelname", modelName); } catch { /* private */ }
+            ownName(modelName);
+            paintName();
+          }
+          return res;
+        },
+        exportParts: () => { $("export-btn").click(); expShow("3mf-parts"); },
+        exportStl: () => { $("export-btn").click(); expShow("stl"); },
+        currentCode: () => code.value,
+        // the built pieces, for the kit's assembly page: one triangle soup
+        // per solid, in the model's own (Z-up, mm) coordinates
+        kitMeshes: () => {
+          const by = new Map();
+          modelGroup.updateMatrixWorld(true);
+          const inv = new THREE.Matrix4().copy(modelGroup.matrixWorld).invert();
+          modelGroup.traverse((m) => {
+            if (!m.isMesh || !m.geometry?.attributes?.position || m.userData.solidName == null) return;
+            const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry;
+            const M = new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld);
+            const a = g.attributes.position, v = new THREE.Vector3();
+            const out = new Float32Array(a.count * 3);
+            for (let i = 0; i < a.count; i++) { v.fromBufferAttribute(a, i).applyMatrix4(M); out[i * 3] = v.x; out[i * 3 + 1] = v.y; out[i * 3 + 2] = v.z; }
+            if (g !== m.geometry) g.dispose();
+            const e = by.get(m.userData.solidName) || { chunks: [], color: null };
+            e.chunks.push(out);
+            if (!e.color && m.material?.color) e.color = "#" + m.material.color.getHexString();
+            by.set(m.userData.solidName, e);
+          });
+          return [...by.values()].map((e) => {
+            const n = e.chunks.reduce((s, c) => s + c.length, 0), positions = new Float32Array(n);
+            let o = 0;
+            for (const c of e.chunks) { positions.set(c, o); o += c.length; }
+            return { positions, color: e.color };
+          });
+        },
+      };
+    }
+    // ?mados=1&kit=table opens that kit's assembly page
+    let madosKitAsked = null;
+    function madosRequested() {
+      let hit = false;
+      for (const L of hostLocations()) {
+        if (!/[?&]mados=1(&|$)/.test(L.search) && !/^#mados$/i.test(L.hash)
+            && !(/(^|\/)mados\/?(index\.html)?$/i.test(L.pathname) && !/(^|\/)m\/mados\/?$/i.test(L.pathname))) continue;
+        hit = true;
+        try {
+          const u = new URL(L.href);
+          if (u.searchParams.get("kit")) madosKitAsked = u.searchParams.get("kit");
+          u.searchParams.delete("mados");
+          u.searchParams.delete("kit");
+          if (/^#mados$/i.test(u.hash)) u.hash = "";
+          (L === location ? window : window.parent).history.replaceState(null, "", u.pathname + u.search + u.hash);
+        } catch { /* cross-origin frame */ }
+      }
+      return hit;
+    }
     // brepcode.com/seedstarter (a folder bouncing to ?seedstarter=1),
     // ?seedstarter=1 or #seedstarter: the self-watering seed starter, built,
     // with its watering chooser. Same rules as /case: the flag comes off the
@@ -27901,6 +28050,12 @@ let SIMPLIFY_TARGET = 10000;
         openCaseBuilder();
       });
 
+      $("mados-row").addEventListener("click", (e) => {
+        e.stopPropagation();
+        toolsMenu.classList.remove("open");
+        openMadosStudio();
+      });
+
       $("makeup-row").addEventListener("click", (e) => {
         e.stopPropagation();
         toolsMenu.classList.remove("open");
@@ -30795,7 +30950,7 @@ let SIMPLIFY_TARGET = 10000;
     // `show` is what comes forward once it has built: the editor (the code is
     // the point, for an AI reply), the Params card (the sliders are the point,
     // for a catalog design), or nothing.
-    async function applyGeneratedCode(newCode, { show = "editor" } = {}) {
+    async function applyGeneratedCode(newCode, { show = "editor", heavyLimit = 45 } = {}) {
       // lastEngine is replaced by every worker build, so a new object means
       // this code's build reported its lane; the same one means it did not
       // (a main-thread build), and nothing is claimed about it.
@@ -30816,7 +30971,7 @@ let SIMPLIFY_TARGET = 10000;
         // way. It stays tight on the fallback path, where a build really does
         // take the whole app hostage.
         const offThread = !workerOut;
-        if (est.sec > (offThread ? 45 : 18)) {
+        if (est.sec > (offThread ? heavyLimit : 18)) {
           saveSnapshot().catch(() => {});
           toggleCard(panel, openBtn, true);
           holdHeavyBuild(est);
@@ -32919,6 +33074,9 @@ ${SC.describeSelectionContext(anchor)}` : "");
       }
       return hit;
     })();
+    // the MADOS studio (opened early for /mados) builds "Build your own" through these
+    window.__madosHooks = madosHooks();
+    window.dispatchEvent(new Event("mados-hooks"));
     // Settings > Reload BREPcode: the model that was on screen comes back
     let carried = null;
     try {
@@ -32963,6 +33121,10 @@ ${SC.describeSelectionContext(anchor)}` : "");
     } else if (!urlCarriesModel() && caseRequested()) {
       // brepcode.com/case: the builder is the front door for this visitor
       openCaseBuilder();
+    } else if (!urlCarriesModel() && madosRequested()) {
+      // brepcode.com/mados: the MADOS studio is the front door (opened early,
+      // at the top of <body>); ?mados=1&kit=<id> goes to that kit's page
+      if (!window.__madosStudio) openMadosBuilder();
     } else if (!urlCarriesModel() && seedStarterRequested()) {
       // brepcode.com/seedstarter: the seed starter, built, with its chooser
       openSeedStarter();

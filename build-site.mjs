@@ -144,6 +144,10 @@ const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "c
   "cutteroutline.js",
   // the seed starter configurator (/seedstarter): watering chooser + dials
   "seedstarter.js",
+  // the MADOS block builder (/mados and the Toolbox): building blocks with the official joints
+  "madosbuilder.js", "madosassembly.js",
+  // the MADOS studio (/mados opens it at once): sampler, little table, build your own
+  "madosstudio.js",
   "deskview.js", "deskxr.js",
   // the line icons those cards and the drop menu share
   "icons.js",
@@ -279,6 +283,16 @@ bounce("lab", "shelf=lab", "BREPcode Lab: tube racks, funnel holders and bench h
 bounce("case", "case=1", "BREPcode case builder: a printable case with a Casefinity grid",
   "Size a 3D-printable hinged case, paint its grid with boxes, lidded boxes and separators, and download every part laid out to print as 3MF or STL. Grid: Casefinity by Chris Agocs, on Gridfinity for Hardcases by the Unemployed Architect.",
   "Opening the case builder");
+
+// ---- /mados : the MADOS studio -------------------------------------------
+// MADOS building blocks (mados3d.com, CC0 open source): a print-first sampler
+// and the little table, both prebuilt (viewer/mados/kits, from
+// tools/mados-prebuild.mjs), and "build your own" (stack blocks, auto pick the
+// parts, 3MF for your printer). viewer/madosstudio.js, opened by ?mados=1 at the
+// very top of the page, before the rest of the app has loaded.
+bounce("mados", "mados=1", "MADOS studio by BREPcode: printable building blocks with the official joints",
+  "Print the MADOS sampler to find your joint strength, build the little table, or stack your own design and download a 3MF for your printer. MADOS is the open-source block system by MADOS 3D, CC0.",
+  "Opening the MADOS studio");
 // ---- /cutter : cookie cutters ---------------------------------------------
 // A shelf of popular shapes, each one click from a printable cutter, and
 // "Design your own": the icon search and the choice of cutter, stamp, stencil
@@ -361,6 +375,9 @@ cpSync("node_modules/clipper-lib/clipper.js", join(OUT, "vendor/clipper/clipper.
 // (lazy-loaded by src/organicmesh.js the first time an organic model builds).
 // The .wasm must sit BESIDE the .js — Emscripten fetches it relative to the
 // script's own URL, so separating them breaks the load with no clear error.
+// ---- MADOS joint shapes: the official CC0 MADOS CAD tools as canonical cells
+// (src/mados.js says how they were made); fetched only by madosBlock() models.
+cpSync("viewer/mados", join(OUT, "mados"), { recursive: true });
 cpSync("node_modules/manifold-3d/manifold.js", join(OUT, "vendor/manifold/manifold.js"));
 cpSync("node_modules/manifold-3d/manifold.wasm", join(OUT, "vendor/manifold/manifold.wasm"));
 cpSync("node_modules/manifold-3d/LICENSE", join(OUT, "vendor/manifold/LICENSE"));

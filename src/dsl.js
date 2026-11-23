@@ -6077,6 +6077,11 @@ export * from "./casefinity.js";
 // rounded pieces cut from the box's inside; kuggisKit() plates them.
 export { KUGGIS, KUGGIS_SIZES, kuggisEstimate, kuggisFit, kuggisKit } from "./kuggis.js";
 
+// MADOS building blocks (mados3d.com, CC0): madosBlock() is what the MADOS
+// builder (/mados) writes; the joints are the official MADOS CAD tool shapes,
+// shipped as viewer/mados/*.stl and registered as imports before a build.
+export { MADOS, madosBlock, madosPart, madosAssets, madosKit, madosKitAssets } from "./mados.js";
+
 // Assemblies: named parts, each with a colour, where its copies sit in the
 // finished thing and how it prints. A group() underneath, so the per-part
 // build, colours and exports all already know it; see src/assembly.js.

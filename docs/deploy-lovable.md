@@ -42,11 +42,12 @@ application source.
 >    `/brep/index.html#s=` followed by the slug, rendering nothing at all — no
 >    layout, no flash of the landing page.
 >
-> 5b. Add five more redirects the same way, rendering nothing:
+> 5b. Add six more redirects the same way, rendering nothing:
 >    `/make` -> `/brep/index.html?make=1` (the quick door for newcomers),
 >    `/tour` -> `/brep/index.html?tour=1`, `/welcome` -> `/brep/index.html?welcome=1`,
 >    `/case` -> `/brep/index.html?case=1` (the case builder),
 >    `/seedstarter` -> `/brep/index.html?seedstarter=1` (the seed starter),
+>    `/mados` -> `/brep/index.html?mados=1` (the MADOS studio),
 >    and `/app` -> `/brep/index.html?app=1` (straight into the app, no front door).
 >    Every other route stays as it is.
 >

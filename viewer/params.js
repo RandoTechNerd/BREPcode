@@ -255,7 +255,7 @@ export function unitFor(name, kind) {
   if (hasWord(name, COUNT_WORDS)) return "";
   // A fraction of something is not a length. 0.2 "scale" in millimetres would
   // be a nonsense reading on a slider people are meant to trust.
-  if (hasWord(name, new Set(["scale", "factor", "ratio", "fraction", "opacity", "pct", "percent"]))) return "";
+  if (hasWord(name, new Set(["scale", "factor", "ratio", "fraction", "opacity", "pct", "percent", "strength", "level"]))) return "";
   return "mm";
 }
 

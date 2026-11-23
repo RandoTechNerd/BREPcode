@@ -816,7 +816,10 @@ export function plateOrigin(index, count, plate = DEFAULT_PLATE) {
 // callers written for the per-plate days still loop. `layout` is the per-plate
 // placement for anyone wanting to tell the user what went where.
 export function partsPlate3MF(groups, name = "brepcode-model", opts = {}) {
-  const parts = splitConnectedParts(groups);
+  // opts.parts: pieces already split by the caller ([{ name?, groups }]), for
+  // a model that knows its own pieces (a MADOS kit) rather than guessing by
+  // which triangles touch
+  const parts = opts.parts ?? splitConnectedParts(groups);
   if (!parts.length) return [];
   const plate = opts.plate === null ? DEFAULT_PLATE : (opts.plate ?? DEFAULT_PLATE);
   const plates = layoutOnPlates(parts, plate, opts.gap ?? 8);
@@ -836,10 +839,11 @@ export function partsPlate3MF(groups, name = "brepcode-model", opts = {}) {
     const onPlate = [];
     placed.forEach(({ part, dx, dy, dz }) => {
       const idx = partNo++;
+      const label = part.name ? `${name} — ${part.name}` : `${name} — part ${idx + 1}`;
       const colourIds = part.groups.map((g) => {
         const hex = (g.color || "#cccccc").toUpperCase();
         const id = nextId++;
-        objects.push(`  <object id="${id}" type="model" name="${name} — part ${idx + 1} — ${hex}" pid="${COLOURS_ID}" pindex="${palette.indexOf(hex)}">
+        objects.push(`  <object id="${id}" type="model" name="${label} — ${hex}" pid="${COLOURS_ID}" pindex="${palette.indexOf(hex)}">
    <mesh>
     <vertices>
 ${g.verts.map((v) => `     <vertex x="${+(+v[0] + dx + ox).toFixed(5)}" y="${+(+v[1] + dy + oy).toFixed(5)}" z="${+(+v[2] + dz).toFixed(5)}"/>`).join("\n")}
@@ -852,17 +856,17 @@ ${g.tris.map((t) => `     <triangle v1="${t[0]}" v2="${t[1]}" v3="${t[2]}"/>`).j
         return { id, hex };
       });
       const partId = nextId++;
-      objects.push(`  <object id="${partId}" type="model" name="${name} — part ${idx + 1}">
+      objects.push(`  <object id="${partId}" type="model" name="${label}">
    <components>
 ${colourIds.map(({ id }) => `    <component objectid="${id}"/>`).join("\n")}
    </components>
   </object>`);
       items.push(`  <item objectid="${partId}"/>`);
       settings.push(`  <object id="${partId}">
-    <metadata key="name" value="${name} — part ${idx + 1}"/>
+    <metadata key="name" value="${label}"/>
     <metadata key="extruder" value="${palette.indexOf(colourIds[0].hex) + 1}"/>
 ${colourIds.map(({ id, hex }) => `    <part id="${id}" subtype="normal_part">
-      <metadata key="name" value="${name} — part ${idx + 1} — ${hex}"/>
+      <metadata key="name" value="${label} — ${hex}"/>
       <metadata key="extruder" value="${palette.indexOf(hex) + 1}"/>
     </part>`).join("\n")}
   </object>`);
