@@ -190,9 +190,55 @@ const CRC_TABLE = (() => {
 })();
 
 function crc32(bytes) {
-  let c = 0xffffffff;
+  return (crcUpdate(0xffffffff, bytes) ^ 0xffffffff) >>> 0;
+}
+function crcUpdate(c, bytes) {
   for (let i = 0; i < bytes.length; i++) c = CRC_TABLE[(c ^ bytes[i]) & 0xff] ^ (c >>> 8);
-  return (c ^ 0xffffffff) >>> 0;
+  return c;
+}
+// An entry's content as byte chunks: a string, bytes, or an array of either.
+// A big model is written as an array of pieces, because one string can't be
+// longer than the browser allows (~512 M characters: "Invalid string length").
+function contentChunks(content, enc) {
+  const list = Array.isArray(content) ? content : [content];
+  return list.map((c) => (typeof c === "string" ? enc.encode(c) : c));
+}
+
+// The same zip, compressed (DEFLATE, via the browser's CompressionStream), as
+// a Blob: a 3MF is mostly repeated XML and shrinks about five times. Falls
+// back to the stored zip where the browser has no CompressionStream.
+export async function deflatedZip(entries) {
+  if (typeof CompressionStream !== "function") return new Blob([storedZip(entries)]);
+  const enc = new TextEncoder();
+  const blobs = [], central = [];
+  let offset = 0;
+  const u16 = (n) => new Uint8Array([n & 255, (n >> 8) & 255]);
+  const u32 = (n) => new Uint8Array([n & 255, (n >> 8) & 255, (n >> 16) & 255, (n >>> 24) & 255]);
+  const add = (b) => { blobs.push(b); offset += b.size ?? b.length; };
+  for (const [name, content] of entries) {
+    const nameB = enc.encode(name);
+    const parts = contentChunks(content, enc);
+    let c = 0xffffffff, size = 0;
+    for (const d of parts) { c = crcUpdate(c, d); size += d.length; }
+    const crc = (c ^ 0xffffffff) >>> 0;
+    const packed = await new Response(new Blob(parts).stream().pipeThrough(new CompressionStream("deflate-raw"))).blob();
+    const start = offset;
+    for (const h of [u32(0x04034b50), u16(20), u16(0), u16(8), u16(0), u16(0),
+      u32(crc), u32(packed.size), u32(size), u16(nameB.length), u16(0)]) add(h);
+    add(nameB);
+    add(packed);
+    central.push({ nameB, crc, size, packed: packed.size, offset: start });
+  }
+  const cdStart = offset;
+  for (const e of central) {
+    for (const h of [u32(0x02014b50), u16(20), u16(20), u16(0), u16(8), u16(0), u16(0),
+      u32(e.crc), u32(e.packed), u32(e.size), u16(e.nameB.length), u16(0), u16(0),
+      u16(0), u16(0), u32(0), u32(e.offset)]) add(h);
+    add(e.nameB);
+  }
+  for (const h of [u32(0x06054b50), u16(0), u16(0), u16(central.length), u16(central.length),
+    u32(offset - cdStart), u32(cdStart), u16(0)]) add(h);
+  return new Blob(blobs, { type: "model/3mf" });
 }
 
 // A stored (uncompressed) zip — all any 3MF consumer needs.
@@ -205,14 +251,16 @@ export function storedZip(entries) {
 
   for (const [name, content] of entries) {
     const nameB = enc.encode(name);
-    const data = typeof content === "string" ? enc.encode(content) : content;
-    const crc = crc32(data);
+    const parts = contentChunks(content, enc);
+    let c = 0xffffffff, size = 0;
+    for (const d of parts) { c = crcUpdate(c, d); size += d.length; }
+    const crc = (c ^ 0xffffffff) >>> 0;
     const head = [u32(0x04034b50), u16(20), u16(0), u16(0), u16(0), u16(0),
-      u32(crc), u32(data.length), u32(data.length), u16(nameB.length), u16(0)];
-    central.push({ nameB, crc, size: data.length, offset });
+      u32(crc), u32(size), u32(size), u16(nameB.length), u16(0)];
+    central.push({ nameB, crc, size, offset });
     for (const p of head) { chunks.push(p); offset += p.length; }
-    chunks.push(nameB, data);
-    offset += nameB.length + data.length;
+    chunks.push(nameB, ...parts);
+    offset += nameB.length + size;
   }
 
   const cdStart = offset;
@@ -886,7 +934,9 @@ ${onPlate.map((id) => `    <model_instance>
   </plate>`);
   });
 
-  const model = `<?xml version="1.0" encoding="UTF-8"?>
+  // the model in pieces, never one string (a big kit is past the browser's
+  // longest string)
+  const model = [`<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US" xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" xmlns:m="${M}">
 ${appMetadata(opts)}
  <metadata name="Title">${name}</metadata>
@@ -894,25 +944,31 @@ ${appMetadata(opts)}
   <m:colorgroup id="${COLOURS_ID}">
 ${palette.map((hex) => `   <m:color color="${hex}"/>`).join("\n")}
   </m:colorgroup>
-${objects.join("\n")}
- </resources>
+`];
+  for (const o of objects) model.push(o, "\n");
+  model.push(` </resources>
  <build>
 ${items.join("\n")}
  </build>
 </model>
-`;
+`);
   const config = `<?xml version="1.0" encoding="UTF-8"?>\n<config>\n${settings.join("\n")}\n${plateXml.join("\n")}\n</config>\n`;
   const project = projectPart(opts, palette);
-  return [{
-    suffix: "",
-    parts: partNo,
-    plates: plates.length,
-    layout: plates.map((placed) => placed.length),
-    bytes: threeMfPackage(model, name, opts, [
-      ["Metadata/model_settings.config", config],
-      ...(project ? [["Metadata/project_settings.config", project]] : []),
-    ]),
-  }];
+  const entries = threeMfEntries(model, name, opts, [
+    ["Metadata/model_settings.config", config],
+    ...(project ? [["Metadata/project_settings.config", project]] : []),
+  ]);
+  const info = { suffix: "", parts: partNo, plates: plates.length, layout: plates.map((placed) => placed.length) };
+  if (opts.entriesOnly) return [{ ...info, entries }];
+  return [{ ...info, bytes: storedZip(entries) }];
+}
+
+// partsPlate3MF, compressed: same file, bytes as a (much smaller) Blob.
+export async function partsPlate3MFZipped(groups, name = "brepcode-model", opts = {}) {
+  const [f] = partsPlate3MF(groups, name, { ...opts, entriesOnly: true });
+  if (!f) return [];
+  const { entries, ...info } = f;
+  return [{ ...info, bytes: await deflatedZip(entries) }];
 }
 
 // ----------------------------------------------------------- printer presets
@@ -1201,10 +1257,13 @@ export const SOURCE_MARKER = "BREPCODE-SOURCE-V1";
 // carrying them already existed, and inventing a second one for the 3MF would
 // have meant two things to keep in step.
 function threeMfPackage(model, name, project, extra = []) {
+  return storedZip(threeMfEntries(model, name, project, extra));
+}
+function threeMfEntries(model, name, project, extra = []) {
   const p = (project && typeof project === "object") ? project : { source: project };
   const source = p.source ? String(p.source).trim() : "";
   const hasConfig = extra.some(([p]) => /\.config$/i.test(p));
-  return storedZip([
+  return ([
     ["[Content_Types].xml", `<?xml version="1.0" encoding="UTF-8"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
  <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>

@@ -302,7 +302,7 @@ export function showMadosStudio(opts = {}) {
         return { name: counts[e.part] > 1 ? `${e.name} ${e.copy + 1}` : e.name, groups: [{ color: e.color, verts, tris }] };
       });
       const printerId = exp.PRINTERS?.[printer.id] ? printer.id : "";
-      const [f] = exp.partsPlate3MF([], `MADOS ${kit.label}`, { parts: list, plate: { x: w, y: d }, printer: printerId, nozzle: "0.4", gap: 6 });
+      const [f] = await (exp.partsPlate3MFZipped || exp.partsPlate3MF)([], `MADOS ${kit.label}`, { parts: list, plate: { x: w, y: d }, printer: printerId, nozzle: "0.4", gap: 6 });
       if (!f) throw new Error("nothing to write");
       const url = URL.createObjectURL(new Blob([f.bytes], { type: "model/3mf" }));
       const a = document.createElement("a");

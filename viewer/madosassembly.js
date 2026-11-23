@@ -433,7 +433,7 @@ export async function showMadosAssembly(hooks, kit, opts = {}) {
       });
       const id = $("ma-pr").value, printer = exp.PRINTERS?.[id] ? id : "";
       const base = `mados-${kit.id || "kit"}${kits > 1 ? `-x${kits}` : ""}`;
-      const [f] = exp.partsPlate3MF([], `MADOS ${kit.label}`, { parts: list, plate: { x: w, y: d }, printer, nozzle: "0.4", gap: 6 });
+      const [f] = await (exp.partsPlate3MFZipped || exp.partsPlate3MF)([], `MADOS ${kit.label}`, { parts: list, plate: { x: w, y: d }, printer, nozzle: "0.4", gap: 6 });
       if (!f) throw new Error("nothing to write");
       const url = URL.createObjectURL(new Blob([f.bytes], { type: "model/3mf" }));
       const a = document.createElement("a");
