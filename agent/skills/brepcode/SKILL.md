@@ -43,7 +43,7 @@ A model is JavaScript that RETURNS one shape. Shapes are values and nest as argu
     translate([x, y, z], cube([10, 10, 10]))
 It is not OpenSCAD. There are no brace blocks after a verb ("difference() { ... }" is a syntax error), no "for (i = [0:4])", no "module". Use const, arrow functions, for loops, Array.from and Math.
 The last line is "return <shape>;".
-Every size worth changing is a "const NAME = number;" line at the top: those become sliders in the app. A trailing comment pins the slider, as in "const WALL = 2.4; // [1:0.2:6] wall thickness". A const whose value is an expression is a derived size, not a slider.
+Every size worth changing is a "const NAME = number;" line at the top: those become sliders in the app. A trailing comment pins the slider, as in "const WALL = 2.4; // [1:0.2:6] wall thickness". A const whose value is an expression is a derived size, not a slider. Top-level consts holding a string, a colour or a vector are listed as settings too: keep names and colours you do not want offered inside the part table or a function.
 Millimetres. Degrees. Z is up. The part sits on z = 0.
 
 YOUR NAMES AND THE VERBS

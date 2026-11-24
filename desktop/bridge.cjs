@@ -63,16 +63,30 @@ function windowNow() {
 // Everything goes through the page's own allowlist. The command is JSON on the
 // way in, so nothing a caller sends is ever spliced into source text — that is
 // the difference between passing an argument and injecting code.
+//
+// A job that outlives its ceiling is STILL RUNNING in the page (nothing here
+// can stop a kernel call), and every later command used to queue behind it and
+// time out in turn, each with a message that read like "try again". Now the
+// overdue job is remembered: until it comes back, a new command is answered at
+// once with what the app is busy with and for how long.
+let stuck = null;                   // { action, since } of a job past its ceiling
 function ask(cmd) {
   const win = windowNow();
   if (!win) return Promise.resolve({ error: "the BREPcode window is not open" });
+  if (stuck) {
+    const s = Math.round((Date.now() - stuck.since) / 1000);
+    return Promise.resolve({ error: `the app is still busy with "${stuck.action}", started ${s}s ago, and cannot take "${cmd.action}" until that finishes. Do not send it again. screenshot still works and shows the progress bar. If it never finishes, the person has to close and reopen BREPcode; then build something smaller (one part or one kit, not the whole model).`, busy: { action: stuck.action, seconds: s } });
+  }
   const js = `window.__brepAgent
     ? window.__brepAgent.run(${JSON.stringify(cmd)})
     : { error: "this BREPcode build has no agent surface — rebuild the app" }`;
+  const mine = { action: cmd.action, since: Date.now() };
+  const job = win.webContents.executeJavaScript(js, true).catch((e) => ({ error: String(e?.message || e) }));
+  job.then(() => { if (stuck === mine) stuck = null; });
   return Promise.race([
-    win.webContents.executeJavaScript(js, true).catch((e) => ({ error: String(e?.message || e) })),
+    job,
     new Promise((r) => setTimeout(
-      () => r({ error: `the app did not answer within ${timeoutFor(cmd.action) / 1000}s` }),
+      () => { if (cmd.action !== "chat_wait") stuck = mine; r({ error: `the app did not answer "${cmd.action}" within ${timeoutFor(cmd.action) / 1000}s. It has NOT stopped: the job is still running and nothing can cancel it from here, so do not send it again. Take a screenshot to see its progress bar.`, busy: { action: cmd.action, seconds: Math.round(timeoutFor(cmd.action) / 1000) } }); },
       timeoutFor(cmd.action))),
   ]);
 }

@@ -67,7 +67,11 @@ plastic frame, a round hub with a label.
 **IDEX** (two heads on one X rail): each carriage has its own belt and motor
 and parks outside the bed, one each side. X rail length is about the bed
 width + 2 x (carriage width + parking clearance): for a 400 bed allow 550 to
-600 of rail. The two nozzles must reach the same Z and the same Y: if the
+600 of rail with compact heads. Work it out from the heads you have: a parked
+head must clear the bed edge by everything that sticks out on its bed side, and
+the rail must still be under its carriage, so measure each head's reach left and
+right of its nozzle (a motor hanging 60 off one side adds 60). Two wide heads on
+a 400 bed came to 650. The two nozzles must reach the same Z and the same Y: if the
 toolheads differ, set the mounts so both nozzle tips sit at one height, and
 say what the X offset between them is.
 

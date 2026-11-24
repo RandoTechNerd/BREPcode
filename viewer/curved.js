@@ -495,14 +495,30 @@ export async function buildCurved(root, opts = {}) {
       const rad = Array.isArray(n.opts?.r) ? Math.max(...n.opts.r) : n.opts?.r;
       if (pts.length >= 2 && pts.length <= 60 && rad > 0) {
         if (n.opts.closed) pts.push(pts[0]);
+        // A few straight runs are fused into one body. A long curved path (a
+        // spring, a coiled cable) is NOT: fusing sixty bars whose turns touch
+        // each other never came back (a two-turn heater spring hung the whole
+        // drawing, and the app with it, for hours). Those are drawn as the
+        // bars themselves, side by side, with a ball only where the path
+        // really turns a corner.
+        const many = pts.length > 10;
+        const bits = [];
         let acc = null;
-        const add = (s) => { acc = acc ? acc.fuse(s) : s; };
+        const add = (s) => { if (many) bits.push(s); else acc = acc ? acc.fuse(s) : s; };
+        const corner = (i) => {
+          if (!many) return true;
+          const a = pts[i - 1], b = pts[i], c = pts[i + 1];
+          const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
+          const cos = (u[0] * v[0] + u[1] * v[1] + u[2] * v[2]) / (Math.hypot(...u) * Math.hypot(...v) || 1);
+          return cos < 0.9;   // more than about 25 degrees
+        };
         for (let i = 0; i + 1 < pts.length; i++) {
           const a = pts[i], b = pts[i + 1], d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], len = Math.hypot(...d);
           if (len < 1e-6) continue;
           add(r.makeCylinder(rad, len, a, d));
-          if (i > 0) add(r.makeSphere(rad).translate(a));
+          if (i > 0 && corner(i)) add(r.makeSphere(rad).translate(a));
         }
+        if (many && bits.length) acc = r.makeCompound(bits);
         if (acc) {
           if (n.opts.caps !== "flat" && !n.opts.closed) { add(r.makeSphere(rad).translate(pts[0])); add(r.makeSphere(rad).translate(pts[pts.length - 1])); }
           return applyMatrix(acc, m);

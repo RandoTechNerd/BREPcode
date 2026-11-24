@@ -387,5 +387,21 @@ console.log("\na model in several parts\n");
   check("exploded: false leaves it off", !off.includes(">EXPLODED<"));
 }
 
+// A SPRING. tube(helix()) is some sixty short bars whose turns touch. Fused
+// into one body they never came back: a two-turn heater spring hung a whole
+// machine's drawing, and the app, for hours (2026-11-24). They are drawn as
+// separate bars now, and this has to finish in seconds.
+{
+  const { tube, helix, group } = await import("../src/dsl.js");
+  const spring = translate([0, 0, 21], tube(helix({ r: 5.3, turns: 2, pitch: 0.75 }), { r: 0.42 }));
+  const t0 = performance.now();
+  const notes = [];
+  const s2 = await buildCurved(group(cube([10, 10, 2]), spring), { lenient: true, notes });
+  const ms = performance.now() - t0;
+  check("a tight spring is drawn, not fused for ever", ms < 20000 && !!s2, `${Math.round(ms)} ms`);
+  const [lo, hi] = s2.boundingBox.bounds;
+  check("...and it is where the spring is", hi[2] > 22 && lo[0] < -5 && hi[0] > 5, `z to ${hi[2].toFixed(1)}`);
+}
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);
