@@ -435,6 +435,36 @@ export async function buildCurved(root, opts = {}) {
       if (!shape) throw new Error("curved export: texture was not resolved before the build");
       return applyMatrix(shape, new Matrix4().multiplyMatrices(matrix, n.fix));
     }
+    // A tube and a modelled thread are triangles in the app, and as a mesh
+    // stand-in a drawing showed every facet. On a DRAWING (lenient) they are
+    // drawn as what a draughtsman draws: a thread as a plain cylinder at its
+    // nominal diameter, a tube as round bars from point to point with a ball
+    // at each bend. Not for STEP: these are stand-ins, not the geometry.
+    if (n.kind === "tube" && lenient) {
+      const m = new Matrix4().multiplyMatrices(matrix, n.fix || IDENTITY);
+      if (n.thread) {
+        const d = n.thread.d + (n.thread.internal ? n.thread.fit || 0 : 0);
+        notes.push("a thread as a plain cylinder");
+        return applyMatrix(r.makeCylinder(d / 2, n.thread.length), m);
+      }
+      const pts = (n.path || []).map((p) => (Array.isArray(p) ? p : [p.x, p.y, p.z]));
+      const rad = Array.isArray(n.opts?.r) ? Math.max(...n.opts.r) : n.opts?.r;
+      if (pts.length >= 2 && pts.length <= 60 && rad > 0) {
+        if (n.opts.closed) pts.push(pts[0]);
+        let acc = null;
+        const add = (s) => { acc = acc ? acc.fuse(s) : s; };
+        for (let i = 0; i + 1 < pts.length; i++) {
+          const a = pts[i], b = pts[i + 1], d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], len = Math.hypot(...d);
+          if (len < 1e-6) continue;
+          add(r.makeCylinder(rad, len, a, d));
+          if (i > 0) add(r.makeSphere(rad).translate(a));
+        }
+        if (acc) {
+          if (n.opts.caps !== "flat" && !n.opts.closed) { add(r.makeSphere(rad).translate(pts[0])); add(r.makeSphere(rad).translate(pts[pts.length - 1])); }
+          return applyMatrix(acc, m);
+        }
+      }
+    }
     throw new Error(`curved export: unknown node kind "${n.kind}"`);
   };
 
@@ -766,11 +796,25 @@ async function explodedParts(r, copies, isAssembly, meshOf) {
       const across = [0, 1, 2].filter((j) => j !== k).reduce((t, j) => t + size[j], 0) / 2;
       if (Math.abs(rel[k]) > 0.02) d[k] = Math.sign(rel[k]) * Math.max(size[k] * 0.6, (b.hi[k] - b.lo[k]) * 1.15, across * 0.4, 12);
     }
-    moved.push(d.some(Boolean) ? b.shape.translate(d) : b.shape);
+    const placed = d.some(Boolean) ? b.shape.translate(d) : b.shape;
+    moved.push(placed);
+    const spot = centre.map((v, k) => v + d[k]);
     const name = b.node?.asmPart?.name || `part ${i + 1}`;
     if (byName.has(name)) return;
     const spec = b.node?.asmPart?.spec || {};
-    const p = { no: parts.length + 1, name, count: b.node?.asmPart?.count || 1, centre: centre.map((v, k) => v + d[k]), buy: spec.buy || null, material: spec.material || null };
+    // the balloon's leader ends ON the part: the middle of its box is empty
+    // air for a bent tube, a ring or an L, so take the part's own point
+    // nearest that middle
+    let on = spot;
+    try {
+      const v = placed.mesh({ tolerance: 0.5, angularTolerance: 30 }).vertices;
+      let best = Infinity;
+      for (let q = 0; q + 2 < v.length; q += 3) {
+        const dd = (v[q] - spot[0]) ** 2 + (v[q + 1] - spot[1]) ** 2 + (v[q + 2] - spot[2]) ** 2;
+        if (dd < best) { best = dd; on = [v[q], v[q + 1], v[q + 2]]; }
+      }
+    } catch { /* no mesh: the middle of the box will do */ }
+    const p = { no: parts.length + 1, name, count: b.node?.asmPart?.count || 1, centre: on, buy: spec.buy || null, material: spec.material || null };
     byName.set(name, p);
     parts.push(p);
   });
