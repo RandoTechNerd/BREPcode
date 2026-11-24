@@ -46,7 +46,7 @@ function placeMatrix(place, shape, i, name) {
     const M = new Matrix4();
     while (n !== shape) {
       if (n?.kind !== "xform") {
-        throw new Error(`assembly(): ${name}'s place() may only move the part (translate/rotate), not change it`);
+        throw new Error(`assembly(): ${name}'s place() may only move the part (translate/rotate), not change it: for a mirrored twin, make a second part with mirror() inside its shape`);
       }
       M.multiply(n.matrix);
       n = n.child;
