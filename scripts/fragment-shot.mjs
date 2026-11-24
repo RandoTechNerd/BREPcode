@@ -1,4 +1,4 @@
-// Run with:  node scripts/fragment-shot.mjs <common.js> <fragment.js> [more.js ...] [--stl=<folder>] [--out=<folder>] [--set=NAME=value,NAME=value] [--no-drawing]
+// Run with:  node scripts/fragment-shot.mjs <common.js> <fragment.js> [more.js ...] [--stl=<folder>] [--out=<folder>] [--set=NAME=value,NAME=value] [--fit] [--no-drawing]
 //
 // One subsystem of a big assembly, checked WITHOUT the app: the files are
 // joined in order, every `const X_PARTS = { ... }` they declare is put into
@@ -29,7 +29,9 @@ for (const pair of String(opt.set || "").split(",").filter(Boolean)) {
 }
 const tables = [...src.matchAll(/^const\s+([A-Z0-9_]+_PARTS)\s*=/gm)].map((m) => m[1]);
 if (!tables.length) { console.log("no `const NAME_PARTS = { ... }` table in these files"); process.exit(1); }
-src += `\n\nassembly({ ${tables.map((t) => `...${t}`).join(", ")} })\n`;
+// an explicit return: the editor's "add the missing return" gives up when a
+// helper in the fragment already has a return of its own
+src += `\n\nreturn assembly({ ${tables.map((t) => `...${t}`).join(", ")} });\n`;
 
 const dsl = await import("../index.js");
 const { runEditorCode } = await import("../src/runcode.js");
@@ -53,11 +55,12 @@ const rows = [];
 for (const c of kids) {
   const p = c.asmPart || {};
   let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity], err = "";
+  const soupOf = [];
   try {
     const stl = dsl.toSTL(await dsl.build(c), "m");
-    for (const m of stl.matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)) for (let k = 0; k < 3; k++) { const v = +m[k + 1]; if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; }
+    for (const m of stl.matchAll(/vertex\s+(\S+)\s+(\S+)\s+(\S+)/g)) for (let k = 0; k < 3; k++) { const v = +m[k + 1]; soupOf.push(v); if (v < lo[k]) lo[k] = v; if (v > hi[k]) hi[k] = v; }
   } catch (e) { err = String(e?.message || e).slice(0, 200); }
-  rows.push({ name: p.name, index: p.index || 0, count: p.count || 1, group: p.spec?.group || "", kit: p.spec?.kit || "", buy: p.spec?.buy || "", lo, hi, err });
+  rows.push({ name: p.name, index: p.index || 0, count: p.count || 1, group: p.spec?.group || "", kit: p.spec?.kit || "", buy: p.spec?.buy || "", lo, hi, err, soup: new Float32Array(soupOf) });
 }
 console.log(`${tables.join(" + ")}: ${new Set(rows.map((r) => r.name)).size} parts, ${rows.length} pieces, built one by one in ${Math.round(performance.now() - t0)} ms`);
 console.log("part (copy)                               group            x min..max        y min..max        z min..max        kit / buy");
@@ -82,6 +85,25 @@ const alone = ok.filter((a) => ok.every((b) => b === a || sink(a, b) < -0.5));
 console.log(`\npieces whose box touches no other box (${alone.length}): ${alone.map((a) => `${a.name}${a.count > 1 ? ` #${a.index + 1}` : ""}`).join(", ") || "none"}`);
 const all = { lo: [0, 1, 2].map((k) => Math.min(...ok.map((r) => r.lo[k]))), hi: [0, 1, 2].map((k) => Math.max(...ok.map((r) => r.hi[k]))) };
 console.log(`\nwhole fragment: x ${r1(all.lo[0])}..${r1(all.hi[0])}  y ${r1(all.lo[1])}..${r1(all.hi[1])}  z ${r1(all.lo[2])}..${r1(all.hi[2])}`);
+
+// --fit: the real thing, as check_fit in the app does it (true intersections,
+// volumes in mm3), grouped by pair of part names, worst first
+if (opt.fit) {
+  const { checkFit } = await import("../src/assembly.js");
+  const { loadManifold, weld } = await import("../src/fizzcore.js");
+  const items = ok.map((r) => ({ label: `${r.name}${r.count > 1 ? ` #${r.index + 1}` : ""}`, name: r.name, soup: r.soup }));
+  const tf = performance.now();
+  const fit = await checkFit(await loadManifold(), weld, items, { minVolume: +(opt.fit === true ? 0.5 : opt.fit) });
+  const by = new Map();
+  for (const c of fit.clashes) {
+    const k = [c.a.replace(/ #\d+$/, ""), c.b.replace(/ #\d+$/, "")].join("  /  ");
+    const e = by.get(k) || { n: 0, max: 0, ex: c };
+    e.n++; if (c.volume >= e.max) { e.max = c.volume; e.ex = c; }
+    by.set(k, e);
+  }
+  console.log(`\nFIT (true intersections, ${Math.round(performance.now() - tf)} ms): ${fit.pairsChecked} pairs checked, ${fit.clashes.length} clashes${fit.notClosed?.length ? `, not closed: ${fit.notClosed.join(", ")}` : ""}`);
+  for (const [k, e] of [...by].sort((a, b) => b[1].max - a[1].max).slice(0, 80)) console.log(`  ${String(Math.round(e.max * 10) / 10).padStart(9)} mm3 worst, ${String(e.n).padStart(3)} pairs  ${k}   e.g. ${e.ex.a} / ${e.ex.b} at [${e.ex.at}] size [${e.ex.size}]`);
+}
 
 const outDir = resolve(String(opt.out || "."));
 mkdirSync(outDir, { recursive: true });
