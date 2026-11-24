@@ -33585,7 +33585,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
       // assistant can read WHERE things are ("the post runs from x = -3 to 3")
       // and write a cut that lands there. A screenshot shows what it looks
       // like; this shows where it is. Only the model and its paint are drawn.
-      async ruler_view({ view = "top", step = 0, box = null, from = null, at = null, span = 0 } = {}) {
+      async ruler_view({ view = "top", step = 0, box = null, from = null, at = null, span = 0, focus = null, isolate = false } = {}) {
         if (!modelGroup.children.some((m) => m.isMesh)) throw new Error("nothing built: set_code or build first");
         const V = {
           top: { right: "x", up: "y", from: [0, 0, 1], upv: [0, 1, 0] },
@@ -33600,7 +33600,19 @@ ${SC.describeSelectionContext(anchor)}` : "");
         // aimed at `at` (default the middle of the model) and `span` mm tall
         const angled = Array.isArray(from) && from.length === 3 && from.every(Number.isFinite) && Math.hypot(...from) > 1e-6;
         if (!V && !angled) throw new Error('ruler_view takes view: "top" (x across, y up), "front" (x across, z up), "right" (y across, z up), or "bottom", "back", "left" for the same three seen from behind');
-        const bb = new THREE.Box3().setFromObject(modelGroup);
+        // focus: frame it on some parts or kits; isolate: draw only those (two
+        // heads on one rail are one on top of the other in the side view)
+        const chosen = focus != null ? asm.meshesFor(focus) : null;
+        if (focus != null && !chosen) throw new Error("ruler_view focus needs an assembly() model with named parts");
+        const bb = new THREE.Box3();
+        if (chosen) for (const m of chosen) bb.union(new THREE.Box3().setFromObject(m)); else bb.setFromObject(modelGroup);
+        const hid = [];
+        if (chosen && isolate) {
+          const keep = new Set(chosen);
+          for (const m of modelGroup.children) if (m.visible && !keep.has(m)) { m.visible = false; hid.push(m); }
+          for (const g of [paintGroup, cutMarks]) if (g?.visible) { g.visible = false; hid.push(g); }
+        }
+        const unhide = () => { for (const m of hid) m.visible = true; };
         const c = bb.getCenter(new THREE.Vector3()), size = bb.getSize(new THREE.Vector3());
         const el = renderer.domElement, W = el.width, H = el.height;
         if (angled) {
@@ -33632,6 +33644,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
           } finally {
             scene.background = bg;
             for (const k of put) k.visible = true;
+            unhide();
             window.brepscriptWake?.();
           }
           return { ok: true, png: url.split(",")[1], from, at: c.toArray().map((v) => Math.round(v * 100) / 100), span: half * 2,
@@ -33695,6 +33708,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
         } finally {
           scene.background = bg;
           for (const k of put) k.visible = true;
+          unhide();
           window.brepscriptWake?.();
         }
         const r2 = (v) => Math.round(v * 100) / 100;

@@ -358,6 +358,23 @@ export function createAssemblyView(ctx) {
     });
   }
 
+  // The meshes a focus names: part names, kit names, or a list of either.
+  function meshesFor(focus) {
+    if (focus == null || !active()) return null;
+    const want = new Set((Array.isArray(focus) ? focus : [focus]).map(String));
+    const out = [];
+    for (const m of modelGroup.children) {
+      const inst = partOf(m);
+      if (!inst || !m.geometry) continue;
+      if (want.has(inst.name) || (inst.spec?.kit && want.has(inst.spec.kit))) out.push(m);
+    }
+    if (!out.length) {
+      const kits = [...new Set(parts.map((q) => q.kit).filter(Boolean))];
+      throw new Error(`focus: no part or kit named ${[...want].join(", ")}; the parts are ${parts.map((q) => q.name).join(", ")}${kits.length ? `; the kits are ${kits.join(", ")}` : ""}`);
+    }
+    return out;
+  }
+
   async function render({
     preset = "studio", cutaway = false, width = 1600, height = 1200, background = "#ffffff", view = null, explode = null,
     from = null, focus = null, zoom = 1, isolate = false,
@@ -397,17 +414,12 @@ export function createAssemblyView(ctx) {
     // rest still in the picture where the frame takes them in. A toolhead on
     // a 600 mm rail was 80 pixels wide in a shot of "the model".
     let box = whole;
-    if (focus != null && active()) {
-      const want = new Set((Array.isArray(focus) ? focus : [focus]).map(String));
-      const b = new THREE.Box3();
-      for (const m of modelGroup.children) {
-        const inst = partOf(m);
-        if (!inst || !m.geometry) continue;
-        if (want.has(inst.name) || (inst.spec?.kit && want.has(inst.spec.kit))) b.union(new THREE.Box3().setFromObject(m));
-      }
-      if (b.isEmpty()) throw new Error(`focus: no part or kit named ${[...want].join(", ")}; the parts are ${parts.map((q) => q.name).join(", ")}`);
-      box = b;
-    }
+    const subject = meshesFor(focus) || modelGroup.children.filter((m) => m.isMesh && m.visible && m.geometry);
+    // Framed on each part's own box, not on the one box round all of them: a
+    // machine seen from a corner fills far less of the picture than the box
+    // it stands in, and the shot came out small with empty margins.
+    const boxes = subject.map((m) => new THREE.Box3().setFromObject(m)).filter((b) => !b.isEmpty());
+    if (focus != null && active()) { box = new THREE.Box3(); for (const b of boxes) box.union(b); }
     const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
     const r = Math.max(size.length() / 2, 1);
 
@@ -420,19 +432,27 @@ export function createAssemblyView(ctx) {
     if (fromDir) cam.up.set(0, Math.abs(dir.z) > 0.999 ? 1 : 0, Math.abs(dir.z) > 0.999 ? 0 : 1);
     let dist = r * 3;
     const corner = new THREE.Vector3();
-    for (let pass = 0; pass < 4; pass++) {
+    const camX = new THREE.Vector3(), camY = new THREE.Vector3(), camZ = new THREE.Vector3();
+    const frameOn = boxes.length ? boxes : [box];
+    for (let pass = 0; pass < 6; pass++) {
       cam.position.copy(c).addScaledVector(dir, dist);
       cam.lookAt(c);
       cam.near = Math.max(dist - r * 2, r / 100); cam.far = dist + r * 4;
       cam.updateProjectionMatrix();
       cam.updateMatrixWorld(true);
-      let ext = 0;
-      for (let i = 0; i < 8; i++) {
-        corner.set(i & 1 ? box.max.x : box.min.x, i & 2 ? box.max.y : box.min.y, i & 4 ? box.max.z : box.min.z).project(cam);
-        ext = Math.max(ext, Math.abs(corner.x), Math.abs(corner.y));
+      let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+      for (const b of frameOn) for (let i = 0; i < 8; i++) {
+        corner.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).project(cam);
+        x0 = Math.min(x0, corner.x); x1 = Math.max(x1, corner.x); y0 = Math.min(y0, corner.y); y1 = Math.max(y1, corner.y);
       }
-      if (!(ext > 0)) break;
-      dist *= ext * 1.12;
+      if (!(x1 > x0) || !(y1 > y0)) break;
+      // centre the picture on what is drawn (the middle of the box is not the
+      // middle of its picture in perspective), then close in
+      const halfH = Math.tan((cam.fov * Math.PI / 180) / 2) * dist, halfW = halfH * cam.aspect;
+      cam.matrixWorld.extractBasis(camX, camY, camZ);
+      c.addScaledVector(camX, (x0 + x1) / 2 * halfW).addScaledVector(camY, (y0 + y1) / 2 * halfH);
+      const ext = Math.max((x1 - x0) / 2, (y1 - y0) / 2);
+      dist *= ext * 1.08;
     }
     dist /= Math.max(0.2, Math.min(8, Number(zoom) || 1));
     const rw = Math.max(whole.getSize(new THREE.Vector3()).length(), r);
@@ -534,7 +554,7 @@ export function createAssemblyView(ctx) {
   }
 
   return {
-    update, attach, setExplode, setHidden, fit, exportParts, partDrawing, explodedDrawing, render, summary, clearClashes,
+    update, attach, setExplode, setHidden, fit, exportParts, partDrawing, explodedDrawing, render, meshesFor, summary, clearClashes,
     get active() { return active(); }, get parts() { return parts; }, get instances() { return instances; },
     get explode() { return explodeT; }, get hidden() { return hidden; }, get lastFit() { return lastFit; },
     get clashMeshes() { return clashGroup.children.filter((c) => c.isMesh).length; },

@@ -250,7 +250,7 @@ const server = http.createServer(async (req, res) => {
         out.bytes = out.svg.length;
         delete out.svg;
       }
-      if (cmd.action === "render" && out?.png && cmd.savePath) {
+      if ((cmd.action === "render" || cmd.action === "ruler_view") && out?.png && cmd.savePath) {
         try {
           const file = path.resolve(cmd.savePath);
           fs.mkdirSync(path.dirname(file), { recursive: true });
