@@ -195,7 +195,8 @@ async function inspectStep(file, { holes = false, exportDir = null, groups = nul
         if (axis !== "skew") { e.from = Math.min(e.from, fb.min[k]); e.to = Math.max(e.to, fb.max[k]); }
         cyl.set(key, e);
       }
-      row.round = [...cyl.values()].sort((p, q) => p.d - q.d).slice(0, 60);
+      // under 1.5 mm across is an edge blend or a belt tooth, not a hole or a pin
+      row.round = [...cyl.values()].filter((c) => c.d >= 1.5).sort((p, q) => p.d - q.d).slice(0, 80);
     }
     rows.push(row);
   }
