@@ -793,7 +793,8 @@ export function zHoles(shape) {
     if (!isHole) continue;
     const k = key(c0.x, c0.y, c0.r);
     const was = seen.get(k);
-    const bottom = circles.find((c) => c.z === z0);
+    // the rim nearest the low end (not an exact match: a turned shape's numbers carry rounding)
+    const bottom = circles.reduce((m, c) => (Math.abs(c.z - z0) < Math.abs(m.z - z0) ? c : m), circles[0]);
     if (was) {
       if (z0 < was.z0) { was.z0 = z0; was.floor = floorOf(bottom); }
       was.z1 = Math.max(was.z1, z1);
@@ -1426,8 +1427,50 @@ export async function curvedDrawingSVG(root, opts = {}) {
     }
   }
 
+  // ---- holes that do not run along Z ---------------------------------------
+  // The leaders above are for holes seen end on in the TOP view. A bracket
+  // printed on its side has its screw holes along X or Y, and its sheet used
+  // to say nothing about them at all. They are listed as notes: the size, how
+  // many, which view shows them end on, and where each one is in that view.
+  let sideHolesSVG = "";
+  if (opts.holes !== false && !(root?.kind === "group" && root.children?.length > 1)) {
+    const lines = [];
+    const along = (label, turned, back) => {
+      let hs = [];
+      try { hs = zHoles(turned); } catch { hs = []; }
+      const groups = new Map();
+      for (const h of hs) {
+        if (h.floor === "step") continue;
+        const k = `${(h.r * 2).toFixed(2)}|${h.floor === "thru" ? "T" : (h.z1 - h.z0).toFixed(2)}`;
+        if (!groups.has(k)) groups.set(k, { d: h.r * 2, thru: h.floor === "thru", depth: h.z1 - h.z0, at: [] });
+        groups.get(k).at.push(back(h.x, h.y));
+      }
+      for (const g of [...groups.values()].slice(0, 6)) {
+        const where = g.at.slice(0, 6).map((p) => `(${p.map((v) => fmt(v)).join(", ")})`).join(" ");
+        lines.push(`${label}: ${g.at.length > 1 ? `${g.at.length}× ` : ""}Ø${fmt(g.d)} ${g.thru ? "THRU" : `↧ ${fmt(g.depth)}`}  at ${where}${g.at.length > 6 ? " ..." : ""}`);
+      }
+    };
+    try {
+      // x -> z: a quarter turn about Y; the turned (x', y') is the model's (-z, y)
+      along("RIGHT view, holes along X, at (y, z)", shape.clone().rotate(-90, [0, 0, 0], [0, 1, 0]), (a, b) => [b, -a]);
+      // y -> z: a quarter turn about X; the turned (x', y') is the model's (x, -z)
+      along("FRONT view, holes along Y, at (x, z)", shape.clone().rotate(90, [0, 0, 0], [1, 0, 0]), (a, b) => [a, -b]);
+    } catch { /* a shape that will not turn: no notes, the views still show the holes */ }
+    if (lines.length) {
+      let y = ink.y1 + 54;
+      noteText(M, y, "HOLES", 13);
+      sideHolesSVG += `<text x="${M}" y="${y}" fill="${C.label}" font-family="monospace" font-size="13">HOLES</text>`;
+      for (const line of lines) {
+        y += 19;
+        noteText(M, y, line, 12);
+        sideHolesSVG += `\n  <text x="${M}" y="${y}" fill="${C.dimText}" font-family="monospace" font-size="12" xml:space="preserve">${line}</text>`;
+      }
+    }
+  }
+
   const dimensions = [
     explodedSVG,
+    sideHolesSVG,
     hDim(top, topX, topY + tH + 54, sizeX),      vDim(top, topX - 24, topY, sizeY),
     hDim(front, frontX, frontY + fH + 54, sizeX), vDim(front, frontX - 24, frontY, sizeZ),
     hDim(right, rightX, rightY + rH + 54, sizeY), vDim(right, rightX + rW + 24, rightY, sizeZ),

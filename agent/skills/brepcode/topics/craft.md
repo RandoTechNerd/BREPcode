@@ -12,6 +12,7 @@ A request states a need, not a specification. "A hook for my backpack" leaves yo
    - A single part is modelled in the pose it PRINTS in, bed face on z = 0, and you say in your answer how it is used. (An assembly shows the parts as used; each part is still modelled in its print pose.)
    - Check it from BELOW: in a view from underneath, every face you can see that is not lying on the bed is an overhang. Find each one and chamfer it, re-pose the part, or say plainly that it needs supports and why. For an assembly judge each part in its own print pose, not as assembled.
    - Walls in multiples of the 0.4 mm line: 1.2 thin and flexible, 1.6 light duty, 2.4 a good box wall, 3.2 and up for anything that carries load. Floors and lids 1.2 to 2. Keep one wall thickness through a part.
+   - The material changes the numbers a little. PLA: as written here. PETG: tougher and more flexible, strings a little, so a snap arm can be 20% thicker and holes want +0.3 not +0.2. ABS and ASA: shrink about 0.5%, warp on big flat parts (round the corners of the bed face, avoid long thin plates). TPU: bridges poorly, walls at least 1.6, no fine detail. Say which you assumed if they did not say.
    - Sizes of things that fit together, per side: 0.1 press fit, 0.2 snug slide, 0.3 easy slide (a lid, a drawer), 0.4 and up for anything that must move freely or was measured by hand. Holes print small: ready parts already allow for it, a plain cylinder hole for a 5 mm pin is 5.3.
 
 3. STRENGTH WHERE THE LOAD TURNS. A sharp inside corner is where printed parts crack.

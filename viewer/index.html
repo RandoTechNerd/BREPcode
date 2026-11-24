@@ -33761,6 +33761,41 @@ ${SC.describeSelectionContext(anchor)}` : "");
         if (!lastSolids.length) throw new Error("nothing built — set_code or build first");
         setStatus("busy", "Exporting parts…");
         const { meshOf: _m, ...dopts } = drawingOpts();
+        // ONE part, not an assembly: the same pack for it (STL, STEP, its
+        // drawing, a one-line parts.csv). It used to be refused, and the only
+        // way to a STEP was to wrap the model in assembly() for the export.
+        if (!asm.active) {
+          const stem = (safeModelName() || "part").replace(/[^A-Za-z0-9_.-]+/g, "_").replace(/^_+|_+$/g, "") || "part";
+          const enc = new TextEncoder();
+          const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
+          const files = [], skipped = [];
+          const stl = await exportSTL();
+          if (!stl) throw new Error("the kernel returned no mesh");
+          files.push({ name: `${stem}.stl`, bytes: enc.encode(stl) });
+          const size = modelSizeNow() || [0, 0, 0];
+          let stepName = "", drawName = "";
+          if (step !== false) {
+            try {
+              const curved = await getCurved(); await curved.loadReplicad();
+              const blob = await curved.curvedStepBlob(lastShape);
+              stepName = `${stem}.step`;
+              files.push({ name: stepName, bytes: new Uint8Array(await blob.arrayBuffer()) });
+            } catch (e) { skipped.push(`${stem}.step: ${String(e?.message || e).slice(0, 160)}`); }
+          }
+          if (drawings) {
+            try {
+              const curved = await getCurved(); await curved.loadReplicad();
+              const svg = await curved.curvedDrawingSVG(lastShape, { ...dopts, title: safeModelName(), size });
+              drawName = `${stem}-drawing.svg`;
+              files.push({ name: drawName, bytes: enc.encode(svg) });
+            } catch (e) { skipped.push(`${stem}-drawing.svg: ${String(e?.message || e).slice(0, 160)}`); }
+          }
+          const csv = `name,quantity,size_x_mm,size_y_mm,size_z_mm,volume_mm3,print,stl,step,source,buy,material,note,drawing,kit\n${stem},1,${size.map((v) => v.toFixed(2)).join(",")},,asis,${stem}.stl,${stepName},print,,${(dopts.material || "").replace(/,/g, " ")},,${drawName},\n`;
+          files.push({ name: "parts.csv", bytes: enc.encode(csv) });
+          setStatus("ok", "Exported the part for the assistant.");
+          return { ok: true, name: safeModelName(), single: true, parts: [{ name: stem, count: 1, size: size.map((v) => +v.toFixed(2)), stl: `${stem}.stl`, step: stepName, drawing: drawName }],
+            step: !!stepName, skipped, csv, files: files.map((f) => ({ name: f.name, base64: b64(f.bytes) })) };
+        }
         const r = await asm.exportParts({ step, drawings: drawings === "printed" || drawings === "all" ? drawings : !!drawings, drawingOpts: { ...dopts, title: safeModelName() },
           onProgress: (m) => setStatus("busy", `Exporting parts… ${m}`) });
         setStatus("ok", `Exported ${r.parts.length} parts for the assistant.`);
