@@ -674,6 +674,13 @@ self.onmessage = async ({ data, ports }) => {
               const out = { lane: r.lane, solids: r.solids, stats: r.stats };
               postPart(out, i);
               return out;
+            }, (e) => {
+              // say WHICH part the kernel refused: "boolean failed at (12, 3, 40)"
+              // on a 40-part machine left an assistant doing arithmetic to find it
+              if (e && e.refusal && !e.partTagged) {
+                try { e.message = `part ${i + 1} of ${pieces.length} (in the order the code lists them): ${e.message}`; e.partTagged = true; } catch { /* a frozen error: leave it */ }
+              }
+              throw e;
             })));
           const out = mergeOutputs(outs, performance.now() - t0, pieces);
           out.stats.hosts = Math.min(nativePorts.length, pieces.length);
@@ -684,7 +691,7 @@ self.onmessage = async ({ data, ports }) => {
           if (e.refusal) {
             if (engine === "split") throw e;
             nativeRefused = true;
-            fallback = String(e.message || e).slice(0, 300);
+            fallback = String(e.message || e).slice(0, 700);
             fallbackKind = "refused";
             trace(`native engine refused a part: ${fallback}`);
           } else if (!e.fromHost && nativePort) {
@@ -708,7 +715,7 @@ self.onmessage = async ({ data, ports }) => {
           if (e.refusal) {
             if (engine === "split") throw e;
             nativeRefused = true;
-            fallback = String(e.message || e).slice(0, 300);
+            fallback = String(e.message || e).slice(0, 700);
             fallbackKind = "refused";
             trace(`native engine refused: ${fallback}`);
           } else if (!e.fromHost && nativePort) {
@@ -863,7 +870,7 @@ self.onmessage = async ({ data, ports }) => {
           // also worth a JS attempt in auto mode, but is reported.
           if (e?.cancelled) throw e;             // the page moved on (the parts pool)
           if (engine === "split") throw e;
-          fallback = String(e?.message || e).slice(0, 300);
+          fallback = String(e?.message || e).slice(0, 700);
           fallbackKind = e === rustFailure ? "unavailable" : "refused";
           if (!(e instanceof EngineRefusal)) console.warn("[kw] split engine unavailable, using the JS kernel:", e);
           trace(`split engine refused: ${fallback}`);
