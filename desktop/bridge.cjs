@@ -40,7 +40,7 @@ const PORT = Number(process.env.BREPCODE_AGENT_PORT || 5757);
 // Long jobs get their own ceiling. A kernel build of a heavy part legitimately
 // runs for minutes and the default would report a timeout on a build that was
 // going perfectly well — the same mistake VidHelm's bridge made on exports.
-const LONG = new Set(["set_code", "edit_code", "build", "set_param", "get_stl", "catalog_find", "check_fit", "export_parts", "render", "chat_wait"]);
+const LONG = new Set(["set_code", "edit_code", "build", "set_param", "get_stl", "catalog_find", "check_fit", "export_parts", "render", "drawing", "chat_wait"]);
 const timeoutFor = (action) => (LONG.has(action) ? 10 * 60 * 1000 : 20000);
 
 let state = { listening: false, port: PORT, error: "" };
@@ -218,6 +218,20 @@ const server = http.createServer(async (req, res) => {
         } catch (e) { return send(res, 200, { error: `could not write ${cmd.savePath}: ${e.message}` }); }
       }
       if (cmd.action === "export_parts" && Array.isArray(out?.files)) return send(res, 200, await writeParts(cmd, out));
+      // drawing: the SVG is the deliverable and goes to disk; the reply keeps
+      // the picture of it and drops the (large) text
+      if (cmd.action === "drawing" && out?.svg) {
+        if (cmd.savePath) {
+          try {
+            const file = path.resolve(cmd.savePath);
+            fs.mkdirSync(path.dirname(file), { recursive: true });
+            fs.writeFileSync(file, out.svg);
+            out.saved = file;
+          } catch (e) { out.saveError = `could not write ${cmd.savePath}: ${e.message}`; }
+        }
+        out.bytes = out.svg.length;
+        delete out.svg;
+      }
       if (cmd.action === "render" && out?.png && cmd.savePath) {
         try {
           const file = path.resolve(cmd.savePath);

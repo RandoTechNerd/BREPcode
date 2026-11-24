@@ -3,7 +3,7 @@
 Several printed parts that go together (a box and its lid, a motor, a gearbox) are an ASSEMBLY, not one shape and not a group().
 
     return assembly({
-      name: { shape, color: "#rrggbb", count, place, print, finish, explode },
+      name: { shape, color: "#rrggbb", count, place, print, finish, explode, buy, material, note },
       ...
     });
 
@@ -24,4 +24,4 @@ return assembly({
 });
 ```
 
-Then, with the tools: get_state.assembly lists the parts. check_fit intersects every pair and reports each overlap in mm3 by name, painted red on screen: run it after every change and fix every clash before exporting. explode slides the parts apart to look inside. export_parts writes one STL per part in its print pose on the bed, plus parts.csv, and a STEP per part when the exact lane built it. render makes a white-studio product shot (metal, copper, matte, optional cutaway).
+Then, with the tools: get_state.assembly lists the parts. check_fit intersects every pair and reports each overlap in mm3 by name, painted red on screen: run it after every change and fix every clash before exporting. explode slides the parts apart to look inside. export_parts writes one STL per part in its print pose on the bed, plus parts.csv, and a STEP per part when the exact lane built it. With drawings: true it also writes a drawing sheet per part and the assembly drawing with its exploded view and parts list. A part with buy: "what to order" is a bought part: no STL, and the list says so; material: and note: go in the list too. render makes a white-studio product shot (each part's finish, optional cutaway); drawing returns the engineering sheet as a picture. For a machine built round bought parts: guide("project").

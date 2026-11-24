@@ -30,7 +30,19 @@ const FINISHES = {
   brass: { color: 0xc9a54a, metalness: 1, roughness: 0.3, tint: 0 },
   matte: { metalness: 0, roughness: 0.82, tint: 1 },
   gloss: { metalness: 0, roughness: 0.25, clearcoat: 0.6, tint: 1 },
+  // what a machine is actually made of, beyond bare metal and printed plastic.
+  // tint 1 keeps the part's own colour (anodising IS a colour).
+  anodised: { metalness: 0.85, roughness: 0.5, tint: 1 },
+  "black-oxide": { color: 0x23262b, metalness: 0.9, roughness: 0.55, tint: 0.1 },
+  plastic: { metalness: 0, roughness: 0.55, tint: 1 },
+  rubber: { metalness: 0, roughness: 0.97, tint: 1 },
+  silicone: { metalness: 0, roughness: 0.9, tint: 1, sheen: 0.4 },
+  // a tube or a cover you can see through: PTFE is milky, not clear
+  ptfe: { metalness: 0, roughness: 0.45, tint: 1, transmission: 0.55, thickness: 2, ior: 1.35 },
+  clear: { metalness: 0, roughness: 0.08, tint: 1, transmission: 0.92, thickness: 2, ior: 1.5 },
+  pcb: { metalness: 0.1, roughness: 0.6, tint: 1, clearcoat: 0.3 },
 };
+export const FINISH_NAMES = Object.keys(FINISHES);
 export const RENDER_PRESETS = ["studio", "metal", "copper", "matte"];
 
 export function createAssemblyView(ctx) {
@@ -63,7 +75,8 @@ export function createAssemblyView(ctx) {
       for (const id of inst.ids) owner.set(id, k);
       if (!byName.has(inst.name)) {
         const row = { name: inst.name, count: inst.count, color: inst.spec?.color ?? null,
-          finish: inst.spec?.finish ?? null, print: inst.spec?.print ?? "asis", first: k };
+          finish: inst.spec?.finish ?? null, print: inst.spec?.print ?? "asis", first: k,
+          buy: inst.spec?.buy ?? null, material: inst.spec?.material ?? null, note: inst.spec?.note ?? null };
         byName.set(inst.name, row);
         parts.push(row);
       }
@@ -194,7 +207,10 @@ export function createAssemblyView(ctx) {
   // into the part's own frame, turned by its print setting and stood on the
   // bed. STEP is only offered when the exact lane built the model, because
   // that is what makes a true-curve STEP the same part as the STL.
-  async function exportParts({ step = "auto", onProgress = null } = {}) {
+  // drawings: true adds a drawing sheet per part (<part>-drawing.svg, the part
+  // alone in its print pose) and one of the whole thing with its exploded view
+  // and parts list (assembly-drawing.svg). A bought part gets no STL.
+  async function exportParts({ step = "auto", drawings = false, drawingOpts = {}, onProgress = null } = {}) {
     need();
     const list = await soups();
     const exact = ctx.getEngine?.()?.engine === "exact";
@@ -207,8 +223,21 @@ export function createAssemblyView(ctx) {
       const posed = printPose(list[p.first], inst.world, p.print);
       const [mn, mx] = soupBounds(posed.soup);
       const row = { name: p.name, count: p.count, size: mn.map((v, k) => mx[k] - v), volume: soupVolume(posed.soup),
-        print: p.print, stl: `${stem}.stl`, step: "" };
-      files.push({ name: row.stl, bytes: soupToBinarySTL(posed.soup, `BREPcode part ${p.name}`) });
+        print: p.buy ? "" : p.print, stl: p.buy ? "" : `${stem}.stl`, step: "", buy: p.buy, material: p.material, note: p.note, drawing: "" };
+      if (!p.buy) files.push({ name: row.stl, bytes: soupToBinarySTL(posed.soup, `BREPcode part ${p.name}`) });
+      if (drawings && inst.spec?.shape) {
+        onProgress?.(`drawing of ${p.name}`);
+        try {
+          if (!curved) { curved = await ctx.getCurved(); await curved.loadReplicad(); }
+          const local = new THREE.Matrix4().copy(posed.matrix).multiply(new THREE.Matrix4().fromArray(inst.world));
+          const tris = Array.from(posed.soup);
+          const svg = await curved.curvedDrawingSVG({ __brepscript: true, kind: "group", children: [{ __brepscript: true, kind: "xform", matrix: local, child: inst.spec.shape,
+            asmPart: { name: p.name, index: 0, count: 1 } }] },
+            { ...drawingOpts, title: p.name, material: p.material || drawingOpts.material, size: row.size, exploded: false, meshOf: async () => tris });
+          row.drawing = `${stem}-drawing.svg`;
+          files.push({ name: row.drawing, bytes: new TextEncoder().encode(svg) });
+        } catch (e) { skipped.push(`${p.name}-drawing.svg: ${String(e?.message || e).slice(0, 160)}`); }
+      }
       if (wantStep && inst.spec?.shape) {
         onProgress?.(`STEP for ${p.name}`);
         try {
@@ -223,6 +252,15 @@ export function createAssemblyView(ctx) {
         } catch (e) { skipped.push(`${p.name}.step: ${String(e?.message || e).slice(0, 160)}`); }
       }
       rows.push(row);
+    }
+    if (drawings && ctx.getRoot?.()) {
+      onProgress?.("drawing of the assembly");
+      try {
+        if (!curved) { curved = await ctx.getCurved(); await curved.loadReplicad(); }
+        const svg = await curved.curvedDrawingSVG(ctx.getRoot(), { ...drawingOpts, title: drawingOpts.title || "assembly",
+          meshOf: async (node, i) => (list[i] ? Array.from(list[i]) : null) });
+        files.push({ name: "assembly-drawing.svg", bytes: new TextEncoder().encode(svg) });
+      } catch (e) { skipped.push(`assembly-drawing.svg: ${String(e?.message || e).slice(0, 160)}`); }
     }
     const csv = partsCSV(rows);
     files.push({ name: "parts.csv", bytes: new TextEncoder().encode(csv) });
@@ -243,6 +281,8 @@ export function createAssemblyView(ctx) {
     const color = f.color != null ? new THREE.Color(f.color).lerp(base, f.tint ?? 0) : base;
     return new THREE.MeshPhysicalMaterial({
       color, metalness: f.metalness, roughness: f.roughness, clearcoat: f.clearcoat || 0,
+      sheen: f.sheen || 0, transmission: f.transmission || 0, thickness: f.thickness || 0, ior: f.ior || 1.5,
+      transparent: !!f.transmission,
       clippingPlanes: planes, clipIntersection: true, side: THREE.FrontSide,
     });
   }
@@ -379,7 +419,8 @@ export function createAssemblyView(ctx) {
   function summary() {
     if (!active()) return null;
     return {
-      parts: parts.map((p) => ({ name: p.name, count: p.count, color: p.color, finish: p.finish, print: p.print })),
+      parts: parts.map((p) => ({ name: p.name, count: p.count, color: p.color, finish: p.finish, print: p.print,
+        ...(p.buy ? { buy: p.buy } : {}), ...(p.material ? { material: p.material } : {}), ...(p.note ? { note: p.note } : {}) })),
       copies: instances.length,
       explode: explodeT,
       hidden: [...hidden],

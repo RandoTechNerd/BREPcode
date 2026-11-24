@@ -182,7 +182,7 @@ WHEN A BUILD FAILS: status.kind is "err" and status.text says why. Fix that line
     a boolean is refused, or lane is "js"   two faces coincide or only graze. Overshoot the cutter, overlap the join by 0.5 mm, cut crossing cutters one at a time.
 A build can succeed and still be the wrong part. Check get_state's size against what was asked, then set_view and screenshot and LOOK before you say it is done.
 
-MORE, WHEN THE JOB NEEDS IT: guide("craft") how a professional designs the part: read it first. guide("reference") real sizes and trade rules by subject (screws, bearings, batteries, boards, brackets, vessels, holders and more): read the one for your subject before choosing a size from memory. guide("parts") every ready part and standard size. guide("assembly") several printed parts, fit checks, exports, renders. guide("exact") which verbs stay exact and how to keep a build fast. guide("organic") creatures and soft blends. guide("gears") machines with ratios. guide("sketch") building from a sketch, drawing or photo. guide("screen") changing what is already on screen: a catalog design, their code, a dropped STL or STEP. guide("selection") a spot the user right-clicked. guide("mesh") editing an imported STL, OBJ or 3MF. guide("chat") answering in the app's own chat.`;
+MORE, WHEN THE JOB NEEDS IT: guide("craft") how a professional designs the part: read it first. guide("reference") real sizes and trade rules by subject (screws, bearings, batteries, boards, brackets, vessels, holders and more): read the one for your subject before choosing a size from memory. guide("parts") every ready part and standard size. guide("assembly") several printed parts, fit checks, exports, renders. guide("exact") which verbs stay exact and how to keep a build fast. guide("organic") creatures and soft blends. guide("gears") machines with ratios. guide("sketch") building from a sketch, drawing or photo. guide("project") a machine or product round real bought parts: research, reference bodies, review against the real thing, the parts list and drawings. guide("screen") changing what is already on screen: a catalog design, their code, a dropped STL or STEP. guide("selection") a spot the user right-clicked. guide("mesh") editing an imported STL, OBJ or 3MF. guide("chat") answering in the app's own chat.`;
 
 const CRAFT = `Craft: the difference between a part that builds and a part someone would pay for.
 
@@ -403,7 +403,7 @@ return difference(
 const ASSEMBLY = `Several printed parts that go together (a box and its lid, a motor, a gearbox) are an ASSEMBLY, not one shape and not a group().
 
     return assembly({
-      name: { shape, color: "#rrggbb", count, place, print, finish, explode },
+      name: { shape, color: "#rrggbb", count, place, print, finish, explode, buy, material, note },
       ...
     });
 
@@ -424,7 +424,7 @@ return assembly({
 });
 \`\`\`
 
-Then, with the tools: get_state.assembly lists the parts. check_fit intersects every pair and reports each overlap in mm3 by name, painted red on screen: run it after every change and fix every clash before exporting. explode slides the parts apart to look inside. export_parts writes one STL per part in its print pose on the bed, plus parts.csv, and a STEP per part when the exact lane built it. render makes a white-studio product shot (metal, copper, matte, optional cutaway).`;
+Then, with the tools: get_state.assembly lists the parts. check_fit intersects every pair and reports each overlap in mm3 by name, painted red on screen: run it after every change and fix every clash before exporting. explode slides the parts apart to look inside. export_parts writes one STL per part in its print pose on the bed, plus parts.csv, and a STEP per part when the exact lane built it. With drawings: true it also writes a drawing sheet per part and the assembly drawing with its exploded view and parts list. A part with buy: "what to order" is a bought part: no STL, and the list says so; material: and note: go in the list too. render makes a white-studio product shot (each part's finish, optional cutaway); drawing returns the engineering sheet as a picture. For a machine built round bought parts: guide("project").`;
 
 const EXACT = `Build EXACT. BREPcode builds on an exact B-rep kernel: true planes, cylinders and cones, fast booleans, STEP with real curves. A model stays on it only while every step is exact. One mesh step turns the rest of that branch into triangles, and a step the kernel refuses drops the whole model to a slow fallback. get_state.engine.lane says which happened: "exact", "mesh" or "js". When get_state.exactAdvice is set, the model left the exact lane for an avoidable reason: rewrite it as that says, keeping every size.
 
@@ -525,6 +525,46 @@ Edit with edit_code, quoting the body's text exactly as the "old":
 Several spots: one request, applied at each. "A hole here and here" is two drills in one difference(); "between these" is the line from the first point to the second.
 After the edit look at it from the side the spot faces (set_view, screenshot) before answering. What is on screen decides what can be done at a spot: guide("screen").`;
 
+const PROJECT = `A PROJECT is more than a part: a machine or a product built round real things somebody buys (an extruder, a hotend, a motor, a rail, a board), with printed parts between them. What the user wants back is something they can build from: a model that matches the real hardware, a parts list, drawings and pictures. Four stages, and the order matters.
+
+1. RESEARCH BEFORE GEOMETRY. Every bought part is a real object with published sizes. Find them before writing a line.
+   - Read the maker's own page, its drawing, its installation manual and its CAD or GitHub page, with whatever web tools you have. A link or a page the user shared is the first thing to read, all of it. A picture they attached is evidence too: read every number written on it, and count what it shows (how many fans, how many screws, which side the cable leaves).
+   - Write what you found at the top of the code as a table in comments: the part, the dimension, the value, where it came from. Mark each one MAKER (published), MEASURED (someone measured it), TYPICAL (a standard part) or GUESS (your estimate, and from what). A GUESS goes in a const whose comment says "estimated" so it is one dial to correct.
+   - Never present a guess as a fact. If the mounting pattern, the nozzle offset or the overall size is not published, say so in your answer and say what to measure.
+   - Standard parts have standard sizes: guide("reference") lists what the app knows (screws, bearings, steppers, extrusions, rails, fans, boards). Use those numbers, not memory.
+
+2. MODEL THE BOUGHT PARTS AS WHAT THEY ARE. A bought part is drawn so that it is recognisable and so that things fit to it, not so that it could be manufactured.
+   - Right overall size, right mounting holes in the right places, right position of whatever something else touches or must clear (the nozzle tip, the filament inlet, the fan outlet, the connector).
+   - Then the features that make it look like itself, each as its own simple solid: a finned heat sink, a round motor with its square flange, a fan with its hub and frame, a knurled knob, a coloured sock on the nozzle, a tube with its coupler and collet. Six well-proportioned solids read as the product; one grey box does not.
+   - Do not invent internals nobody will see, and do not model a maker's logo or text.
+   - Give each its real colour and finish (below), and buy: "what to order" so the parts list says so. Say in the answer which of its dimensions are published and which you estimated.
+   - Small things matter to the person building it: a bowden tube is a 4 mm tube with a 2 mm bore that runs from a coupler to a coupler along a real curve (tube() through three or four points), a coupler has a hex body and a collet ring, a filament is a 1.75 mm rod inside the tube, a screw has a head.
+
+3. DESIGN THE PRINTED PARTS ROUND THEM, as guide("craft") says, using the real hole patterns and clearances from stage 1. Everything is one assembly(): guide("assembly").
+
+4. REVIEW AGAINST THE REAL THING, THEN DELIVER. Building is not the end of the job.
+   - Look: render (studio) from the front, the side and three-quarter, then drawing. For each bought part compare your picture with the maker's photograph or the user's picture, feature by feature: proportions, what is on which side, how many of each thing, colours. Write down every difference, fix the model with edit_code, and look again. Expect two or three rounds. A part that is the right size but the wrong shape is still wrong.
+   - Measure: get_state.size against the published envelope; check_fit must be clear except where parts are meant to press together; the distances that matter (nozzle tip to mount, hole spacing) read off ruler_view.
+   - Deliver: export_parts with drawings: true writes the folder (an STL and a STEP per printed part, a drawing per part, the assembly drawing with its exploded view and parts list, parts.csv with what to buy and what to print). Add two or three renders saved beside it. Look at the assembly drawing before you say it is done: the reply lists any labels that overlap.
+   - Say what is solid and what is not: which sizes came from the maker, which are estimates, and what the user should measure before printing.
+
+THE PARTS LIST comes from assembly() itself. Each part can say what it is:
+    name: { shape, color, finish, count, place,
+            buy: "Micro Swiss NG Revo direct drive, M3301",    // bought, not printed: no STL is written, the list says buy
+            material: "6061 aluminium, black anodised",         // or "PETG", "PTFE", "hardened steel"
+            note: "mounting holes estimated" }                  // one line for the list
+Name parts for what they are (extruder_motor, heat_sink, revo_nozzle, bowden_tube), one part per thing somebody would pick up. Hardware that comes many times is one part with count and place.
+
+HOW IT LOOKS is the finish, used by render's studio preset, and the colour:
+    aluminium, steel, metal, brass, copper     bare metals (the colour is the metal's own)
+    anodised                                   coloured aluminium: black "#1c1d20", red "#b3261e", blue "#1f4fa8", gold "#b08d2e"
+    black-oxide                                screws, shafts, hardened gears
+    plastic, matte, gloss                      moulded or printed parts in their colour
+    rubber, silicone                           belts, feet, a nozzle sock (often coloured)
+    ptfe                                       a milky translucent tube; clear for a window or a clear tube
+    pcb                                        a circuit board, usually "#0d5a2b" or "#1a1a1a"
+A brass nozzle is brass, a heater block is aluminium or copper, a heat break is steel, a fan is black plastic with a rubbery hub label, a motor is black with a bare steel shaft and an aluminium flange, a linear rail is steel with a steel block and coloured end caps, an extrusion is clear or black anodised aluminium.`;
+
 const SCREEN = `WHAT IS ON SCREEN decides how you change it. get_state tells you: read it before every request, because the user may have opened, dropped or typed something since you last looked.
 
     get_state.screen.kind   what kind of model it is (below), with screen.how: one line on how that kind is changed
@@ -622,6 +662,7 @@ export const TOPICS = {
   organic: { title: "Creatures and soft blends", when: "an animal, a mascot, anything fleshy", text: ORGANIC },
   gears: { title: "Gears and machines", when: "anything with a ratio or teeth", text: GEARS },
   sketch: { title: "From a sketch, drawing or photo", when: "they show you a picture of the part", text: SKETCH },
+  project: { title: "A project round real parts", when: "a machine or product that uses bought parts (an extruder, a motor, a rail, a board), or anything researched from a maker's page, a link or a photo", text: PROJECT },
   screen: { title: "What is on screen, and how to change it", when: "ALWAYS before changing a model that is already there: a catalog design, their code, an STL or STEP they dropped", text: SCREEN },
   selection: { title: "A spot the user right-clicked", when: "get_state.selection is set", text: SELECTION },
   mesh: { title: "Editing an imported mesh", when: "get_state.imports is not empty, or the code calls importedMesh()", text: MESH },

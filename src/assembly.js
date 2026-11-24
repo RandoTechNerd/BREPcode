@@ -100,8 +100,14 @@ export function assembly(parts, opts = {}) {
     printMatrix(spec.print);              // a bad print value fails here, at the line that wrote it
     // what the page needs about the part, riding on every copy (in-page only:
     // the kernel history never sees it)
+    // buy: what to order instead of printing it ("608 bearing", "Bondtech INDX
+    // Smart Head, bondtech.se"); material: what it is made of; note: one line
+    // for the parts list. A bought part is drawn and checked for fit like any
+    // other, and export_parts writes no STL for it.
     const part = { shape, color: spec.color ?? null, finish: spec.finish ?? null,
-      print: spec.print ?? "asis", explode: spec.explode ?? null };
+      print: spec.print ?? "asis", explode: spec.explode ?? null,
+      buy: spec.buy ? String(spec.buy) : null, material: spec.material ? String(spec.material) : null,
+      note: spec.note ? String(spec.note) : null };
     for (let i = 0; i < count; i++) {
       const matrix = placeMatrix(spec.place, shape, i, name);
       children.push({
@@ -114,6 +120,7 @@ export function assembly(parts, opts = {}) {
     table.push({
       name, count, color: spec.color ?? null, finish: spec.finish ?? null,
       print: spec.print ?? "asis", explode: spec.explode ?? null, shape,
+      buy: part.buy, material: part.material, note: part.note,
     });
   }
   if (!children.length) throw new Error("assembly() needs at least one part");
@@ -235,9 +242,12 @@ export function soupToBinarySTL(soup, header = "BREPcode part") {
 
 const csvCell = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '""')}"` : String(v));
 export function partsCSV(rows) {
-  const head = ["name", "quantity", "size_x_mm", "size_y_mm", "size_z_mm", "volume_mm3", "print", "stl", "step"];
+  // the columns after "step" came later (bought parts, materials): they are
+  // at the end so a sheet made from the older file still lines up
+  const head = ["name", "quantity", "size_x_mm", "size_y_mm", "size_z_mm", "volume_mm3", "print", "stl", "step", "source", "buy", "material", "note", "drawing"];
   const lines = rows.map((r) => [r.name, r.count, ...r.size.map((v) => v.toFixed(2)), r.volume.toFixed(1),
-    Array.isArray(r.print) ? r.print.join(" ") : r.print, r.stl || "", r.step || ""].map(csvCell).join(","));
+    Array.isArray(r.print) ? r.print.join(" ") : r.print, r.stl || "", r.step || "",
+    r.buy ? "buy" : "print", r.buy || "", r.material || "", r.note || "", r.drawing || ""].map(csvCell).join(","));
   return [head.join(","), ...lines].join("\n") + "\n";
 }
 

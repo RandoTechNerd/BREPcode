@@ -776,6 +776,12 @@ async function explodedParts(r, copies, isAssembly, meshOf) {
   return { shape: r.makeCompound(moved), parts };
 }
 
+/** The pairs of labels that collide on a sheet curvedDrawingSVG made: [] when it reads cleanly. */
+export function drawingTextOverlaps(svg) {
+  const t = /data-overlaps="([^"]*)"/.exec(String(svg || ""))?.[1] || "";
+  return t ? t.split("; ") : [];
+}
+
 export async function curvedDrawingSVG(root, opts = {}) {
   const r = await loadReplicad();
   const notes = [];
@@ -913,10 +919,14 @@ export async function curvedDrawingSVG(root, opts = {}) {
   };
   const noteBox = (x, y, w, h) => { note(x, y); note(x + w, y + h); };
   // anchor: -1 start, 0 middle, 1 end
+  // Every label's box is also kept, so the sheet can say whether any two of
+  // them landed on top of each other (data-overlaps, drawingTextOverlaps()).
+  const labels = [];
   const noteText = (x, y, str, size, anchor = -1) => {
     const w = String(str).length * size * 0.62;
     const left = anchor === 0 ? x - w / 2 : anchor === 1 ? x - w : x;
     noteBox(left, y - size, w, size * 1.35);
+    labels.push({ t: String(str), x0: left, y0: y - size, x1: left + w, y1: y + size * 0.35 });
   };
 
   // place a view's own-coordinate paths at a sheet position, at scale `sc`
@@ -953,7 +963,8 @@ export async function curvedDrawingSVG(root, opts = {}) {
     // rotated -90, so the text's LENGTH runs up the page and its height runs
     // across it — the box is the other way round from a horizontal one.
     noteBox(px - 9 - 12, py + h / 2 - String(mm(value)).length * 12 * 0.31, 14,
-      String(mm(value)).length * 12 * 0.62), `
+      String(mm(value)).length * 12 * 0.62),
+    labels.push({ t: String(mm(value)), x0: px - 21, y0: py + h / 2 - String(mm(value)).length * 12 * 0.31, x1: px - 7, y1: py + h / 2 + String(mm(value)).length * 12 * 0.31 }), `
   <g ${DIM_G}>
     <line x1="${px - 5}" y1="${py}" x2="${px + 7}" y2="${py}"/>
     <line x1="${px - 5}" y1="${py + h}" x2="${px + 7}" y2="${py + h}"/>
@@ -1214,8 +1225,14 @@ export async function curvedDrawingSVG(root, opts = {}) {
   // were laid out with, and the whole assembly lands inside the border. The
   // title block is drawn OUTSIDE that group because it is anchored to the
   // sheet's own corner, not to the drawing.
+  // labels that share ground (a pixel of slack: neighbours may touch)
+  const clash = [];
+  for (let i = 0; i < labels.length; i++) for (let j = i + 1; j < labels.length; j++) {
+    const a = labels[i], b = labels[j];
+    if (a.x0 < b.x1 - 1 && b.x0 < a.x1 - 1 && a.y0 < b.y1 - 1 && b.y0 < a.y1 - 1) clash.push(`${a.t} / ${b.t}`);
+  }
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sheetW.toFixed(0)} ${sheetH.toFixed(0)}" width="${sheetW.toFixed(0)}" height="${sheetH.toFixed(0)}" data-ink="${
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sheetW.toFixed(0)} ${sheetH.toFixed(0)}" width="${sheetW.toFixed(0)}" height="${sheetH.toFixed(0)}" data-overlaps="${clash.join("; ").replace(/[<&>"]/g, "")}" data-ink="${
     [ink.x0 + shiftX, ink.y0 + shiftY, ink.x1 + shiftX, ink.y1 + shiftY].map((n) => n.toFixed(1)).join(" ")}">
   <rect x="0" y="0" width="${sheetW.toFixed(0)}" height="${sheetH.toFixed(0)}" fill="${C.bg}"/>
   <rect x="${M / 2}" y="${M / 2}" width="${sheetW - M}" height="${sheetH - M}" fill="none" stroke="${C.border}" stroke-width="2"/>

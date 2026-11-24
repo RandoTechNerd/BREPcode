@@ -22,7 +22,7 @@ writeFileSync(loaderPath, loaderSrc);
 const require = createRequire(import.meta.url);
 const replicad = await import("replicad");
 replicad.setOC(await require(loaderPath)({ locateFile: () => "node_modules/replicad-opencascadejs/src/replicad_single.wasm" }));
-const { _setReplicad, curvedDrawingSVG } = await import("../viewer/curved.js");
+const { _setReplicad, curvedDrawingSVG, drawingTextOverlaps } = await import("../viewer/curved.js");
 _setReplicad(replicad);
 
 const dsl = await import("../index.js");
@@ -48,7 +48,9 @@ for (const file of files) {
     const out = file.replace(/\.js$/, "") + "-drawing";
     writeFileSync(out + ".svg", svg);
     await sharp(Buffer.from(svg), { density: 110 }).png().toFile(out + ".png");
-    console.log(`ok    ${title}  ${Math.round(performance.now() - t0)} ms  ${out}.png`);
+    const over = drawingTextOverlaps(svg);
+    console.log(`ok    ${title}  ${Math.round(performance.now() - t0)} ms  ${out}.png${over.length ? `
+      LABELS OVERLAP: ${over.join("; ")}` : ""}`);
   } catch (e) {
     console.log(`FAIL  ${file}  ${String(e?.message || e).slice(0, 300)}`);
   }
