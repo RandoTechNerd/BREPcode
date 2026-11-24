@@ -1303,12 +1303,21 @@ export async function curvedDrawingSVG(root, opts = {}) {
   // clear of the shape along the edge's own perpendicular (outward is decided
   // by which side of it the model's centre falls on, so it works for any
   // proportions rather than relying on hand-picked offsets).
-  const isoDim = (from3, to3, value, gap = 22) => {
+  // far: which end is AWAY from the corner the three dimensions share ("a" or
+  // "b"). outside: the number goes past that end, in line with the dimension
+  // line, instead of at its middle. On a small part the three numbers at the
+  // middles of three short lines sat almost on top of each other at the shared
+  // corner (a 48 x 46 base: "48.0" and "46.0" a few millimetres apart).
+  const isoTextHalf = (value) => String(mm(value)).length * 12 * 0.31 + 2;
+  const isoDim = (from3, to3, value, { gap = 22, far = "b", outside = false } = {}) => {
     const a = isoSheet(from3), b = isoSheet(to3);
     let dx = b[0] - a[0], dy = b[1] - a[1];
     const len = Math.hypot(dx, dy);
     if (len < 1) return "";
     dx /= len; dy /= len;
+    const half = isoTextHalf(value);
+    // a line too short to hold its number between the arrowheads: outside too
+    if (len < half * 2 + 20) outside = true;
     let nx = -dy, ny = dx;                       // perpendicular
     const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
     if ((mid[0] + nx - centre2[0]) ** 2 + (mid[1] + ny - centre2[1]) ** 2
@@ -1319,8 +1328,16 @@ export async function curvedDrawingSVG(root, opts = {}) {
     let deg = (Math.atan2(dy, dx) * 180) / Math.PI;
     let flip = 1;
     if (deg > 90 || deg < -90) { deg += 180; flip = -1; }
-    const tx = (A[0] + B[0]) / 2 + nx * 9 * flip;
-    const ty = (A[1] + B[1]) / 2 + ny * 9 * flip;
+    const F = far === "a" ? A : B, sgn = far === "a" ? -1 : 1;
+    // outside: centred half its length plus a gap past the far arrowhead, on
+    // the line itself (it reads as the line carrying on into the number)
+    // the glyphs stand on the anchor and rise along "up" of the turned text:
+    // when that points back at the part the number needs its own height more
+    // room, or it sits on the dimension line
+    const rad = deg * Math.PI / 180, ux = Math.sin(rad), uy = -Math.cos(rad);
+    const off = ux * nx + uy * ny < 0 ? 19 : 8;
+    const tx = outside ? F[0] + dx * sgn * (half + 9) - ux * 4 : (A[0] + B[0]) / 2 + nx * off;
+    const ty = outside ? F[1] + dy * sgn * (half + 9) - uy * 4 : (A[1] + B[1]) / 2 + ny * off;
     // These run along the projected axes, so they point in six different
     // directions depending on the part — which is exactly why they were the
     // ones falling off the sheet. Both ends, both witness lines and the text.
@@ -1345,10 +1362,19 @@ export async function curvedDrawingSVG(root, opts = {}) {
   // Dimension the three silhouette edges that meet at the lowest corner, which
   // is where a reader expects them on an isometric.
   const [x0, y0, z0] = bmin, [x1, y1, z1] = bmax;
+  // X and Y meet at the front right corner: when their numbers, each at the
+  // middle of its line, would be nearer than their own lengths plus a clear
+  // gap, both go outside their far ends, where they are the full width of the
+  // view apart. Z is kept clear of Y the same way.
+  const lenOn = (p, q) => { const a = isoSheet(p), b = isoSheet(q); return Math.hypot(b[0] - a[0], b[1] - a[1]); };
+  const lx = lenOn([x0, y0, z0], [x1, y0, z0]), ly = lenOn([x1, y0, z0], [x1, y1, z0]), lz = lenOn([x1, y1, z0], [x1, y1, z1]);
+  // the two middles are (lx + ly) / 2 apart along lines 120 degrees apart: about 0.87 of that
+  const crowdXY = (lx + ly) / 2 * 0.87 < isoTextHalf(sizeX) + isoTextHalf(sizeY) + 26;
+  const crowdZ = (ly + lz) / 2 * 0.87 < isoTextHalf(sizeY) + isoTextHalf(sizeZ) + 26;
   const isoDims = [
-    isoDim([x0, y0, z0], [x1, y0, z0], sizeX),   // the front bottom edge, runs along X (down to the right)
-    isoDim([x1, y0, z0], [x1, y1, z0], sizeY),   // the right bottom edge, runs along Y (up to the right)
-    isoDim([x1, y1, z0], [x1, y1, z1], sizeZ),   // the vertical edge on the right
+    isoDim([x0, y0, z0], [x1, y0, z0], sizeX, { far: "a", outside: crowdXY }),   // the front bottom edge, runs along X (down to the right)
+    isoDim([x1, y0, z0], [x1, y1, z0], sizeY, { far: crowdXY ? "b" : "a", outside: crowdXY }),   // the right bottom edge, runs along Y (up to the right)
+    isoDim([x1, y1, z0], [x1, y1, z1], sizeZ, { far: "b", outside: crowdZ }),   // the vertical edge on the right
   ].join("\n");
 
   // Rendered here rather than in the template: calling view() is what reports
