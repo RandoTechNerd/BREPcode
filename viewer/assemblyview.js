@@ -543,8 +543,17 @@ export function createAssemblyView(ctx) {
 
   function summary() {
     if (!active()) return null;
+    // triangles per part (all its copies): which part makes the model heavy
+    // is otherwise a guess, and one helical tube can be half of the total
+    const tris = new Map();
+    for (const m of modelGroup.children) {
+      const inst = partOf(m);
+      if (!inst || !m.geometry) continue;
+      const n = m.geometry.index ? m.geometry.index.count / 3 : (m.geometry.attributes.position?.count || 0) / 3;
+      tris.set(inst.name, (tris.get(inst.name) || 0) + Math.round(n));
+    }
     return {
-      parts: parts.map((p) => ({ name: p.name, count: p.count, color: p.color, finish: p.finish, print: p.print,
+      parts: parts.map((p) => ({ name: p.name, count: p.count, triangles: tris.get(p.name) || 0, color: p.color, finish: p.finish, print: p.print,
         ...(p.buy ? { buy: p.buy } : {}), ...(p.material ? { material: p.material } : {}), ...(p.note ? { note: p.note } : {}), ...(p.kit ? { kit: p.kit } : {}) })),
       copies: instances.length,
       explode: explodeT,

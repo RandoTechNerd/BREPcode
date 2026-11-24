@@ -70,27 +70,57 @@ function windowNow() {
 // overdue job is remembered: until it comes back, a new command is answered at
 // once with what the app is busy with and for how long.
 let stuck = null;                   // { action, since } of a job past its ceiling
+let running = null;                 // { action, since } of the job in the page now
+
+// cancel: the one way to stop a job. A kernel call cannot be interrupted, so
+// the page's process is ended and the page loaded again; the editor's code
+// comes back from autosave and is built on load. Asked for by name only
+// (never done on a timeout): a slow job that is going well must not be shot.
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+async function cancel() {
+  const win = windowNow();
+  if (!win) return { error: "the BREPcode window is not open" };
+  const job = stuck || running;
+  if (!job) return { ok: true, cancelled: null, note: "Nothing was running: the app is free." };
+  const seconds = Math.round((Date.now() - job.since) / 1000);
+  const wc = win.webContents;
+  const loaded = new Promise((r) => wc.once("did-finish-load", r));
+  try { wc.forcefullyCrashRenderer(); } catch { /* already gone */ }
+  wc.reload();
+  await Promise.race([loaded, pause(30000)]);
+  stuck = null; running = null;
+  let ready = false;
+  for (let i = 0; i < 90 && !ready; i++) {
+    try { ready = !!(await Promise.race([wc.executeJavaScript("!!window.__brepAgent", true), pause(1500)])); } catch { ready = false; }
+    if (!ready) await pause(500);
+  }
+  return ready
+    ? { ok: true, cancelled: job.action, seconds, note: `"${job.action}" was stopped after ${seconds}s by reloading the app's page. The editor keeps its code and builds it again on load: call get_state and check the code is the one you expect before going on (send it again with set_code if it is an older one). Do not repeat the same call: ask for less (one part or one kit).` }
+    : { error: `"${job.action}" was stopped, but the app's page did not come back within a minute. The person has to close and reopen BREPcode.`, cancelled: job.action, seconds };
+}
+
 function ask(cmd) {
   const win = windowNow();
   if (!win) return Promise.resolve({ error: "the BREPcode window is not open" });
   if (stuck) {
     const s = Math.round((Date.now() - stuck.since) / 1000);
-    return Promise.resolve({ error: `the app is still busy with "${stuck.action}", started ${s}s ago, and cannot take "${cmd.action}" until that finishes. Do not send it again. screenshot still works and shows the progress bar. If it never finishes, the person has to close and reopen BREPcode; then build something smaller (one part or one kit, not the whole model).`, busy: { action: stuck.action, seconds: s } });
+    return Promise.resolve({ error: `the app is still busy with "${stuck.action}", started ${s}s ago, and cannot take "${cmd.action}" until that finishes. Do not send it again. screenshot still works and shows the progress bar. If it will clearly never finish, cancel stops it (the app's page is reloaded, the code is kept); then ask for something smaller (one part or one kit, not the whole model).`, busy: { action: stuck.action, seconds: s } });
   }
   const js = `window.__brepAgent
     ? window.__brepAgent.run(${JSON.stringify(cmd)})
     : { error: "this BREPcode build has no agent surface — rebuild the app" }`;
   const mine = { action: cmd.action, since: Date.now() };
+  if (cmd.action !== "chat_wait") running = mine;
   const job = win.webContents.executeJavaScript(js, true).catch((e) => ({ error: String(e?.message || e) }));
   // settled is what keeps a job that ANSWERED from being marked stuck when
   // its ceiling timer fires later (the first version left the timer running,
   // and the app locked itself 20 s after any command)
   let settled = false, timer = null;
-  job.then(() => { settled = true; clearTimeout(timer); if (stuck === mine) stuck = null; });
+  job.then(() => { settled = true; clearTimeout(timer); if (stuck === mine) stuck = null; if (running === mine) running = null; });
   return Promise.race([
     job,
     new Promise((r) => timer = setTimeout(
-      () => { if (settled) return; if (cmd.action !== "chat_wait") stuck = mine; r({ error: `the app did not answer "${cmd.action}" within ${timeoutFor(cmd.action) / 1000}s. It has NOT stopped: the job is still running and nothing can cancel it from here, so do not send it again. Take a screenshot to see its progress bar.`, busy: { action: cmd.action, seconds: Math.round(timeoutFor(cmd.action) / 1000) } }); },
+      () => { if (settled) return; if (cmd.action !== "chat_wait") stuck = mine; r({ error: `the app did not answer "${cmd.action}" within ${timeoutFor(cmd.action) / 1000}s. It has NOT stopped: the job is still running, so do not send it again. Take a screenshot to see its progress bar; cancel stops it if it will clearly never finish.`, busy: { action: cmd.action, seconds: Math.round(timeoutFor(cmd.action) / 1000) } }); },
       timeoutFor(cmd.action))),
   ]);
 }
@@ -209,6 +239,7 @@ const server = http.createServer(async (req, res) => {
         }
         cmd = { ...cmd, images }; delete cmd.imagePaths;
       }
+      if (cmd.action === "cancel") return send(res, 200, await cancel());
       const out = await ask(cmd);
       // chat_wait with saveDir: the pictures the user attached are written
       // there and the reply carries their paths instead of the bytes.
