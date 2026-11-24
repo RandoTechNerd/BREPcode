@@ -322,6 +322,28 @@ console.log("\na model in several parts\n");
   try { await buildCurved(tooMuch); } catch (e) { strict = e.message; }
   check("a STEP export of the same chamfer still fails loudly", /chamfer failed/.test(strict), strict);
 
+  // A machine in many parts gets its exploded view as a page of its own, and
+  // a kit (parts bought as one thing) is one item there and has its own page.
+  const { explodedSheetSVG, kitsOf, drawingTextOverlaps } = await import("../viewer/curved.js");
+  const many = {};
+  for (let i = 0; i < 20; i++) many[`block_${i}`] = { shape: cube([8, 8, 8]), place: { translate: [i * 9, 0, 0] }, ...(i < 5 ? { kit: "left end", buy: i === 0 ? "Left end kit" : null } : {}) };
+  const machine = assembly(many);
+  const three = await curvedDrawingSVG(machine, { title: "machine" });
+  check("past a dozen items the three-view sheet leaves the exploded view to its own page", !three.includes(">EXPLODED<") && three.includes(">ISOMETRIC<"));
+  check("no labels collide on it", drawingTextOverlaps(three).length === 0, drawingTextOverlaps(three).join("; "));
+  check("the kits are found", kitsOf(machine).join() === "left end");
+  const sheet = await explodedSheetSVG(machine, { title: "machine" });
+  const balloons = (t) => (t.match(/<circle[^>]*r="13"/g) || []).length;
+  check("the exploded sheet has one balloon per item: 15 parts and the kit", !!sheet && balloons(sheet) === 16 && /data-parts="16"/.test(sheet), sheet ? String(balloons(sheet)) : "no sheet");
+  check("...and lists the kit as one line with its piece count", />left end  \(5 pieces\)</.test(sheet));
+  const kitPage = await explodedSheetSVG(machine, { title: "machine", kit: "left end" });
+  check("a kit's own page numbers each of its parts", !!kitPage && balloons(kitPage) === 5 && />block_0</.test(kitPage) && />buy: Left end kit</.test(kitPage) && /LEFT END: EXPLODED/.test(kitPage));
+  check("balloons on a side never share a spot", (() => {
+    const pts = [...sheet.matchAll(/<circle cx="([\d.]+)" cy="([\d.]+)" r="13"/g)].map((m) => [+m[1], +m[2]]);
+    return pts.every((a, i) => pts.every((b, j) => i === j || a[0] !== b[0] || Math.abs(a[1] - b[1]) >= 26));
+  })());
+  check("a single part has no exploded sheet", (await explodedSheetSVG(box, {})) === null);
+
   const off = await curvedDrawingSVG(asm, { exploded: false });
   check("exploded: false leaves it off", !off.includes(">EXPLODED<"));
 }

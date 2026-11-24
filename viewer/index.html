@@ -33776,7 +33776,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
       // views, the isometric and, for a model in parts, the exploded view
       // with its parts list. Returned as SVG text and as a picture of it, so
       // the assistant can LOOK at what it is about to hand over.
-      async drawing({ part = "", style = "", standard = "", units = "", exploded = true, holes = true, width = 2000 } = {}) {
+      async drawing({ part = "", sheet = "", kit = "", style = "", standard = "", units = "", exploded = true, holes = true, width = 2000 } = {}) {
         if (!lastShape || !lastSolids.length) throw new Error("nothing built — set_code or build first");
         setStatus("busy", "Projecting the engineering drawing…");
         const curved = await getCurved();
@@ -33786,8 +33786,12 @@ ${SC.describeSelectionContext(anchor)}` : "");
         const o = drawingOpts();
         const pick = { ...(style ? { style } : {}), ...(standard ? { standard } : {}), ...(units ? { units } : {}) };
         // part: one part alone, in its print pose (its own sheet, with its hole callouts)
+        // sheet: "exploded" is the page of the whole thing taken apart; kit:
+        // the page for one bought assembly
         const svg = part
           ? await asm.partDrawing(String(part), { ...o, ...pick, holes })
+          : sheet === "exploded" || kit
+          ? await asm.explodedDrawing(kit ? String(kit) : null, { ...o, ...pick, title: safeModelName() })
           : await curved.curvedDrawingSVG(lastShape, { ...o, title: safeModelName(), size: dims, ...pick, exploded, holes });
         const [, , sw, sh] = (/viewBox="([^"]+)"/.exec(svg)?.[1] || "0 0 1000 700").split(/\s+/).map(Number);
         const w = Math.max(600, Math.min(4000, Math.round(width))), h = Math.round((w * sh) / sw);
@@ -33801,7 +33805,8 @@ ${SC.describeSelectionContext(anchor)}` : "");
         } catch { /* the SVG is still the drawing; only the preview is missing */ }
         setStatus("ok", "Drawing ready.");
         return { ok: true, name: safeModelName(), svg, png, sheet: [sw, sh],
-          part: part || null,
+          part: part || null, sheet: kit ? `kit: ${kit}` : sheet === "exploded" ? "exploded" : part ? "part" : "views",
+          kits: curved.kitsOf && lastShape ? curved.kitsOf(lastShape) : [],
           projection: /First-angle/.test(svg) ? "first-angle (ISO)" : "third-angle (ANSI)",
           approximate: /data-approximate="([^"]*)"/.exec(svg)?.[1] || null,
           overlaps: curved.drawingTextOverlaps ? curved.drawingTextOverlaps(svg) : [] };

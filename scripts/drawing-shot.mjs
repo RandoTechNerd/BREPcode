@@ -22,7 +22,7 @@ writeFileSync(loaderPath, loaderSrc);
 const require = createRequire(import.meta.url);
 const replicad = await import("replicad");
 replicad.setOC(await require(loaderPath)({ locateFile: () => "node_modules/replicad-opencascadejs/src/replicad_single.wasm" }));
-const { _setReplicad, curvedDrawingSVG, drawingTextOverlaps } = await import("../viewer/curved.js");
+const { _setReplicad, curvedDrawingSVG, drawingTextOverlaps, explodedSheetSVG, kitsOf } = await import("../viewer/curved.js");
 _setReplicad(replicad);
 
 const dsl = await import("../index.js");
@@ -48,6 +48,15 @@ for (const file of files) {
     const out = file.replace(/\.js$/, "") + "-drawing";
     writeFileSync(out + ".svg", svg);
     await sharp(Buffer.from(svg), { density: 110 }).png().toFile(out + ".png");
+    // the exploded sheet, and one per kit: the other pages of the set
+    for (const kit of [null, ...kitsOf(shape)]) {
+      const ex = await explodedSheetSVG(shape, { title, style: opt.style, meshOf, kit });
+      if (!ex) continue;
+      const name = out.replace(/-drawing$/, "") + (kit ? `-kit-${kit.replace(/[^A-Za-z0-9]+/g, "_")}` : "") + "-exploded";
+      writeFileSync(name + ".svg", ex);
+      await sharp(Buffer.from(ex), { density: 110 }).png().toFile(name + ".png");
+      console.log(`      + ${name}.png`);
+    }
     const over = drawingTextOverlaps(svg);
     console.log(`ok    ${title}  ${Math.round(performance.now() - t0)} ms  ${out}.png${over.length ? `
       LABELS OVERLAP: ${over.join("; ")}` : ""}`);

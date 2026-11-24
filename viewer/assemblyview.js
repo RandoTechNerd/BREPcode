@@ -265,6 +265,16 @@ export function createAssemblyView(ctx) {
           meshOf: async (node, i) => (list[i] ? Array.from(list[i]) : null) });
         files.push({ name: "assembly-drawing.svg", bytes: new TextEncoder().encode(svg) });
       } catch (e) { skipped.push(`assembly-drawing.svg: ${String(e?.message || e).slice(0, 160)}`); }
+      // the other pages of the set: the exploded sheet, and one for each kit
+      const meshOf = async (node, i) => (list[i] ? Array.from(list[i]) : null);
+      for (const kit of [null, ...(curved.kitsOf ? curved.kitsOf(ctx.getRoot()) : [])]) {
+        const name = kit ? `kit-${fileStem(kit)}-exploded.svg` : "assembly-exploded.svg";
+        onProgress?.(kit ? `exploded view of ${kit}` : "exploded view");
+        try {
+          const svg = curved.explodedSheetSVG ? await curved.explodedSheetSVG(ctx.getRoot(), { ...drawingOpts, title: drawingOpts.title || "assembly", meshOf, kit }) : null;
+          if (svg) files.push({ name, bytes: new TextEncoder().encode(svg) });
+        } catch (e) { skipped.push(`${name}: ${String(e?.message || e).slice(0, 160)}`); }
+      }
     }
     const csv = partsCSV(rows);
     files.push({ name: "parts.csv", bytes: new TextEncoder().encode(csv) });
@@ -276,6 +286,18 @@ export function createAssemblyView(ctx) {
 
   // The drawing of ONE part alone, in its print pose: what export_parts
   // writes as <part>-drawing.svg, for looking at before exporting.
+  // The exploded sheet of the whole model, or of one kit.
+  async function explodedDrawing(kit, drawingOpts = {}) {
+    need();
+    const list = await soups();
+    const curved = await ctx.getCurved(); await curved.loadReplicad();
+    const kits = curved.kitsOf(ctx.getRoot());
+    if (kit && !kits.includes(kit)) throw new Error(`no kit named "${kit}": ${kits.length ? `the kits are ${kits.join(", ")}` : "no part has a kit: name"}`);
+    const svg = await curved.explodedSheetSVG(ctx.getRoot(), { ...drawingOpts, kit: kit || null, meshOf: async (node, i) => (list[i] ? Array.from(list[i]) : null) });
+    if (!svg) throw new Error(kit ? `${kit} is one part: there is nothing to take apart` : "the model is one part: there is nothing to take apart");
+    return svg;
+  }
+
   async function partDrawing(name, drawingOpts = {}) {
     need();
     const p = parts.find((q) => q.name === name);
@@ -482,7 +504,7 @@ export function createAssemblyView(ctx) {
   }
 
   return {
-    update, attach, setExplode, setHidden, fit, exportParts, partDrawing, render, summary, clearClashes,
+    update, attach, setExplode, setHidden, fit, exportParts, partDrawing, explodedDrawing, render, summary, clearClashes,
     get active() { return active(); }, get parts() { return parts; }, get instances() { return instances; },
     get explode() { return explodeT; }, get hidden() { return hidden; }, get lastFit() { return lastFit; },
     get clashMeshes() { return clashGroup.children.filter((c) => c.isMesh).length; },

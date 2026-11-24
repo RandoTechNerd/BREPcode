@@ -764,12 +764,14 @@ export function zHoles(shape) {
 // the model's size, and far enough to clear what it sat in: a lid lifts
 // straight up off its box instead of drifting off at an angle, which is how an
 // exploded view in a manual reads. Null when there is nothing to take apart.
-async function explodedParts(r, copies, isAssembly, meshOf) {
+// o.flat: every part is its own unit even inside a kit (a kit's own page);
+// o.index: each copy's place in the model's list, for meshOf.
+async function explodedParts(r, copies, isAssembly, meshOf, o = {}) {
   const built = [];
   for (let i = 0; i < copies.length; i++) {
-    const c = copies[i];
+    const c = copies[i], at = o.index ? o.index[i] : i;
     // as a group of one, so a part OCCT cannot build is stood in for here too
-    const s = await buildCurved({ __brepscript: true, kind: "group", children: [c] }, { lenient: true, meshOf: meshOf ? (n) => meshOf(n, i) : null });
+    const s = await buildCurved({ __brepscript: true, kind: "group", children: [c] }, { lenient: true, meshOf: meshOf ? (n) => meshOf(n, at) : null });
     const [lo, hi] = s.boundingBox.bounds;
     built.push({ node: c, shape: s, lo: [...lo], hi: [...hi] });
   }
@@ -785,7 +787,7 @@ async function explodedParts(r, copies, isAssembly, meshOf) {
   // line in the list, one balloon, and it slides out whole.
   const units = new Map();
   built.forEach((b, i) => {
-    const kit = b.node?.asmPart?.spec?.kit;
+    const kit = o.flat ? null : b.node?.asmPart?.spec?.kit;
     const key = kit ? `kit:${kit}` : `copy:${i}`;
     const u = units.get(key) || { kit: kit || null, members: [], lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] };
     u.members.push(b);
@@ -808,7 +810,12 @@ async function explodedParts(r, copies, isAssembly, meshOf) {
       // ...and far enough to SEE: on an isometric a wide flat lid still covers
       // its box until it has moved a good part of its own width
       const across = [0, 1, 2].filter((j) => j !== k).reduce((t, j) => t + size[j], 0) / 2;
-      if (Math.abs(rel[k]) > 0.02) d[k] = Math.sign(rel[k]) * Math.max(size[k] * 0.6, (u.hi[k] - u.lo[k]) * 1.15, across * 0.4, 12);
+      // Few things (a box and its lid): each goes a fixed, generous distance.
+      // Many things: each goes in proportion to how far out it already sits,
+      // so the order along every axis is kept and the view opens like a
+      // concertina instead of scattering.
+      if (units.size <= 4) { if (Math.abs(rel[k]) > 0.02) d[k] = Math.sign(rel[k]) * Math.max(size[k] * 0.6, (u.hi[k] - u.lo[k]) * 1.15, across * 0.4, 12); }
+      else for (let j = 0; j < 3; j++) d[j] = rel[j] * size[j] * 1.25;
     }
     const spot = centre.map((v, k) => v + d[k]);
     let on = null, best = Infinity;
@@ -830,13 +837,119 @@ async function explodedParts(r, copies, isAssembly, meshOf) {
     const name = u.kit || first.node?.asmPart?.name || `part ${++n}`;
     if (byName.has(name)) continue;
     const p = { no: parts.length + 1, name, count: u.kit ? 1 : first.node?.asmPart?.count || 1, centre: on || spot,
-      buy: u.kit ? (u.members.map((b) => b.node?.asmPart?.spec?.buy).find(Boolean) || null) : spec.buy || null,
+      // a kit's name is what is bought; its members' own buy lines are on its page
+      buy: u.kit ? null : spec.buy || null,
       material: u.kit ? null : spec.material || null,
       pieces: u.kit ? new Set(u.members.map((b) => b.node?.asmPart?.name)).size : 0 };
     byName.set(name, p);
     parts.push(p);
   }
   return { shape: r.makeCompound(moved), parts };
+}
+
+// THE EXPLODED SHEET: a page of its own for a machine in many parts.
+//
+// On the three-view sheet the exploded view is a corner: fine for a box and
+// its lid, useless for forty parts (a thumbnail under one column of thirty-nine
+// balloons whose leaders all crossed). Here the exploded isometric IS the page.
+// Balloons stand in a column down each side, each on the side its part is on
+// and in the order the parts come down the page, so leaders do not cross; the
+// parts list has the right-hand strip to itself.
+//
+//   opts.kit   draw only the parts of that kit, each one separately: the
+//              page that shows what a bought assembly is made of
+// Returns null when there is nothing to take apart.
+export async function explodedSheetSVG(root, opts = {}) {
+  const r = await loadReplicad();
+  if (root?.kind !== "group" || !Array.isArray(root.children) || root.children.length < 2) return null;
+  const C = DRAWING_STYLES[opts.style] || DRAWING_STYLES.blueprint;
+  let index = root.children.map((_, i) => i);
+  if (opts.kit) index = index.filter((i) => root.children[i]?.asmPart?.spec?.kit === opts.kit);
+  if (index.length < 2) return null;
+  const ex = await explodedParts(r, index.map((i) => root.children[i]), true, opts.meshOf, { flat: !!opts.kit, index });
+  if (!ex || ex.parts.length < 2) return null;
+  const cam = new r.ProjectionCamera([100, 100, 100]);
+  cam.lookAt([0, 0, 0]);
+  let vis = "";
+  try { vis = r.drawProjection(ex.shape, cam).visible.toSVG(); } catch { return null; }
+  const [vx, vy, vw, vh] = (vis.match(/viewBox="([^"]+)"/)?.[1] || "0 0 10 10").split(/\s+/).map(Number);
+  const paths = mergeSvgPaths(vis);
+
+  const esc = (t) => String(t ?? "").replace(/[<&>]/g, "");
+  const n = ex.parts.length;
+  const lineH = n > 44 ? 15 : n > 34 ? 18 : 22, fs = n > 44 ? 10 : n > 34 ? 11 : 12;
+  const lines = ex.parts.map((p) => {
+    const what = p.buy ? `buy: ${p.buy}` : p.material || "";
+    return { no: p.no, name: esc(p.name) + (p.count > 1 ? `  ×${p.count}` : "") + (p.pieces > 1 ? `  (${p.pieces} pieces)` : ""), what: esc(what).slice(0, 70) };
+  });
+  const nameW = Math.max(...lines.map((l) => l.name.length)) * fs * 0.62;
+  const listW = 34 + nameW + 18 + Math.max(...lines.map((l) => l.what.length), 4) * fs * 0.62;
+  const M = 60, COL = 46, AW = 1100, AH = Math.max(820, Math.ceil(n / 2) * 34 + 40);
+  const sc = Math.min(AW / vw, AH / vh);
+  const ax = M + COL + 30 + (AW - vw * sc) / 2, ay = M + 70 + (AH - vh * sc) / 2;
+  const rightX = M + COL + 30 + AW + 30, leftX = M + COL / 2;
+  const listX = rightX + COL + 30;
+  const W = Math.max(listX + listW + M, 1500), titleH = 96;
+  const H = Math.max(M + 70 + AH + 40, M + 110 + lines.length * lineH + titleH + 30) + M;
+  const ISO = { x: [-0.70711, 0.40825], y: [0.70711, 0.40825], z: [0, -0.81650] };
+  const on = ([x, y, z]) => [ax + (x * ISO.x[0] + y * ISO.y[0] + z * ISO.z[0] - vx) * sc, ay + (x * ISO.x[1] + y * ISO.y[1] + z * ISO.z[1] - vy) * sc];
+  const midX = ax + vw * sc / 2;
+  const spots = ex.parts.map((p) => ({ p, at: on(p.centre) }));
+  const column = (side) => {
+    const col = spots.filter((q) => (side < 0 ? q.at[0] < midX : q.at[0] >= midX)).sort((a, b) => a.at[1] - b.at[1]);
+    const top = M + 70 + 16, bottom = M + 70 + AH - 16, gap = Math.min(34, (bottom - top) / Math.max(col.length - 1, 1));
+    let last = -Infinity;
+    for (const q of col) { q.by = Math.max(q.at[1], last + gap, top); last = q.by; }
+    last = Infinity;
+    for (let i = col.length - 1; i >= 0; i--) { col[i].by = Math.min(col[i].by, last - gap, bottom); last = col[i].by; }
+    for (const q of col) q.bx = side < 0 ? leftX : rightX + COL / 2;
+    return col;
+  };
+  // keep the two columns near the same length, or one side crowds
+  let left = column(-1), right = column(1);
+  const G = `stroke="${C.dim}" stroke-width="1" fill="${C.dimText}" font-family="monospace"`;
+  const balloons = [...left, ...right].map((q) => `
+    <circle cx="${q.at[0].toFixed(1)}" cy="${q.at[1].toFixed(1)}" r="2.2" stroke="none"/>
+    <line x1="${q.at[0].toFixed(1)}" y1="${q.at[1].toFixed(1)}" x2="${(q.bx + (q.bx < midX ? 13 : -13)).toFixed(1)}" y2="${q.by.toFixed(1)}"/>
+    <circle cx="${q.bx.toFixed(1)}" cy="${q.by.toFixed(1)}" r="13" fill="${C.bg}"/>
+    <text x="${q.bx.toFixed(1)}" y="${(q.by + 4.5).toFixed(1)}" text-anchor="middle" stroke="none" font-size="13">${q.p.no}</text>`).join("");
+  let ly = M + 70 + 8;
+  const list = lines.map((l) => {
+    ly += lineH;
+    return `<text x="${listX}" y="${ly}" font-size="${fs}" text-anchor="end" dx="22">${l.no}</text><text x="${listX + 34}" y="${ly}" font-size="${fs}">${l.name}</text><text x="${(listX + 34 + nameW + 18).toFixed(1)}" y="${ly}" font-size="${fs}" fill="${C.label}">${l.what}</text>`;
+  }).join("\n    ");
+  const sw = 1.1 / sc;
+  const title = esc(opts.title || "BREPcode model").slice(0, 60);
+  const sub = opts.kit ? `${esc(opts.kit)}: exploded` : "Exploded view";
+  const tbW = 420, tbx = W - M / 2 - tbW, tby = H - M / 2 - titleH;
+  const date = esc(opts.date || new Date().toISOString().slice(0, 10));
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W.toFixed(0)} ${H.toFixed(0)}" width="${W.toFixed(0)}" height="${H.toFixed(0)}" data-sheet="exploded" data-parts="${n}" data-overlaps="">
+  <rect width="${W.toFixed(0)}" height="${H.toFixed(0)}" fill="${C.bg}"/>
+  <rect x="${M / 2}" y="${M / 2}" width="${(W - M).toFixed(0)}" height="${(H - M).toFixed(0)}" fill="none" stroke="${C.border}" stroke-width="2"/>
+  <text x="${M + 10}" y="${M + 34}" fill="${C.label}" font-family="monospace" font-size="18">${sub.toUpperCase()}</text>
+  <g transform="translate(${ax.toFixed(2)} ${ay.toFixed(2)}) scale(${sc.toFixed(5)}) translate(${-vx} ${-vy})" fill="none" stroke="${C.vis}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${paths}</g>
+  <g ${G}>${balloons}
+  </g>
+  <text x="${listX}" y="${M + 70}" fill="${C.label}" font-family="monospace" font-size="15">PARTS</text>
+  <g font-family="monospace" fill="${C.dimText}" xml:space="preserve">
+    ${list}
+  </g>
+  <g font-family="monospace" fill="${C.dimText}">
+    <rect x="${tbx}" y="${tby}" width="${tbW}" height="${titleH}" fill="${C.bg}" stroke="${C.border}" stroke-width="1.5"/>
+    <line x1="${tbx}" y1="${tby + 34}" x2="${tbx + tbW}" y2="${tby + 34}" stroke="${C.border}" stroke-width="1"/>
+    <text x="${tbx + 12}" y="${tby + 23}" font-size="18" fill="${C.title}">${title}</text>
+    <text x="${tbx + 12}" y="${tby + 56}" font-size="12">${sub} · ${n} items</text>
+    <text x="${tbx + 12}" y="${tby + 78}" font-size="12">Rev ${esc(opts.rev) || "A"} · ${date} · BREPcode</text>
+  </g>
+</svg>`;
+}
+
+/** The kits a model names (kit: in assembly()), in the order they first appear. */
+export function kitsOf(root) {
+  const out = [];
+  for (const c of root?.children || []) { const k = c?.asmPart?.spec?.kit; if (k && !out.includes(k)) out.push(k); }
+  return out;
 }
 
 /** The pairs of labels that collide on a sheet curvedDrawingSVG made: [] when it reads cleanly. */
@@ -885,9 +998,11 @@ export async function curvedDrawingSVG(root, opts = {}) {
   // part (a battery box with its lid on came out as a tangle), so there the
   // assembled picture keeps its visible edges only, and a second picture shows
   // the parts slid apart and numbered, which is what answers "what is inside".
-  const copies = opts.exploded !== false && root?.kind === "group" && Array.isArray(root.children)
-    && root.children.length > 1 && root.children.length <= 60 ? root.children : null;
-  if (copies) iso.hid = "";
+  // (past a dozen items it gets a sheet of its own: explodedSheetSVG)
+  const multi = root?.kind === "group" && Array.isArray(root.children) && root.children.length > 1;
+  const items = multi ? new Set(root.children.map((c, i) => c?.asmPart?.spec?.kit ? `k:${c.asmPart.spec.kit}` : `p:${c?.asmPart?.name ?? i}`)).size : 0;
+  const copies = opts.exploded !== false && multi && items <= 12 ? root.children : null;
+  if (multi) iso.hid = "";
   const exploded = copies ? await explodedParts(r, copies, !!root.assembly, opts.meshOf).catch(() => null) : null;
   const ex = exploded ? project(isoCam, exploded.shape) : null;
   if (ex) ex.hid = "";
@@ -904,7 +1019,7 @@ export async function curvedDrawingSVG(root, opts = {}) {
   // dimension, and a band beside it for the vertical one. Laying these out as
   // named constants (rather than nudging each view) is what keeps the sheet
   // aligned when the part's proportions change.
-  const LBL = 56;                                       // view label + dimension band
+  const LBL = 66;                                       // view label + dimension band
   const DIMPAD = 48;                                    // side band for vertical dimensions
   // ---- hole callouts, worked out before the layout ------------------------
   // Each size of hole once, with a count: "4× Ø6.0 THRU", "Ø10.0 ↧ 8.0", and
@@ -1244,9 +1359,9 @@ export async function curvedDrawingSVG(root, opts = {}) {
 
   const dimensions = [
     explodedSVG,
-    hDim(top, topX, topY + tH + 44, sizeX),      vDim(top, topX - 24, topY, sizeY),
-    hDim(front, frontX, frontY + fH + 44, sizeX), vDim(front, frontX - 24, frontY, sizeZ),
-    hDim(right, rightX, rightY + rH + 44, sizeY), vDim(right, rightX + rW + 24, rightY, sizeZ),
+    hDim(top, topX, topY + tH + 54, sizeX),      vDim(top, topX - 24, topY, sizeY),
+    hDim(front, frontX, frontY + fH + 54, sizeX), vDim(front, frontX - 24, frontY, sizeZ),
+    hDim(right, rightX, rightY + rH + 54, sizeY), vDim(right, rightX + rW + 24, rightY, sizeZ),
     isoDims,
     holesSVG,
   ].join("\n");
