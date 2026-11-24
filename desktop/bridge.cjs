@@ -82,11 +82,15 @@ function ask(cmd) {
     : { error: "this BREPcode build has no agent surface — rebuild the app" }`;
   const mine = { action: cmd.action, since: Date.now() };
   const job = win.webContents.executeJavaScript(js, true).catch((e) => ({ error: String(e?.message || e) }));
-  job.then(() => { if (stuck === mine) stuck = null; });
+  // settled is what keeps a job that ANSWERED from being marked stuck when
+  // its ceiling timer fires later (the first version left the timer running,
+  // and the app locked itself 20 s after any command)
+  let settled = false, timer = null;
+  job.then(() => { settled = true; clearTimeout(timer); if (stuck === mine) stuck = null; });
   return Promise.race([
     job,
-    new Promise((r) => setTimeout(
-      () => { if (cmd.action !== "chat_wait") stuck = mine; r({ error: `the app did not answer "${cmd.action}" within ${timeoutFor(cmd.action) / 1000}s. It has NOT stopped: the job is still running and nothing can cancel it from here, so do not send it again. Take a screenshot to see its progress bar.`, busy: { action: cmd.action, seconds: Math.round(timeoutFor(cmd.action) / 1000) } }); },
+    new Promise((r) => timer = setTimeout(
+      () => { if (settled) return; if (cmd.action !== "chat_wait") stuck = mine; r({ error: `the app did not answer "${cmd.action}" within ${timeoutFor(cmd.action) / 1000}s. It has NOT stopped: the job is still running and nothing can cancel it from here, so do not send it again. Take a screenshot to see its progress bar.`, busy: { action: cmd.action, seconds: Math.round(timeoutFor(cmd.action) / 1000) } }); },
       timeoutFor(cmd.action))),
   ]);
 }
