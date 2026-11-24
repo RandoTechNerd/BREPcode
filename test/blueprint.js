@@ -257,5 +257,74 @@ console.log("\nhole callouts, sheet styles, ISO and inches\n");
   check("the title block carries material, author and rev", /Material: Brass/.test(white) && /Drawn: RTN/.test(white) && /Rev C/.test(white));
 }
 
+// A model in several parts. Its isometric used to be every part's hidden
+// edges drawn through every other part, with the view's name printed across
+// its own dimensions. Now the assembled picture is visible edges only, a
+// second one shows the parts slid apart and numbered over a parts list, and
+// the round end of a slot is no longer called out as a hole.
+console.log("\na model in several parts\n");
+{
+  const { assembly, group } = await import("../src/dsl.js");
+  const box = difference(cube([60, 40, 20]), translate([2, 2, 2], cube([56, 36, 20])));
+  const slotEnd = (x) => translate([x, 20, -1], cylinder({ r: 1.5, h: 5, $fn: 32 }));
+  const lid = difference(cube([60, 40, 2]), union(slotEnd(20), slotEnd(26), translate([20, 18.5, -1], cube([6, 3, 5]))));
+  const pin = cylinder({ r: 2, h: 10, $fn: 24 });
+  const asm = assembly({
+    box: { shape: box },
+    lid: { shape: lid, place: { translate: [0, 0, 20] } },
+    pin: { shape: pin, count: 2, place: [{ translate: [10, 10, 2] }, { translate: [50, 30, 2] }] },
+  });
+  const svg = await curvedDrawingSVG(asm, { title: "boxed" });
+  const s = sheetOf(svg);
+  const dashed = (label) => {
+    // the view's group sits just before its name; count its dashed path data
+    const at = svg.indexOf(`>${label}<`);
+    const g = svg.lastIndexOf("stroke-dasharray", at);
+    return /d="/.test(svg.slice(g, at));
+  };
+  check("the assembled isometric has no hidden lines", !dashed("ISOMETRIC"));
+  check("the flat views keep theirs", dashed("FRONT"));
+  check("there is an exploded view", svg.includes(">EXPLODED<"));
+  check("with a parts list", svg.includes(">PARTS<") && />\s*1  box</.test(svg) && />\s*2  lid</.test(svg));
+  check("a part that comes twice is listed once, with its count", (svg.match(/>\s*3  pin  ×2</g) || []).length === 1);
+  check("one balloon per part", (svg.match(/<circle[^>]*r="12"/g) || []).length === 3);
+  check("the isometric's name sits above the view, clear of its dimensions", (() => {
+    const y = Number(/y="([\d.]+)"[^>]*>ISOMETRIC</.exec(svg)?.[1]);
+    const gy = Number(/translate\(([\d.-]+) ([\d.-]+)\) scale[^>]*>(?:(?!<text)[\s\S])*<text[^>]*>ISOMETRIC</.exec(svg)?.[2]);
+    return y < gy;
+  })());
+  check("a slot's round ends are not called holes", !/Ø3\.0/.test(svg), [...svg.matchAll(/>([^<]*(THRU|↧)[^<]*)</g)].map((m) => m[1]).join(" | "));
+  check("the wider sheet still holds all of it", s.ink && s.ink[0] >= 0 && s.ink[1] >= 0 && s.ink[2] <= s.w && s.ink[3] <= s.h, JSON.stringify(s));
+
+  const loose = group(cube([10, 10, 10]), translate([40, 0, 0], cube([10, 10, 10])));
+  const svg2 = await curvedDrawingSVG(loose, { title: "loose" });
+  check("loose parts that never touch are not exploded", !svg2.includes(">EXPLODED<"));
+  const single = await curvedDrawingSVG(box, { title: "one" });
+  check("a single part has no exploded view", !single.includes(">EXPLODED<") && !single.includes(">PARTS<"));
+  // One part the drawing kernel cannot reproduce used to cost the whole sheet
+  // (five of ten real assemblies drew nothing). Now an edge finish it cannot
+  // make is left off, a part it cannot build is drawn from its mesh, and the
+  // sheet says so. A STEP export stays strict: a file that lost a chamfer is
+  // a wrong part.
+  const { chamfer } = await import("../src/dsl.js");
+  const tooMuch = chamfer({ d: 30, edges: "top" }, cube([10, 10, 10]));
+  const odd = { __brepscript: true, kind: "no-such-kind" };
+  const hard = assembly({ base: { shape: box }, bevelled: { shape: tooMuch, place: { translate: [20, 10, 20] } }, swept: { shape: odd } });
+  const tri = [0, 0, 30, 10, 0, 30, 0, 10, 30, 0, 0, 30, 0, 10, 30, 0, 0, 40, 0, 0, 30, 0, 0, 40, 10, 0, 30, 10, 0, 30, 0, 0, 40, 0, 10, 30];
+  let failed = "";
+  try { await curvedDrawingSVG(hard, { title: "hard" }); } catch (e) { failed = e.message; }
+  check("with no mesh to fall back on, the error names the part", /swept/.test(failed), failed);
+  const drawn = await curvedDrawingSVG(hard, { title: "hard", meshOf: async (n, i) => (i === 2 ? tri : null) });
+  check("a chamfer it cannot make and a part it cannot build still give a drawing", drawn.includes(">FRONT<") && drawn.includes(">EXPLODED<"));
+  check("...and the sheet says what is approximate", /Drawn approximately: [^<]*a chamfer/.test(drawn) && /swept from its mesh/.test(drawn), /Drawn approximately[^<]*/.exec(drawn)?.[0]);
+  check("a clean model carries no such note", !svg.includes("Drawn approximately"));
+  let strict = "";
+  try { await buildCurved(tooMuch); } catch (e) { strict = e.message; }
+  check("a STEP export of the same chamfer still fails loudly", /chamfer failed/.test(strict), strict);
+
+  const off = await curvedDrawingSVG(asm, { exploded: false });
+  check("exploded: false leaves it off", !off.includes(">EXPLODED<"));
+}
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

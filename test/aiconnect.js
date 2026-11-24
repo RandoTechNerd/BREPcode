@@ -19,7 +19,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
-const { create } = require("../desktop/aiconnect.cjs");
+const { create, SERVER_FILES } = require("../desktop/aiconnect.cjs");
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 
 let pass = 0, fail = 0;
@@ -53,7 +53,14 @@ console.log("\nconnect writes the entry each app reads\n");
   check("...on the copied server, outside the app", e.args[0] === conn.stableServer && fs.existsSync(e.args[0]));
   check("the copy is byte-identical to the app's server",
     fs.readFileSync(e.args[0]).equals(fs.readFileSync(path.join(ROOT, "agent", "mcp-server.mjs"))));
-  check("it says which app it is for", e.env.BREPCODE_CLIENT === "claude-desktop");
+  check("...and the guide it imports is copied beside it",
+    fs.readFileSync(path.join(path.dirname(e.args[0]), "guide.mjs")).equals(fs.readFileSync(path.join(ROOT, "agent", "guide.mjs"))));
+  {
+    const src = fs.readFileSync(path.join(ROOT, "agent", "mcp-server.mjs"), "utf8");
+    const imports = [...src.matchAll(/from "\.\/([^"]+)"/g)].map((m) => m[1]).sort();
+    check("every file the server imports is on the copy list", JSON.stringify(imports) === JSON.stringify([...SERVER_FILES].sort()), imports.join(","));
+  }
+  check("it says which app it is for",e.env.BREPCODE_CLIENT === "claude-desktop");
   check("the old file is kept beside it", fs.existsSync(file("claude-desktop") + ".bak-brepcode"));
   check("after: set up", conn.status().find((c) => c.id === "claude-desktop").state === "set up");
 

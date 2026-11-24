@@ -116,7 +116,8 @@ nothing can spawn a script out of an archive.
 
 | tool | what it does |
 | --- | --- |
-| `get_state` | the editor's code, model name, build status and message, size in mm, the named dials |
+| `guide` | how to WRITE BREPcode: the language by default, or a topic (craft, screen, parts, assembly, exact, organic, gears, sketch, selection, mesh, chat) or a reference tag. Works with the app closed. See "How an AI learns the language" below |
+| `get_state` | the editor's code, model name, build status and message, size and box in mm, the named dials, `screen` (what kind of model is on screen and how that kind is changed), the files it imports, and any spot you pinned |
 | `set_code` | replace the editor and build it — the main one |
 | `build` | rebuild what is there now, after *you* have typed |
 | `set_param` | turn one named dial and rebuild, without rewriting the source |
@@ -142,6 +143,93 @@ write a part itself when the catalog has nothing. A catalog model's code
 starts with a header line (`From the BREPcode catalog: phone-stand.`) and one
 `const` per dial; Claude keeps those lines when it edits the model, so your own
 chat follow-ups ("wider", "for a Pixel 9") keep working afterwards.
+
+## How an AI learns the language
+
+An AI that connects knows nothing about BREPcode, and guesses OpenSCAD. What it
+is told comes from two places, both in `agent/`:
+
+- **The instructions** (`INSTRUCTIONS` in `mcp-server.mjs`) are sent on connect.
+  Clients cut them short: Claude Code showed 4,059 characters of what used to be
+  14,997. So they are kept under 3,500 and say one thing first: call `guide`.
+- **The guide** (`guide.mjs`) is the language itself, with worked examples and a
+  table of what each build error means, plus a topic for each job that needs
+  more. A tool result is not cut short.
+
+The guide has three layers, and each answers a different failure:
+
+- **language** makes a model BUILD (verbs, rules, error table).
+- **craft** makes it worth printing: which face goes on the bed, radii where the
+  load turns, every edge broken, the proof pass. Without it Opus and Fable
+  already build correct parts, but they look like first drafts: sharp slabs.
+- **reference** is the app's own recipe library (`viewer/recipes/*.md`: screws,
+  bearings, boards, brackets, vessels...), baked into `agent/recipes.mjs` by
+  `node scripts/agent-recipes.mjs` and served by tag: `guide("bearing")`.
+
+`node scripts/agent-skill.mjs` prints the same text as a skill folder
+(`agent/skills/brepcode`, checked in) for assistants that read skills. For
+Claude Code, copy that folder to `~/.claude/skills/brepcode`.
+
+After editing the guide:
+
+```
+node scripts/check-agent-guide.mjs      every example in it builds
+node scripts/agent-recipes.mjs          after editing a recipe: refresh agent/recipes.mjs
+node scripts/agent-skill.mjs            refresh the skill copy
+node test/mcp.js                        its words exist, the instructions still fit
+```
+
+To MEASURE a change, hand a model the guide and a list of parts, have it write
+one file per part into a folder, and count what builds first time:
+`node scripts/guide-bench.mjs <folder>`. The first run of that, ten everyday
+parts, was 0 of 10 for Haiku and 2 of 10 for Sonnet on the old instructions.
+
+The bench also writes `<name>.png` beside each model (`scripts/stl-shot.mjs`:
+six views, two of them sections with the cut in red), so a model under test can
+look at what it built and a person can judge quality, not only whether it
+builds. For QUALITY, give a strong model open requests ("a hook that clamps to
+my desk for headphones"), let it run the bench and read its pictures as often
+as it likes, then compare two guide versions blind, picture against picture.
+`node scripts/guide-snapshot.mjs <folder>` freezes a version of the guide as
+files for that.
+
+### What is on screen
+
+Most requests are about the model already in the window, and the right edit
+depends on what that model is. `get_state.screen` (src/onscreen.js) says which:
+
+| kind | what it is | how it is changed |
+| --- | --- | --- |
+| `catalog` | a design from the catalog | `set_param` on its dials; `edit_code` keeping the header and dials |
+| `code`, `step-code` | BREPcode somebody wrote, or a STEP file rebuilt as code | `edit_code` where the feature is made |
+| `imported-solid` | a STEP file as its own exact solid | wraps round `importedSolid()`: drill, union, fillet, `pushFace` / `moveFace` / `deleteFace` by face name |
+| `imported-mesh` | a dropped STL, OBJ or 3MF | cut, drill, add, stretch; no fillet, no face names |
+| `openscad`, `jscad`, `python` | another language the editor builds | stays in that language |
+
+`get_state.box` is where the model sits (an STL arrives centred, standing on
+z = 0), `imports` names every file the code uses, and a pinned spot's
+`howToEdit` says what works on what was clicked. `guide("screen")` and
+`guide("selection")` are the long form.
+
+To test this end to end without the exe, and without touching a window somebody
+is working in, drive a browser copy of the app through the real MCP server:
+
+```
+node serve.js 5396                       the viewer, from this checkout
+node scripts/web-bridge.mjs              stands in for the desktop bridge (prints a snippet for the tab's console)
+node scripts/mcp-call.mjs get_state --port=5767
+```
+
+`mcp-call.mjs` is one tool call to `agent/mcp-server.mjs` over stdio, as a client
+makes it, so a model under test can be given the real tools from a shell.
+
+### The drawing
+
+`node scripts/drawing-shot.mjs <model.js>` writes the SVG blueprint the Export
+menu makes, and a PNG of it. A model in several parts gets a clean isometric
+(visible edges only) and an EXPLODED view beside it, each part numbered over a
+parts list; a part's own `explode` vector from `assembly()` is used when it has
+one, and loose parts that never touch are not exploded.
 
 ## Assemblies: multi-part projects
 

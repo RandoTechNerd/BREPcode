@@ -21130,6 +21130,19 @@ ${joined}${SITE_TAIL}`), joined);
         style: val("dw-style", "style") || "blueprint", standard: val("dw-standard", "standard") || "ansi",
         units: val("dw-units", "units") || "mm", material: val("dw-material", "material") || fallbackMat,
         author: val("dw-author", "author") || "", rev: val("dw-rev", "rev") || "", holes: val("dw-holes", "holes") !== false,
+        // A part the drawing kernel cannot build (a swept tube, a modelled
+        // thread) is drawn from the mesh already on screen: the triangles of
+        // the assembly copy at that place in the group, in model coordinates.
+        meshOf: async (node, i) => {
+          const out = [];
+          for (const m of modelGroup.children) {
+            if (m.userData?.asm !== i || !m.geometry?.attributes?.position) continue;
+            const p = m.geometry.attributes.position, ix = m.geometry.index;
+            if (ix) for (let k = 0; k < ix.count; k++) { const v = ix.getX(k); out.push(p.getX(v), p.getY(v), p.getZ(v)); }
+            else for (let k = 0; k < p.count; k++) out.push(p.getX(k), p.getY(k), p.getZ(k));
+          }
+          return out.length ? out : null;
+        },
       };
     }
     {
@@ -33445,6 +33458,12 @@ ${SC.describeSelectionContext(anchor)}` : "");
             name: p.name, kind: p.kind, value: paramValueOf(p), unit: p.unit || null,
           }));
         } catch { /* the module is lazy; no dials is a fair answer if it is late */ }
+        let screen = { kind: "code", catalog: null, how: "", imports: [] };
+        try {
+          const W = await import("../src/onscreen.js");
+          // the cube the app opens with is nobody's model
+          screen = W.whatIsOnScreen(code.value.trim() === code.defaultValue.trim() ? "" : code.value);
+        } catch { /* an old cache without the module: say less, not nothing */ }
         return {
           ok: true,
           code: code.value,
@@ -33475,7 +33494,24 @@ ${SC.describeSelectionContext(anchor)}` : "");
           // The imported meshes the code names: what the file called each
           // (a text part's own text), whether it is a hole, and the box it
           // fills as imported (mm, before any move the code gives it).
-          imports: [...importInfo.values()].filter((p) => code.value.includes(JSON.stringify(p.name))),
+          imports: (() => {
+            const known = [...importInfo.values()].filter((p) => code.value.includes(JSON.stringify(p.name)));
+            // A dropped STL or STEP has no record of its own (only a 3MF's
+            // parts do), and used to be missing from this list altogether:
+            // name it, and say which kind it is, so the file is never a surprise.
+            for (const p of screen.imports) if (!known.some((k) => k.name === p.name)) known.push({ name: p.name, kind: p.kind });
+            return known.map((k) => ({ kind: screen.imports.find((p) => p.name === k.name)?.kind || "mesh", ...k }));
+          })(),
+          // What kind of model this is (a catalog design, a STEP file as its
+          // own solid, a dropped mesh, code) and how that kind is changed
+          // (src/onscreen.js), and the box it fills in the model's own mm.
+          screen: { kind: screen.kind, catalog: screen.catalog, how: screen.how },
+          box: (() => {
+            const g = previewGroup.children.length ? previewGroup : modelGroup;
+            const b = new THREE.Box3().setFromObject(g);
+            const r2 = (v) => Math.round(v * 100) / 100;
+            return b.isEmpty() ? null : { min: b.min.toArray().map(r2), max: b.max.toArray().map(r2) };
+          })(),
         };
       },
 
@@ -33672,6 +33708,9 @@ ${SC.describeSelectionContext(anchor)}` : "");
       // part and a longer wait. This is the same answer the chat gives.
       // `apply` puts it on screen (through set_code, so it is undoable).
       async catalog_find({ text = "", apply = false } = {}) {
+        // an argument under another name (request, query) used to read as "no
+        // such design", and sent an assistant off to write the part by hand
+        if (!String(text || "").trim()) throw new Error('catalog_find needs text: the request in plain words, e.g. { "text": "a hook for my headphones", "apply": true }');
         const C = await ensureChat();
         const m = C.matchCatalog(String(text || ""));
         if (!m) {

@@ -1,0 +1,27 @@
+# Several printed parts
+
+Several printed parts that go together (a box and its lid, a motor, a gearbox) are an ASSEMBLY, not one shape and not a group().
+
+    return assembly({
+      name: { shape, color: "#rrggbb", count, place, print, finish, explode },
+      ...
+    });
+
+Model each part in the frame it PRINTS in, flat side down on z = 0. place moves its copies to where they sit in the finished thing: { translate: [x, y, z], rotate: [rx, ry, rz] }, or polar(n, { at: [x, y, z], rotate: [rx, ry, rz] }) for n copies around Z, or a function (shape, i) => translate(..., rotate(..., shape)) that is given the part and the copy's number (it works with count). print turns it for the bed: "asis" (default), "flip", "side", "placed" or [rx, ry, rz].
+List the parts INSIDE OUT, shaft and core first, housing and lid last: they build onto the screen in that order, and the order never changes the build time.
+Leave a gap between parts that fit together: 0.2 to 0.3 mm a side for a push fit, 0.4 mm or more for a part that must move.
+
+```js
+const W = 40, H = 20, WALL = 2, LIP = 3, GAP = 0.3;
+const box = difference(cube([W, W, H]), translate([WALL, WALL, WALL], cube([W - 2 * WALL, W - 2 * WALL, H])));
+const lid = union(
+  cube([W, W, WALL]),
+  translate([WALL + GAP, WALL + GAP, WALL - 0.5], cube([W - 2 * WALL - 2 * GAP, W - 2 * WALL - 2 * GAP, LIP + 0.5])),
+);
+return assembly({
+  box: { shape: box, color: "#4a7bd0" },
+  lid: { shape: lid, color: "#e0b44c", place: { translate: [0, W, H + WALL], rotate: [180, 0, 0] } },   // printed lip up, placed lip down
+});
+```
+
+Then, with the tools: get_state.assembly lists the parts. check_fit intersects every pair and reports each overlap in mm3 by name, painted red on screen: run it after every change and fix every clash before exporting. explode slides the parts apart to look inside. export_parts writes one STL per part in its print pose on the bed, plus parts.csv, and a STEP per part when the exact lane built it. render makes a white-studio product shot (metal, copper, matte, optional cutaway).

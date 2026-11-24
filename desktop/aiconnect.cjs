@@ -100,6 +100,10 @@ function writeJson(file, data, oldText) {
   fs.renameSync(tmp, file);
 }
 
+// The server's own imports, copied beside it. Add a file here when mcp-server.mjs
+// gains another relative import (test/aiconnect.js checks the two agree).
+const SERVER_FILES = ["guide.mjs", "recipes.mjs"];
+
 function create({ serverSource, userData, liveClients = () => [], env = {} } = {}) {
   const defs = clientDefs(env);
   const stableServer = path.join(userData, "agent", "mcp-server.mjs");
@@ -111,6 +115,15 @@ function create({ serverSource, userData, liveClients = () => [], env = {} } = {
     let same = false;
     try { same = fs.readFileSync(stableServer).equals(src); } catch { /* not there yet */ }
     if (!same) fs.writeFileSync(stableServer, src);
+    // ...and what it imports: the guide tool's text (agent/guide.mjs). Without
+    // it beside the server, the server does not start at all.
+    for (const name of SERVER_FILES) {
+      const from = path.join(path.dirname(serverSource), name), to = path.join(path.dirname(stableServer), name);
+      const text = fs.readFileSync(from);
+      let kept = false;
+      try { kept = fs.readFileSync(to).equals(text); } catch { /* not there yet */ }
+      if (!kept) fs.writeFileSync(to, text);
+    }
     return stableServer;
   }
 
@@ -219,4 +232,4 @@ function register() {
   return conn;
 }
 
-module.exports = { create, register, clientDefs, nodeCommand, SERVER };
+module.exports = { create, register, clientDefs, nodeCommand, SERVER, SERVER_FILES };

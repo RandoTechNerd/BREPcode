@@ -403,10 +403,12 @@ export function gearPair(opts = {}) {
   const bore1 = num(opts.bore1 ?? opts.bore, "bore1", 0);
   const bore2 = num(opts.bore2 ?? opts.bore, "bore2", 0);
 
-  // The second gear is rotated half a tooth so the teeth INTERLEAVE rather
-  // than collide. Without this the pair renders as two gears jammed tip to
-  // tip — geometrically overlapping, which is exactly what a mesh must not be.
-  const halfTooth = 180 / z2;
+  // The second gear is turned so one of its GAPS faces the first gear, and the
+  // teeth interleave rather than collide. Every gear is drawn with a tooth
+  // along +x, so a gap is half a tooth off, and it has to face -x: 180 + half a
+  // tooth. (180 / z2 alone is only right when z2 is even: a 17:51 pair came out
+  // tooth on tooth, overlapping.)
+  const halfTooth = 180 + 180 / z2;
   return group(
     gear({ ...opts, module: m, teeth: z1, h, bore: bore1 }),
     translate([math.centre, 0, 0],

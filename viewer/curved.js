@@ -146,8 +146,18 @@ function edgePick(n, shape, frame) {
   return undefined;
 }
 
-export async function buildCurved(root) {
+// opts (the drawing passes them; a STEP export never does, because a STEP file
+// that quietly lost a chamfer is a wrong part):
+//   lenient  an edge finish OCCT cannot reproduce is left off instead of
+//            failing the model, and a part it cannot build at all is drawn
+//            from its mesh
+//   meshOf   async (node, index) -> the kernel's own triangles for a top-level
+//            part, flat [x, y, z, ...] nine numbers a triangle, or null
+//   notes    an array: what was left off or stood in for is pushed onto it
+export async function buildCurved(root, opts = {}) {
   const r = await loadReplicad();
+  const lenient = !!opts.lenient, notes = Array.isArray(opts.notes) ? opts.notes : [];
+  const partShapes = new Map();   // lenient: each top-level part, built or stood in for
 
   // hull() has no analytic equivalent: OCCT has no convex-hull operation, and
   // the result genuinely IS faceted, so there is nothing curved to preserve.
@@ -357,6 +367,7 @@ export async function buildCurved(root) {
       // nothing to act on; "part 8 of 21" narrows it to one shape in the code.
       const parts = (n.children || []).map((c, i) => {
         try {
+          if (partShapes.has(c)) return applyMatrix(partShapes.get(c), matrix);
           return build(c, matrix);
         } catch (e) {
           const where = `part ${i + 1} of ${n.children.length} in the assembly`;
@@ -396,6 +407,10 @@ export async function buildCurved(root) {
       try {
         shape = n.code === "F" ? shape.fillet(n.amount, pick) : shape.chamfer(n.amount, pick);
       } catch (e) {
+        // On a drawing, a part without one of its bevels is still the part;
+        // no drawing at all is what a failed chamfer used to cost (five of ten
+        // real assemblies). The sheet says what was left off.
+        if (lenient) { notes.push(n.code === "F" ? "a fillet" : "a chamfer"); return shape; }
         throw new Error(`curved ${n.code === "F" ? "fillet" : "chamfer"} failed on this shape (radius may be too large for an edge) — try the mesh export, or a smaller amount`);
       }
       return shape;
@@ -427,7 +442,48 @@ export async function buildCurved(root) {
   // the export failed with "8867952" and nothing else. Anything that is not a
   // real Error gets turned into something a user can act on. Try to recover the
   // real message first — some OCCT builds expose a decoder.
+  // A part OCCT cannot build (a swept tube, a modelled thread) drawn from the
+  // triangles the app's own kernel made for it: faceted, but there, and in the
+  // right place. A very dense one (a thread) would take hidden-line removal
+  // minutes, so it is drawn as the box it fills.
+  const standIn = async (c, i, why) => {
+    const name = c?.asmPart?.name || `part ${i + 1}`;
+    let tris = null;
+    try { tris = opts.meshOf ? await opts.meshOf(c, i) : null; } catch { tris = null; }
+    if (!tris || tris.length < 9) {
+      if (why instanceof Error) { if (!why.__partTagged) { why.message = `${name}: ${why.message}`; why.__partTagged = true; } throw why; }
+      throw new Error(`${name} was rejected by the CAD kernel, and there is no mesh of it to draw instead`);
+    }
+    if (tris.length / 9 > 6000) {
+      const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+      for (let k = 0; k < tris.length; k++) { const v = tris[k], a = k % 3; if (v < lo[a]) lo[a] = v; if (v > hi[a]) hi[a] = v; }
+      notes.push(`${name} as its box`);
+      return r.makeBox(lo, hi);
+    }
+    const out = ["solid part"];
+    for (let k = 0; k < tris.length; k += 9) {
+      out.push("facet normal 0 0 0", "outer loop",
+        `vertex ${tris[k]} ${tris[k + 1]} ${tris[k + 2]}`, `vertex ${tris[k + 3]} ${tris[k + 4]} ${tris[k + 5]}`, `vertex ${tris[k + 6]} ${tris[k + 7]} ${tris[k + 8]}`,
+        "endloop", "endfacet");
+    }
+    out.push("endsolid part");
+    notes.push(`${name} from its mesh`);
+    return r.importSTL(new Blob([out.join("\n")], { type: "model/stl" }));
+  };
+
   try {
+    if (lenient && root?.kind === "group" && Array.isArray(root.children) && root.children.length) {
+      for (let i = 0; i < root.children.length; i++) {
+        const c = root.children[i];
+        let shape;
+        try {
+          await resolveImports(c); await resolveTextures(c); await resolveStretched(c); await resolveHulls(c);
+          shape = build(c, new Matrix4());
+        } catch (e) { shape = await standIn(c, i, e); }
+        partShapes.set(c, shape);
+      }
+      return build(root, new Matrix4());
+    }
     await resolveImports(root);
     await resolveTextures(root);   // after imports (a texture's child may be one)
     await resolveStretched(root);  // before hulls (a hull's child may be stretched;
@@ -602,6 +658,13 @@ const zCircle = (e) => {
   const r = Math.hypot(a.x - x, a.y - y);
   return r < 1e-3 ? null : { x, y, r, z: a.z, p: a };
 };
+const wholeCircle = (e) => {
+  try {
+    if (e.geomType !== "CIRCLE") return false;
+    const a = e.pointAt(0), b = e.pointAt(1);
+    return Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) < 1e-4;
+  } catch { return false; }
+};
 const sameCircle = (c, d) => Math.abs(c.x - d.x) < 1e-3 && Math.abs(c.y - d.y) < 1e-3 && Math.abs(c.z - d.z) < 1e-3 && Math.abs(c.r - d.r) < 1e-3;
 export function zHoles(shape) {
   const out = [];
@@ -633,7 +696,10 @@ export function zHoles(shape) {
     try { kind = f.geomType; } catch { continue; }
     if (kind !== "CYLINDRE") continue;
     let circles = [];
-    try { circles = f.edges.map(zCircle).filter(Boolean); } catch { continue; }
+    // a hole's rim is a whole circle. The round end of a slot and an inside
+    // corner fillet are cylinders too, and used to be called out as holes
+    // ("6× Ø1.1 THRU" on a lid with three vent slots).
+    try { circles = f.edges.filter(wholeCircle).map(zCircle).filter(Boolean); } catch { continue; }
     if (!circles.length) continue;
     const c0 = circles[0];
     const zs = circles.map((c) => c.z);
@@ -660,9 +726,60 @@ export function zHoles(shape) {
   return out;
 }
 
+// The parts of a group()/assembly() slid apart for the drawing's exploded
+// view: { shape, parts: [{ no, name, count, centre }] }, centre being where the
+// part's first copy ended up. A part given its own `explode` vector in
+// assembly() moves along it (turned with the copy, as on screen). Any other
+// moves along ONE axis, the one its middle is furthest out along relative to
+// the model's size, and far enough to clear what it sat in: a lid lifts
+// straight up off its box instead of drifting off at an angle, which is how an
+// exploded view in a manual reads. Null when there is nothing to take apart.
+async function explodedParts(r, copies, isAssembly, meshOf) {
+  const built = [];
+  for (let i = 0; i < copies.length; i++) {
+    const c = copies[i];
+    // as a group of one, so a part OCCT cannot build is stood in for here too
+    const s = await buildCurved({ __brepscript: true, kind: "group", children: [c] }, { lenient: true, meshOf: meshOf ? (n) => meshOf(n, i) : null });
+    const [lo, hi] = s.boundingBox.bounds;
+    built.push({ node: c, shape: s, lo: [...lo], hi: [...hi] });
+  }
+  // Loose parts laid side by side (a group() of things that never touch) have
+  // nothing to take apart: sliding them further apart only spreads the sheet.
+  const meet = (a, b) => [0, 1, 2].every((k) => a.lo[k] <= b.hi[k] + 0.5 && b.lo[k] <= a.hi[k] + 0.5);
+  if (!isAssembly && !built.some((a, i) => built.some((b, j) => j > i && meet(a, b)))) return null;
+  const all = { lo: [0, 1, 2].map((k) => Math.min(...built.map((b) => b.lo[k]))), hi: [0, 1, 2].map((k) => Math.max(...built.map((b) => b.hi[k]))) };
+  const size = all.hi.map((v, k) => Math.max(v - all.lo[k], 1e-6));
+  const mid = all.hi.map((v, k) => (v + all.lo[k]) / 2);
+  const parts = [], byName = new Map(), moved = [];
+  built.forEach((b, i) => {
+    const centre = b.hi.map((v, k) => (v + b.lo[k]) / 2);
+    const own = b.node?.asmPart?.spec?.explode;
+    let d = [0, 0, 0];
+    if (Array.isArray(own) && b.node.matrix) {
+      const v = new Vector3(...own).applyMatrix4(new Matrix4().extractRotation(b.node.matrix));
+      d = [v.x, v.y, v.z];
+    } else {
+      const rel = centre.map((v, k) => (v - mid[k]) / size[k]);
+      const k = [0, 1, 2].reduce((a, j) => (Math.abs(rel[j]) > Math.abs(rel[a]) ? j : a), 2);
+      // ...and far enough to SEE: on an isometric a wide flat lid still covers
+      // its box until it has moved a good part of its own width
+      const across = [0, 1, 2].filter((j) => j !== k).reduce((t, j) => t + size[j], 0) / 2;
+      if (Math.abs(rel[k]) > 0.02) d[k] = Math.sign(rel[k]) * Math.max(size[k] * 0.6, (b.hi[k] - b.lo[k]) * 1.15, across * 0.4, 12);
+    }
+    moved.push(d.some(Boolean) ? b.shape.translate(d) : b.shape);
+    const name = b.node?.asmPart?.name || `part ${i + 1}`;
+    if (byName.has(name)) return;
+    const p = { no: parts.length + 1, name, count: b.node?.asmPart?.count || 1, centre: centre.map((v, k) => v + d[k]) };
+    byName.set(name, p);
+    parts.push(p);
+  });
+  return { shape: r.makeCompound(moved), parts };
+}
+
 export async function curvedDrawingSVG(root, opts = {}) {
   const r = await loadReplicad();
-  const shape = await buildCurved(root);
+  const notes = [];
+  const shape = await buildCurved(root, { lenient: true, meshOf: opts.meshOf, notes });
   const C = DRAWING_STYLES[opts.style] || DRAWING_STYLES.blueprint;
   const isoStd = String(opts.standard || "").toLowerCase() === "iso";
   const inches = String(opts.units || "").toLowerCase() === "in";
@@ -677,11 +794,11 @@ export async function curvedDrawingSVG(root, opts = {}) {
     if (!drawing?.toSVG) return "";
     try { return drawing.toSVG(); } catch { return ""; }
   };
-  const project = (view) => {
+  const project = (view, of = shape) => {
     let visible = null, hidden = null;
     // …and drawProjection itself throws the same way on some shapes, so one
     // awkward view must not cost the user the other three.
-    try { ({ visible, hidden } = r.drawProjection(shape, view)); }
+    try { ({ visible, hidden } = r.drawProjection(of, view)); }
     catch { return { x: 0, y: 0, w: 10, h: 10, vis: "", hid: "" }; }
     const vis = toSvgOrEmpty(visible);
     const hid = toSvgOrEmpty(hidden);
@@ -693,6 +810,18 @@ export async function curvedDrawingSVG(root, opts = {}) {
   const isoCam = new r.ProjectionCamera([100, 100, 100]);
   isoCam.lookAt([0, 0, 0]);
   const iso = project(isoCam);
+  // A MODEL IN SEVERAL PARTS. Hidden lines earn their place on the three flat
+  // views, where each one lines up with a feature in the view beside it. On
+  // the pictorial they are every part's far side drawn through every other
+  // part (a battery box with its lid on came out as a tangle), so there the
+  // assembled picture keeps its visible edges only, and a second picture shows
+  // the parts slid apart and numbered, which is what answers "what is inside".
+  const copies = opts.exploded !== false && root?.kind === "group" && Array.isArray(root.children)
+    && root.children.length > 1 && root.children.length <= 60 ? root.children : null;
+  if (copies) iso.hid = "";
+  const exploded = copies ? await explodedParts(r, copies, !!root.assembly, opts.meshOf).catch(() => null) : null;
+  const ex = exploded ? project(isoCam, exploded.shape) : null;
+  if (ex) ex.hid = "";
 
   // one scale for all three, sized so the sheet is ~1000 units wide
   const bodyW = front.w + Math.max(right.w, 1) + 40;   // front + gap + right (in model units)
@@ -773,6 +902,7 @@ export async function curvedDrawingSVG(root, opts = {}) {
   // the sheet is sized from the union of them, and the drawing is shifted so
   // the whole thing sits inside its border. Text is estimated at 0.62em per
   // character, which is right for a monospace face and errs generous.
+  const clean = (t) => String(t || "").replace(/[<&>]/g, "").slice(0, 40);
   const ink = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
   const note = (x, y) => {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -790,16 +920,19 @@ export async function curvedDrawingSVG(root, opts = {}) {
   };
 
   // place a view's own-coordinate paths at a sheet position, at scale `sc`
-  const view = (p, px, py, label, sc = S) => {
+  const view = (p, px, py, label, sc = S, above = false) => {
     noteBox(px, py, p.w * sc, p.h * sc);
-    noteText(px, py + p.h * sc + 22, label, 15);
+    // a pictorial view's dimensions run out below it along the axes, so its
+    // name sits above (it used to be printed across them)
+    const ly = above ? py - 14 : py + p.h * sc + 22;
+    noteText(px, ly, label, 15);
     const sw = 1.1 / sc;                                 // constant on-paper weight
     const t = `translate(${px} ${py}) scale(${sc}) translate(${-p.x} ${-p.y})`;
     return `<g transform="${t}">
     <g fill="none" stroke="${C.vis}" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round">${p.vis}</g>
     <g fill="none" stroke="${C.hid}" stroke-width="${sw * 0.7}" stroke-dasharray="${sw * 4} ${sw * 3}">${p.hid}</g>
   </g>
-  <text x="${px}" y="${py + p.h * sc + 22}" fill="${C.label}" font-family="monospace" font-size="15">${label}</text>`;
+  <text x="${px}" y="${ly}" fill="${C.label}" font-family="monospace" font-size="15">${label}</text>`;
   };
 
   // Dimensions, in real model units. `sc` converts model units to paper units,
@@ -949,7 +1082,7 @@ export async function curvedDrawingSVG(root, opts = {}) {
     view(front, frontX, frontY, "FRONT"),
     view(top, topX, topY, "TOP"),
     view(right, rightX, rightY, isoStd ? "LEFT" : "RIGHT"),
-    view(iso, isoPX, isoPY, "ISOMETRIC", isoS),
+    view(iso, isoPX, isoPY, "ISOMETRIC", isoS, true),
   ].join("\n");
 
   // ---- hole callouts on the top view --------------------------------------
@@ -987,7 +1120,54 @@ export async function curvedDrawingSVG(root, opts = {}) {
     }
   }
 
+  // ---- the exploded view (a model in several parts) ------------------------
+  // Right of everything else, as tall as the views beside it, never drawn
+  // bigger than the assembled isometric. Each part gets a numbered balloon in
+  // a column down its right side and a line in the parts list under it; a
+  // part that comes several times is numbered once and counted in the list.
+  let explodedSVG = "";
+  if (ex && exploded) {
+    const exX = Math.max(ink.x1, rightX + rW + DIMPAD, isoBoxX + isoBoxW) + G;
+    const exY = topY;
+    const exH = Math.max(frontY + fH - topY, 260);
+    const exS = Math.min(isoS, exH / ex.h, 620 / ex.w);
+    const exW = ex.w * exS;
+    explodedSVG += view(ex, exX, exY, "EXPLODED", exS, true);
+    const onSheet = (p3) => {
+      const [px, py] = isoProject(p3);
+      return [exX + (px - ex.x) * exS, exY + (py - ex.y) * exS];
+    };
+    const bx = exX + exW + 34;
+    const rows = exploded.parts.map((p) => ({ p, at: onSheet(p.centre) })).sort((a, b) => a.at[1] - b.at[1]);
+    let lastY = -Infinity;
+    for (const row of rows) {
+      const by = Math.max(row.at[1], lastY + 30);
+      lastY = by;
+      noteBox(bx - 12, by - 12, 24, 24);
+      explodedSVG += `
+  <g ${DIM_G}>
+    <circle cx="${row.at[0].toFixed(2)}" cy="${row.at[1].toFixed(2)}" r="2.2" stroke="none"/>
+    <line x1="${row.at[0].toFixed(2)}" y1="${row.at[1].toFixed(2)}" x2="${(bx - 12).toFixed(2)}" y2="${by.toFixed(2)}"/>
+    <circle cx="${bx.toFixed(2)}" cy="${by.toFixed(2)}" r="12" fill="none"/>
+    <text x="${bx.toFixed(2)}" y="${(by + 4.5).toFixed(2)}" text-anchor="middle" stroke="none" font-size="13">${row.p.no}</text>
+  </g>`;
+    }
+    // the parts list, under the exploded view
+    let ly = Math.max(exY + ex.h * exS, lastY + 12) + 44;
+    noteText(exX, ly, "PARTS", 15);
+    explodedSVG += `
+  <text x="${exX}" y="${ly}" fill="${C.label}" font-family="monospace" font-size="15">PARTS</text>`;
+    for (const p of exploded.parts) {
+      ly += 20;
+      const line = `${String(p.no).padStart(2, " ")}  ${clean(p.name)}${p.count > 1 ? `  ×${p.count}` : ""}`;
+      noteText(exX, ly, line, 12);
+      explodedSVG += `
+  <text x="${exX}" y="${ly}" fill="${C.dimText}" font-family="monospace" font-size="12" xml:space="preserve">${line}</text>`;
+    }
+  }
+
   const dimensions = [
+    explodedSVG,
     hDim(top, topX, topY + tH + 44, sizeX),      vDim(top, topX - 24, topY, sizeY),
     hDim(front, frontX, frontY + fH + 44, sizeX), vDim(front, frontX - 24, frontY, sizeZ),
     hDim(right, rightX, rightY + rH + 44, sizeY), vDim(right, rightX + rW + 24, rightY, sizeZ),
@@ -1001,7 +1181,6 @@ export async function curvedDrawingSVG(root, opts = {}) {
   // `ink` now holds the true extent of the drawing — including the isometric's
   // dimensions, which is what used to fall off the edge. The page expands to
   // fit the drawing rather than the drawing being trusted to fit the page.
-  const clean = (t) => String(t || "").replace(/[<&>]/g, "").slice(0, 40);
   const name = clean(opts.title || "BREPcode model");
   const tbW = 420;
   // A sheet narrower than the title block cannot hold it — that is how a
@@ -1044,6 +1223,7 @@ export async function curvedDrawingSVG(root, opts = {}) {
   ${viewsSVG}
   ${dimensions}
   </g>
-  ${titleBlock}
+  ${titleBlock}${notes.length ? `
+  <text x="${M}" y="${(sheetH - M / 2 - 10).toFixed(0)}" fill="${C.label}" font-family="monospace" font-size="11">Drawn approximately: ${(() => { const u = [...new Set(notes)], t = u.join(", ").replace(/[<&>]/g, ""); return t.length > 120 ? `${t.slice(0, 117)}...` : t; })()}</text>` : ""}
 </svg>`;
 }

@@ -175,8 +175,22 @@ export function forAgent(ctx) {
     face: ctx.face, solid: ctx.solid, edges: ctx.edges, featureId: ctx.fid,
     call: s(ctx.feature), body: s(ctx.body),
     sketchPlane: ctx.sketchPlane, reference: ctx.reference, scan: ctx.scan,
-    howToEdit: "drill(point, normal, { d, depth | through: true }) added to the body's difference(); fillet({ r, edges }, body) for this face's edges",
+    howToEdit: howToEdit(ctx),
   };
+}
+
+// What can be done at this spot depends on what was clicked: a face of a mesh
+// has no edges to round and no name to push, and saying "fillet" there sent an
+// assistant into a 4 second fallback build or an error.
+function howToEdit(ctx) {
+  const drill = "a hole here: drill(point, normal, { d, depth | through: true }) added to the body's difference()";
+  if (/_MESH$/.test(String(ctx.face || ""))) {
+    return `${drill}. This is an imported mesh: it has no edges or faces to name, so no fillet() and no pushFace(); add with union(), cut with difference(), smooth a spot with smoothSpot({ at: point, radius }). guide("mesh")`;
+  }
+  if (/^IMPORT3D\d+_Face_/.test(String(ctx.face || ""))) {
+    return `${drill}; fillet({ r, edges }, body) or chamfer({ d, edges }, body) with names from edges; pushFace({ faces: [face], by: mm }, body) moves this face along its normal (+ out), moveFace({ faces, by: [x, y, z] }, body) slides it, deleteFace({ faces }, body) removes it and heals (fills a hole). guide("screen")`;
+  }
+  return `${drill}; fillet({ r, edges }, body) for this face's edges`;
 }
 
 // The short label on the chat chip and the marker's title.

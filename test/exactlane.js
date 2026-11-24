@@ -238,8 +238,9 @@ console.log("\nthe rules reach the AI\n");
   check("...and only once per request", /exactTried = false;\s+\/\/ \.\.\.and a fresh exact pass/.test(page));
   check("the agent bridge reports the lane and the advice in get_state",
     /engine: lastEngine \? \{ lane: lastEngine\.engine/.test(page) && /exactAdvice\(lastEngine, code\.value\)/.test(page));
-  const mcp = readFileSync(new URL("../agent/mcp-server.mjs", import.meta.url), "utf8");
-  check("...and tells outside agents to build exact", /9\. Build EXACT\./.test(mcp) && /get_state\.exactAdvice/.test(mcp));
+  // the short instructions and the guide tool's text (agent/guide.mjs) together
+  const mcp = readFileSync(new URL("../agent/mcp-server.mjs", import.meta.url), "utf8") + readFileSync(new URL("../agent/guide.mjs", import.meta.url), "utf8");
+  check("...and tells outside agents to build exact", /Build EXACT[.:]/.test(mcp) && /get_state\.exactAdvice/.test(mcp));
   const doc = readFileSync(new URL("../LLM_PROMPT.md", import.meta.url), "utf8");
   check("LLM_PROMPT.md puts exact first", /\*\*Exact B-rep first\.\*\*/.test(doc));
 }
@@ -329,8 +330,8 @@ console.log("\nfast first, fine on request\n");
   check("the always-on core teaches curves as curves and #finetune",
     /never a 20\+ point polygon/.test(EXACT_CORE) && /#curves/.test(EXACT_CORE) && /#finetune/.test(EXACT_CORE));
   check("...the full rules carry both", /CURVES STAY CURVES/.test(EXACT_RULES) && /FAST FIRST, FINE ON REQUEST/.test(EXACT_RULES));
-  const mcp = readFileSync(new URL("../agent/mcp-server.mjs", import.meta.url), "utf8");
-  check("...and so does the agent bridge", /curves stay curves/.test(mcp) && /only for a revision the user explicitly asks/.test(mcp));
+  const mcp = readFileSync(new URL("../agent/guide.mjs", import.meta.url), "utf8");
+  check("...and so does the agent bridge",/curves stay curves/.test(mcp) && /only for a revision the user explicitly asks/.test(mcp));
   const llm = readFileSync(new URL("../LLM_PROMPT.md", import.meta.url), "utf8");
   check("...and LLM_PROMPT.md", /Curves stay curves/.test(llm) && /Fast first, fine on request/.test(llm));
 

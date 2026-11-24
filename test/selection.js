@@ -107,6 +107,11 @@ console.log("\nWhat a connected AI is told, and what get_state.selection carries
   check("forAgent is plain JSON", JSON.stringify(JSON.parse(JSON.stringify(a))) === JSON.stringify(a));
   check("…with the call, the body, the edges and how to edit", a.call.code === "cube([40, 30, 10])" && a.body.name === "difference"
     && a.edges.length === 4 && a.facing === "top" && /drill/.test(a.howToEdit) && a.featureId === ctx.fid);
+  // what can be done at a spot depends on what was clicked
+  const onMesh = SC.forAgent({ ...ctx, face: "IMPORT3D1_MESH", edges: [] });
+  check("a spot on an imported mesh is not told to fillet", /drill/.test(onMesh.howToEdit) && /no fillet\(\)/.test(onMesh.howToEdit) && /smoothSpot/.test(onMesh.howToEdit));
+  const onStep = SC.forAgent({ ...ctx, face: "IMPORT3D1_Face_4" });
+  check("a spot on a STEP solid is offered the face edits", /pushFace/.test(onStep.howToEdit) && /deleteFace/.test(onStep.howToEdit) && /drill/.test(onStep.howToEdit));
   check("no context, no note", SC.describeSelectionContext(null) === "" && SC.forAgent(null) === null);
   const photo = SC.makeSelectionContext({ point: [0, 0, 0], normal: [0, 0, 1], reference: { kind: "photo", name: "mat.jpg", mmPerPx: 0.25, plane: { origin: [0, 0, 0], normal: [0, 0, 1] } } });
   check("a reference photo rides along with its scale", SC.describeSelectionContext(photo).includes('photo "mat.jpg", scale 0.25 mm per pixel')
