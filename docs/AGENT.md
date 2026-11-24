@@ -127,10 +127,11 @@ nothing can spawn a script out of an archive.
 | `save_stl` | write the built mesh to a path |
 | `catalog_find` | ask the app's catalog of 200+ tested designs for a plain-words request; `apply: true` puts it on screen |
 | `catalog_list` | what the catalog covers, all of it or one category |
-| `check_fit` | for an `assembly()`: intersect every pair of placed parts, report each overlap by part name in mm³, paint it red |
-| `export_parts` | for an `assembly()`: one STL per part in print pose on the bed, `parts.csv`, a true-curve STEP per part when the exact lane built it; to a folder or a `.zip` |
-| `render` | a product shot of the view: white studio, floor shadow, `studio`/`metal`/`copper`/`matte`, optional `cutaway` wedge; returns the PNG and can save it |
+| `check_fit` | for an `assembly()`: intersect every pair of placed parts, report each overlap by part name in mm³, paint it red; `floating` lists parts that come within 0.25 mm of nothing (clear only means nothing overlaps) |
+| `export_parts` | for an `assembly()`: one STL per printed part in print pose on the bed, `parts.csv` (what to buy, what to print, materials, kits), a true-curve STEP per printed part; `drawings: "printed"` adds the drawing set; to a folder or a `.zip` |
+| `render` | a product shot: white studio, floor shadow, each part's finish; `from` (front, iso, a direction), `focus` (a part or kit to frame), `isolate`, `zoom`, optional `cutaway` wedge; returns the PNG and can save it |
 | `explode` | slide an assembly's parts apart on screen, 0 to 1 |
+| `drawing` | the engineering sheet as a picture, optionally saved as SVG: the three views and isometric, `sheet: "exploded"` (the model taken apart, numbered, with the parts list), `kit` (one bought assembly's own exploded page), `part` (one part alone with its hole callouts); the reply lists colliding labels and anything drawn approximately |
 
 `set_code` returns the state *after* the build, so `status.kind === "err"` is how
 Claude finds out it wrote something that does not build — and the kernel's own
@@ -223,13 +224,53 @@ node scripts/mcp-call.mjs get_state --port=5767
 `mcp-call.mjs` is one tool call to `agent/mcp-server.mjs` over stdio, as a client
 makes it, so a model under test can be given the real tools from a shell.
 
-### The drawing
+### The drawing set
 
-`node scripts/drawing-shot.mjs <model.js>` writes the SVG blueprint the Export
-menu makes, and a PNG of it. A model in several parts gets a clean isometric
-(visible edges only) and an EXPLODED view beside it, each part numbered over a
-parts list; a part's own `explode` vector from `assembly()` is used when it has
-one, and loose parts that never touch are not exploded.
+A project's drawings are pages, not one sheet (viewer/curved.js):
+
+- **Views** (`curvedDrawingSVG`): TOP, FRONT, RIGHT and an isometric with
+  overall dimensions and hole callouts. TOP is seen from above with the front
+  at the bottom, RIGHT from the right, and the isometric from the front right.
+  (Until 2026-11-24 TOP was drawn from underneath and RIGHT from the left:
+  replicad's plane names are not view names. test/blueprint.js now checks each
+  view with a part that differs on every side.) A model of up to twelve items
+  carries a small exploded view in the corner; past that it is left to its own page.
+- **Exploded** (`explodedSheetSVG`): the model taken apart, a balloon per part
+  or kit in a column down each side, the parts list beside it.
+- **Kit pages** (`explodedSheetSVG` with `kit`): one bought assembly's own
+  parts, each numbered. `kit: "name"` in `assembly()` groups parts that are one
+  thing on the shelf; `buy:` on one member makes the whole kit a bought item.
+- **Part sheets**: one part alone in its print pose, with its hole callouts.
+
+What the drawing kernel cannot reproduce is drawn approximately instead of
+failing the sheet, and the sheet says so: a fillet or chamfer left off, a part
+drawn from its mesh, a tube drawn as round bars, a thread as a plain cylinder.
+STEP export stays strict. Arcs and circles in a profile reach the kernel as
+true arcs (test/curvedarcs.js), so a rounded corner is one face, not thirty.
+`data-overlaps` on a sheet lists labels that collide (`drawingTextOverlaps`).
+
+Headless, without the app:
+
+```
+node scripts/drawing-shot.mjs <model.js> [--style=white]     views, exploded sheet and kit pages, as SVG and PNG
+node scripts/part-drawing-shot.mjs <model.js> <part name>    one part's sheet, and the holes it found
+```
+
+### Projects round bought parts
+
+`guide("project")` is the method: research first (a table in the code, each
+number tagged MAKER, MEASURED, TYPICAL or GUESS), bought parts as recognisable
+reference bodies with real colours and finishes, printed parts designed round
+them, then review against the real thing and deliver the folder. `assembly()`
+parts take `buy`, `material`, `note` and `kit` for the parts list, and the
+finishes include anodised, black-oxide, plastic, rubber, silicone, ptfe, clear
+and pcb. `guide("printer")` is the 3D-printer hardware reference.
+
+Measured on the real exe on 2026-11-24 (an IDEX toolhead pair, Bondtech INDX
+and Micro Swiss NG Revo): a first run produced a recognisable 40-part model; a
+second run reviewing it against research notes found 33 problems and fixed 23.
+The log of that night, with what each cycle changed in the tools, is in
+`BREPcode-shots/agent-guide/overnight-2026-11-24/LOG.md`.
 
 ## Assemblies: multi-part projects
 
