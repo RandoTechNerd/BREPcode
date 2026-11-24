@@ -769,7 +769,8 @@ async function explodedParts(r, copies, isAssembly, meshOf) {
     moved.push(d.some(Boolean) ? b.shape.translate(d) : b.shape);
     const name = b.node?.asmPart?.name || `part ${i + 1}`;
     if (byName.has(name)) return;
-    const p = { no: parts.length + 1, name, count: b.node?.asmPart?.count || 1, centre: centre.map((v, k) => v + d[k]) };
+    const spec = b.node?.asmPart?.spec || {};
+    const p = { no: parts.length + 1, name, count: b.node?.asmPart?.count || 1, centre: centre.map((v, k) => v + d[k]), buy: spec.buy || null, material: spec.material || null };
     byName.set(name, p);
     parts.push(p);
   });
@@ -1170,7 +1171,9 @@ export async function curvedDrawingSVG(root, opts = {}) {
   <text x="${exX}" y="${ly}" fill="${C.label}" font-family="monospace" font-size="15">PARTS</text>`;
     for (const p of exploded.parts) {
       ly += 20;
-      const line = `${String(p.no).padStart(2, " ")}  ${clean(p.name)}${p.count > 1 ? `  ×${p.count}` : ""}`;
+      // what it is, after its name: a bought part says so, a made one its material
+      const what = p.buy ? `buy: ${p.buy}` : p.material || "";
+      const line = `${String(p.no).padStart(2, " ")}  ${clean(p.name)}${p.count > 1 ? `  ×${p.count}` : ""}${what ? `   ${String(what).replace(/[<&>]/g, "").slice(0, 60)}` : ""}`;
       noteText(exX, ly, line, 12);
       explodedSVG += `
   <text x="${exX}" y="${ly}" fill="${C.dimText}" font-family="monospace" font-size="12" xml:space="preserve">${line}</text>`;

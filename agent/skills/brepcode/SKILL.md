@@ -192,6 +192,7 @@ return group(post, bracket);
 WHEN A BUILD FAILS: status.kind is "err" and status.text says why. Fix that line with edit_code and build again; never report a failed build as done.
     "x is not defined"                      that verb does not exist here. color -> colorize. circle -> circle2d. square -> polygon or cube. rotate_extrude -> revolve. roundedCuboid -> fillet({ r, edges: "z" }, cube(...)). offset -> draw the outline at its final size.
     "x is not a function"   a const of yours is named after the verb x, which took the word over: rename the const (slotCut, not slot).
+    "Cannot access 'x' before initialization"   the same thing on one line: const tube = tube(...). Rename the const (bowdenTube).
     "Unexpected token '{'"                  an OpenSCAD block. Shapes are arguments: difference(a, b), not difference() { a; b; }.
     "the code returned nothing"             the last line needs return.
     "path2d() starts with an [x, y] point"  path2d takes its points as arguments, not chained calls.
