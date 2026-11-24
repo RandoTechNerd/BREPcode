@@ -312,22 +312,66 @@ export async function buildCurved(root, opts = {}) {
   // A profile with curves (path2d, and the letters of exact text) is drawn
   // segment by segment: a bezierTo() goes into the STEP as a true cubic,
   // where the sampled points would have written a row of short lines.
+  // A profile keeps what it was drawn from (segs): lines, arcs with their
+  // centre, whole circles, beziers. Arcs used to be handed over as the dozens
+  // of short flats they are sampled into for the mesh, so a rounded corner
+  // came out of OCCT as a band of thirty planar strips: a black smear on the
+  // drawing and a faceted corner in the STEP. Now an arc is an arc.
   const drawProfile = (n, what) => {
-    if (!n.segs?.some((sg) => sg.t === "bezier")) {
+    const curvy = n.segs?.some((sg) => sg.t === "bezier" || sg.t === "arc" || sg.t === "circle");
+    if (!curvy) {
       const pts = cleanProfile(n.pts, what);
       let d = r.draw(pts[0]);
       for (let i = 1; i < pts.length; i++) d = d.lineTo(pts[i]);
       return d.close();
     }
     const same = (a, b) => Math.abs(a[0] - b[0]) < 1e-9 && Math.abs(a[1] - b[1]) < 1e-9;
-    let d = r.draw(n.segs[0].p[0]);
-    n.segs.forEach((sg, i) => {
+    if (n.segs.length === 1 && n.segs[0].t === "circle" && n.segs[0].c) {
+      const c = n.segs[0];
+      return r.drawCircle(Math.hypot(c.p[0][0] - c.c[0], c.p[0][1] - c.c[1])).translate(c.c[0], c.c[1]);
+    }
+    if (n.segs.some((sg) => sg.t === "circle" || (sg.t === "arc" && !sg.c))) {
+      // a shape this cannot say exactly: the sampled outline, as before
+      const pts = cleanProfile(n.pts, what);
+      let d = r.draw(pts[0]);
+      for (let i = 1; i < pts.length; i++) d = d.lineTo(pts[i]);
+      return d.close();
+    }
+    // the segments run the way they were drawn; n.pts runs the way the kernel
+    // wants the outline wound. Where the two differ, walk the segments backwards
+    // (a revolve wound the wrong way is a solid turned inside out).
+    const area2 = (pts) => pts.reduce((t, p, i) => { const q = pts[(i + 1) % pts.length]; return t + p[0] * q[1] - q[0] * p[1]; }, 0);
+    let segs = n.segs;
+    const chain = [];
+    for (const sg of segs) {
+      chain.push(sg.p[0]);
+      if (sg.t === "arc") {
+        const rad = Math.hypot(sg.p[0][0] - sg.c[0], sg.p[0][1] - sg.c[1]), a = Math.atan2(sg.p[0][1] - sg.c[1], sg.p[0][0] - sg.c[0]);
+        const e = sg.p[sg.p.length - 1];
+        let da = Math.atan2(e[1] - sg.c[1], e[0] - sg.c[0]) - a;
+        if (sg.cw) { while (da >= -1e-12) da -= 2 * Math.PI; } else { while (da <= 1e-12) da += 2 * Math.PI; }
+        chain.push([sg.c[0] + rad * Math.cos(a + da / 2), sg.c[1] + rad * Math.sin(a + da / 2)]);
+      }
+    }
+    if (Array.isArray(n.pts) && n.pts.length > 2 && Math.sign(area2(chain)) !== Math.sign(area2(n.pts)) && area2(chain) !== 0) {
+      segs = [...segs].reverse().map((sg) => ({ ...sg, p: [...sg.p].reverse(), ...(sg.t === "arc" ? { cw: !sg.cw } : {}) }));
+    }
+    const start = segs[0].p[0];
+    let d = r.draw(start), at = start;
+    segs.forEach((sg, i) => {
       const end = sg.p[sg.p.length - 1];
-      const last = i === n.segs.length - 1 && same(end, n.segs[0].p[0]);
-      if (sg.t === "bezier") d = d.cubicBezierCurveTo(end, sg.p[1], sg.p[2]);
-      else if (!last && !same(sg.p[0], end)) d = d.lineTo(end);
+      const last = i === segs.length - 1 && same(end, start);
+      if (sg.t === "bezier") { d = d.cubicBezierCurveTo(end, sg.p[1], sg.p[2]); at = end; }
+      else if (sg.t === "arc") {
+        const rad = Math.hypot(sg.p[0][0] - sg.c[0], sg.p[0][1] - sg.c[1]);
+        const a = Math.atan2(sg.p[0][1] - sg.c[1], sg.p[0][0] - sg.c[0]);
+        let da = Math.atan2(end[1] - sg.c[1], end[0] - sg.c[0]) - a;
+        if (sg.cw) { while (da >= -1e-12) da -= 2 * Math.PI; } else { while (da <= 1e-12) da += 2 * Math.PI; }
+        d = d.threePointsArcTo(end, [sg.c[0] + rad * Math.cos(a + da / 2), sg.c[1] + rad * Math.sin(a + da / 2)]);
+        at = end;
+      } else if (!last && !same(sg.p[0], end)) { d = d.lineTo(end); at = end; }
     });
-    return d.close();
+    return same(at, start) ? d.done() : d.close();
   };
 
   // Inside an assembly part (src/assembly.js) edges picked by direction mean
@@ -732,7 +776,13 @@ export function zHoles(shape) {
     try { circles = f.edges.filter(wholeCircle).map(zCircle).filter(Boolean); } catch { continue; }
     if (!circles.length) continue;
     const c0 = circles[0];
+    // How far the hole runs is the cylinder's own extent, not just where its
+    // whole rims are: a counterbore whose top rim is cut by a pocket or the
+    // part's edge has ONE whole circle, and was called out "0.0 deep".
     const zs = circles.map((c) => c.z);
+    try {
+      for (const e of f.edges) for (const t of [0, 0.5, 1]) { const p = e.pointAt(t); if (Number.isFinite(p.z)) zs.push(p.z); }
+    } catch { /* the rims alone, then */ }
     const z0 = Math.min(...zs), z1 = Math.max(...zs);
     // the outward normal halfway up the wall, against the way to the axis
     let isHole = false;
