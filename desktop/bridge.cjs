@@ -77,6 +77,14 @@ let running = null;                 // { action, since } of the job in the page 
 // comes back from autosave and is built on load. Asked for by name only
 // (never done on a timeout): a slow job that is going well must not be shot.
 const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+// The code the app last reported: a reloaded page comes back EMPTY (its
+// autosave is not read on load), so cancel hands this back as a file.
+let lastCode = null;
+function keep(out) { if (out && typeof out.code === "string" && out.code.trim()) lastCode = { code: out.code, name: out.name || "" }; }
+function saveLastCode() {
+  if (!lastCode) return null;
+  try { const file = path.join(require("node:os").tmpdir(), "brepcode-code-before-cancel.js"); require("node:fs").writeFileSync(file, lastCode.code); return file; } catch { return null; }
+}
 async function cancel() {
   const win = windowNow();
   if (!win) return { error: "the BREPcode window is not open" };
@@ -103,8 +111,9 @@ async function cancel() {
     try { ready = !!(await Promise.race([wc.executeJavaScript("!!window.__brepAgent", true), pause(1500)])); } catch { ready = false; }
     if (!ready) await pause(500);
   }
+  const saved = saveLastCode();
   return ready
-    ? { ok: true, cancelled: job.action, seconds, note: `"${job.action}" was stopped after ${seconds}s by reloading the app's page. The editor keeps its code and builds it again on load: call get_state and check the code is the one you expect before going on (send it again with set_code if it is an older one). Do not repeat the same call: ask for less (one part or one kit).` }
+    ? { ok: true, cancelled: job.action, seconds, note: `"${job.action}" was stopped after ${seconds}s by reloading the app's page. The app is EMPTY again: send your code with set_code (and its name), and import_file any files it uses, before going on.${saved ? ` The last code the app reported is saved at ${saved}.` : ""} Do not repeat the call that hung: ask for less (one part or one kit).`, ...(saved ? { codeSavedAt: saved } : {}) }
     : { error: `"${job.action}" was stopped, but the app's page did not come back within a minute. The person has to close and reopen BREPcode.`, cancelled: job.action, seconds };
 }
 
@@ -113,7 +122,7 @@ function ask(cmd) {
   if (!win) return Promise.resolve({ error: "the BREPcode window is not open" });
   if (stuck) {
     const s = Math.round((Date.now() - stuck.since) / 1000);
-    return Promise.resolve({ error: `the app is still busy with "${stuck.action}", started ${s}s ago, and cannot take "${cmd.action}" until that finishes. Do not send it again. screenshot still works and shows the progress bar. If it will clearly never finish, cancel stops it (the app's page is reloaded, the code is kept); then ask for something smaller (one part or one kit, not the whole model).`, busy: { action: stuck.action, seconds: s } });
+    return Promise.resolve({ error: `the app is still busy with "${stuck.action}", started ${s}s ago, and cannot take "${cmd.action}" until that finishes. Do not send it again. screenshot still works and shows the progress bar. If it will clearly never finish, cancel stops it (the page is reloaded and comes back empty: send the code again); then ask for something smaller (one part or one kit, not the whole model).`, busy: { action: stuck.action, seconds: s } });
   }
   const js = `window.__brepAgent
     ? window.__brepAgent.run(${JSON.stringify(cmd)})
@@ -203,7 +212,7 @@ const server = http.createServer(async (req, res) => {
   try {
     const url = (req.url || "").split("?")[0];
     if (req.method === "GET" && url === "/ping") return send(res, 200, await ask({ action: "ping" }));
-    if (req.method === "GET" && url === "/state") return send(res, 200, await ask({ action: "get_state" }));
+    if (req.method === "GET" && url === "/state") { const st = await ask({ action: "get_state" }); keep(st); return send(res, 200, st); }
     if (req.method === "POST" && url === "/hello") {
       const chunks = [];
       for await (const c of req) chunks.push(c);
@@ -267,6 +276,7 @@ const server = http.createServer(async (req, res) => {
         } catch (e) { return send(res, 200, { error: `import_file: could not read ${file}: ${e.message}` }); }
       }
       const out = await ask(cmd);
+      keep(out);
       // chat_wait with saveDir: the pictures the user attached are written
       // there and the reply carries their paths instead of the bytes.
       if (cmd.action === "chat_wait" && cmd.saveDir && Array.isArray(out?.messages)) {
