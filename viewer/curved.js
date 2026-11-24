@@ -12,7 +12,7 @@
 // equivalent — both fail with a clear message instead of a faceted lie.
 
 import { Matrix4, Vector3, Quaternion } from "three";
-import { getImport, displacedPositions } from "../src/dsl.js";
+import { getImport, getDrawingTwin, displacedPositions } from "../src/dsl.js";
 
 let replicadReady = null;
 
@@ -212,6 +212,11 @@ export async function buildCurved(root, opts = {}) {
     if (/^\s*ISO-10303-21/.test(text)) {
       importShapes.set(n, await r.importSTEP(new Blob([text], { type: "model/step" })));
       return;
+    }
+    // a mesh that came from a maker's STEP solid is drawn from that solid
+    const twin = getDrawingTwin(n.name);
+    if (twin) {
+      try { importShapes.set(n, await r.importSTEP(new Blob([twin], { type: "model/step" }))); return; } catch { /* the mesh, then */ }
     }
     const facets = (text.match(/endfacet/g) || []).length;
     if (facets > 20000) {

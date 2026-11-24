@@ -286,6 +286,12 @@ export function decodeStlBytes(bytes, { name = "imported", precision = null } = 
 export function listImports() { return [...IMPORTS.keys()]; }
 // curved.js hands imported meshes to OCCT (importSTL) for blueprints/STEP
 export const getImport = (name) => IMPORTS.get(name) ?? null;
+// A mesh import's exact twin, for DRAWINGS only: a maker's part comes into the
+// model as a mesh (quick to build), and its sheet is drawn from the STEP solid
+// that mesh was made from, with true edges instead of a box or a net of facets.
+const DRAW_TWIN = new Map();
+export function registerDrawingTwin(name, step) { if (typeof step === "string" && step) DRAW_TWIN.set(name, step); else DRAW_TWIN.delete(name); }
+export const getDrawingTwin = (name) => DRAW_TWIN.get(name) ?? null;
 // The mesh an exact import was rebuilt from (see registerImport's { mesh }).
 // Saved projects and links carry it beside the STEP so the JS-kernel fallback
 // still has geometry after a reopen.

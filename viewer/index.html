@@ -33823,16 +33823,29 @@ ${SC.describeSelectionContext(anchor)}` : "");
       // until the code uses it, and it keeps the FILE'S OWN coordinates (a
       // dropped file is centred on the origin; this one is a maker's part that
       // has to stay where its drawing puts it).
-      async import_file({ name, text = null, base64 = null } = {}) {
-        const safe = String(name || "").replace(/[^\w.-]+/g, "_");
+      async import_file({ name, text = null, base64 = null, twin = null } = {}) {
+        let safe = String(name || "").replace(/[^\w.-]+/g, "_");
         if (!/\.(stl|step|stp)$/i.test(safe)) throw new Error("import_file takes a .stl, .step or .stp file");
+        // A name the kernel has already built keeps its first contents (the
+        // build caches an import by name): the same name with DIFFERENT
+        // contents comes in under a new name, and the reply says which.
+        const raw = String(text ?? base64 ?? "");
+        const sig = `${raw.length}:${raw.slice(-64)}`;
+        const book = (window.__agentImports ||= new Map());
+        const asked = safe;
+        for (let k = 2; book.has(safe) && book.get(safe) !== sig; k++) safe = asked.replace(/(\.[^.]+)$/, `-v${k}$1`);
+        book.set(safe, sig);
         const step = /\.(step|stp)$/i.test(safe);
         let contents = text;
         if (contents == null && base64) { const bin = atob(base64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); contents = u; }
         if (contents == null) throw new Error("import_file got no file contents");
         const out = dsl.registerImport(safe, contents);
+        // twin: the STEP solid this mesh was made from (inspect_file writes it
+        // beside the STL): drawings are made from it
+        if (!step) dsl.registerDrawingTwin(safe, typeof twin === "string" ? twin : null);
         const tris = step ? null : (String(out).match(/facet normal/g) || []).length;
         return { ok: true, name: safe, use: step ? `importedSolid(${JSON.stringify(safe)})` : `importedMesh(${JSON.stringify(safe)})`, ...(tris != null ? { triangles: tris } : {}),
+          ...(safe !== asked ? { renamed: `${asked} was already imported with other contents, so this one is ${safe}: use that name in the code` } : {}),
           note: `On hand as ${safe}, in the file's own coordinates (not centred). Nothing is on screen until the code names it. ${step ? "importedSolid() is the file's exact solid: heavy for a file of many bodies, so for a bought part to look at and fit against, a mesh from inspect_file's export is lighter." : "Use it as a part's shape: move it with translate/rotate, give it a color and finish; it is cut and checked for fit like any other part."} It is held in memory only: after cancel or a restart of the app, import it again.` };
       },
       async render(opts = {}) {

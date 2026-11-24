@@ -94,6 +94,50 @@ function stepNames(buf) {
   return names;
 }
 
+// A solid's mesh as the kernel gives it is drawn face by face, and now and then
+// two faces do not quite meet: a pinhole of a few edges. The app's exact
+// kernel takes only closed meshes (one open edge sends the whole model to the
+// slow kernel), so the corners are welded, slivers dropped and each small hole
+// closed with a fan of triangles. Returns { vertices, triangles, open }: open
+// is how many edges still have one triangle after that (0 = closed).
+function closeMesh(m) {
+  const Q = 1e-4, id = new Map(), pos = [], tri = [];
+  const vid = (i) => {
+    const x = m.vertices[i * 3], y = m.vertices[i * 3 + 1], z = m.vertices[i * 3 + 2];
+    const k = Math.round(x / Q) + "," + Math.round(y / Q) + "," + Math.round(z / Q);
+    let n = id.get(k);
+    if (n === undefined) { n = pos.length / 3; id.set(k, n); pos.push(x, y, z); }
+    return n;
+  };
+  for (let i = 0; i < m.triangles.length; i += 3) {
+    const a = vid(m.triangles[i]), b = vid(m.triangles[i + 1]), c = vid(m.triangles[i + 2]);
+    if (a !== b && b !== c && a !== c) tri.push(a, b, c);
+  }
+  const count = () => {
+    const half = new Map();          // "a|b" directed -> seen
+    for (let i = 0; i < tri.length; i += 3) for (let k = 0; k < 3; k++) half.set(tri[i + k] + "|" + tri[i + (k + 1) % 3], true);
+    const open = [];                 // directed edges whose opposite is missing
+    for (const e of half.keys()) { const [a, b] = e.split("|"); if (!half.has(b + "|" + a)) open.push([+a, +b]); }
+    return open;
+  };
+  let open = count();
+  if (open.length && open.length < 400) {
+    // boundary edges run a -> b on the mesh side; the hole's own loop runs b -> a
+    const next = new Map();
+    for (const [a, b] of open) next.set(b, a);
+    const seen = new Set();
+    for (const [, start] of open) {
+      if (seen.has(start)) continue;
+      const loop = [];
+      for (let v = start; v !== undefined && !seen.has(v) && loop.length < 64; v = next.get(v)) { seen.add(v); loop.push(v); }
+      if (loop.length < 3 || next.get(loop[loop.length - 1]) !== loop[0]) continue;
+      for (let i = 1; i + 1 < loop.length; i++) tri.push(loop[0], loop[i], loop[i + 1]);
+    }
+    open = count();
+  }
+  return { vertices: pos, triangles: tri, open: open.length };
+}
+
 function binarySTL(parts, label) {
   let count = 0;
   for (const m of parts) count += m.triangles.length / 3;
@@ -116,7 +160,7 @@ function binarySTL(parts, label) {
   return { buf, count };
 }
 
-async function inspectStep(file, { holes = false, exportDir = null, groups = null, tolerance = 0.08 } = {}) {
+async function inspectStep(file, { holes = false, exportDir = null, groups = null, tolerance = 0.2 } = {}) {
   const replicad = await loadReplicad();
   const t0 = performance.now();
   const buf = readFileSync(file);
@@ -159,9 +203,11 @@ async function inspectStep(file, { holes = false, exportDir = null, groups = nul
   all.size = all.max.map((v, k) => r2(v - all.min[k]));
   const out = { file: basename(file), kind: "step", bytes: buf.length, whole: all, solids: rows, ms: Math.round(performance.now() - t0) };
 
-  // exportDir + groups: [{ name, solids: [i, ...] }] writes one STL per group,
-  // in the file's own coordinates (so the pieces of one export still fit each
-  // other); "each" writes every solid as its own file.
+  // exportDir: one STL per SOLID, in the file's own coordinates (so the pieces
+  // still fit each other). Never two solids in one file: touching or nested
+  // solids in one mesh are not a closed solid, the exact kernel refuses it and
+  // the whole model falls back to the slow kernel (a 4-solid head: 5 minutes).
+  // groups: [{ name, solids: [i, ...] }] only chooses which solids and names them.
   if (exportDir) {
     const dir = resolve(exportDir);
     mkdirSync(dir, { recursive: true });
@@ -171,12 +217,16 @@ async function inspectStep(file, { holes = false, exportDir = null, groups = nul
     for (const g of want) {
       const ids = (g.solids || []).filter((i) => solids[i]);
       if (!ids.length) continue;
-      const meshes = ids.map((i) => solids[i].mesh({ tolerance, angularTolerance: 0.35 }));
-      const { buf: stl, count } = binarySTL(meshes, `BREPcode from ${basename(file)}`);
-      const mn = [0, 1, 2].map((k) => Math.min(...ids.map((i) => rows[i].min[k]))), mx = [0, 1, 2].map((k) => Math.max(...ids.map((i) => rows[i].max[k])));
-      const path = join(dir, `${stem(g.name)}.stl`);
-      writeFileSync(path, stl);
-      out.exported.push({ name: g.name, file: path, solids: ids, triangles: count, min: mn, max: mx });
+      for (const i of ids) {
+        const closed = closeMesh(solids[i].mesh({ tolerance, angularTolerance: 0.5 }));
+        const { buf: stl, count } = binarySTL([closed], `BREPcode from ${basename(file)}`);
+        const path = join(dir, `${stem(g.name)}${ids.length > 1 ? `-${String(i).padStart(2, "0")}` : ""}.stl`);
+        writeFileSync(path, stl);
+        // the solid itself beside it: import_file sends it along and the
+        // drawing sheets are made from it (true edges, not facets)
+        try { writeFileSync(path.replace(/\.stl$/, ".step"), Buffer.from(await solids[i].blobSTEP().arrayBuffer())); } catch { /* drawn from the mesh */ }
+        out.exported.push({ name: g.name, file: path, solids: [i], triangles: count, open: closed.open, min: rows[i].min, max: rows[i].max });
+      }
     }
   }
   return out;
@@ -225,6 +275,6 @@ export function inspectText(r, { round = true } = {}) {
     out.push(`${String(s.i).padStart(3)}  ${String(s.name || "(unnamed)").padEnd(44).slice(0, 44)} size ${s.size.join(" x ")}   min [${s.min}]  max [${s.max}]  vol ${s.volume} mm3  faces ${s.faces}`);
     if (round) for (const c of s.round || []) out.push(`       round d ${c.d} along ${c.axis} at [${c.at.map((v) => (v == null ? "-" : v))}]${c.axis === "skew" ? "" : `  from ${c.from} to ${c.to}`}`);
   }
-  for (const e of r.exported || []) out.push(`wrote ${e.file}: solids ${e.solids.join(", ")}, ${e.triangles} triangles, box [${e.min}] to [${e.max}]. import_file brings it in at this same place (the file's own coordinates).`);
+  for (const e of r.exported || []) out.push(`wrote ${e.file}: solids ${e.solids.join(", ")}, ${e.triangles} triangles, box [${e.min}] to [${e.max}]. import_file brings it in at this same place.${e.open ? ` NOT CLOSED (${e.open} open edges): a model that uses it builds on the slow kernel; export it again with another tolerance, or leave it out and draw that piece.` : ""}`);
   return out.join("\n");
 }

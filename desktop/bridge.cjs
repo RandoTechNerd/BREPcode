@@ -250,7 +250,11 @@ const server = http.createServer(async (req, res) => {
           if (st.size > 80 * 1024 * 1024) return send(res, 200, { error: `${path.basename(file)} is ${Math.round(st.size / 1048576)} MB: over the 80 MB an import may be. Export the solids you need with inspect_file.` });
           const buf = fs.readFileSync(file);
           const name = String(cmd.name || path.basename(file));
-          cmd = /\.stl$/i.test(file) ? { action: "import_file", name, base64: buf.toString("base64") } : { action: "import_file", name, text: buf.toString("utf8") };
+          // an STL with a .step of the same name beside it (inspect_file writes
+          // the pair): the solid goes along, for the drawing sheets
+          let twin = null;
+          if (/\.stl$/i.test(file)) { try { const t = file.replace(/\.stl$/i, ".step"); if (fs.statSync(t).size < 40 * 1024 * 1024) twin = fs.readFileSync(t, "utf8"); } catch { /* no twin */ } }
+          cmd = /\.stl$/i.test(file) ? { action: "import_file", name, base64: buf.toString("base64"), ...(twin ? { twin } : {}) } : { action: "import_file", name, text: buf.toString("utf8") };
         } catch (e) { return send(res, 200, { error: `import_file: could not read ${file}: ${e.message}` }); }
       }
       const out = await ask(cmd);
