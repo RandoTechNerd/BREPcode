@@ -1514,6 +1514,14 @@ export async function curvedDrawingSVG(root, opts = {}) {
   const tbx = tbR - tbW, tb = tbB - titleH;
   const date = clean(opts.date || new Date().toISOString().slice(0, 10));
   const drawn = clean(opts.author);
+  // The material cell holds about 21 characters. "ASA or PETG-CF, 5 walls, 40%
+  // infill" ran on through the cell wall and over "BREPcode". The cell gets
+  // the material itself (up to the first comma); the whole line, when it is
+  // longer, is written out in full just above the block.
+  const matFull = clean(opts.material) || "";
+  let matCell = matFull;
+  if (matCell.length > 21) { matCell = matCell.split(/[,;(]/)[0].trim(); if (matCell.length > 21) matCell = matCell.slice(0, 20).trim() + "…"; }
+  const matLine = matFull.length > 21 ? `<text x="${tbx + 2}" y="${tb - 9}" font-size="12">${matFull.length > 56 ? matFull.slice(0, 55).trim() + "…" : matFull}</text>` : "";
   const titleBlock = `
   <g font-family="monospace" fill="${C.dimText}">
     <rect x="${tbx}" y="${tb}" width="${tbW}" height="${titleH}" fill="none" stroke="${C.border}" stroke-width="1.5"/>
@@ -1522,7 +1530,8 @@ export async function curvedDrawingSVG(root, opts = {}) {
     <text x="${tbx + 12}" y="${tb + 23}" font-size="18" fill="${C.title}">${name.slice(0, 34)}</text>
     <text x="${tbx + 12}" y="${tb + 54}" font-size="12">Units: ${inches ? "in" : "mm"}</text>
     <text x="${tbx + 12}" y="${tb + 74}" font-size="12">${isoStd ? "First-angle projection (ISO)" : "Third-angle projection"}</text>
-    <text x="${tbx + 12}" y="${tb + 94}" font-size="12">Material: ${clean(opts.material) || "-"}</text>
+    <text x="${tbx + 12}" y="${tb + 94}" font-size="12">Material: ${matCell || "-"}</text>
+    ${matLine}
     <text x="${tbR - 158}" y="${tb + 54}" font-size="12">Scale ${S >= 1 ? S.toFixed(2) : "1:" + (1 / S).toFixed(1)}</text>
     <text x="${tbR - 158}" y="${tb + 74}" font-size="12">Rev ${clean(opts.rev) || "A"} · ${date}</text>
     <text x="${tbR - 158}" y="${tb + 94}" font-size="12">${drawn ? `Drawn: ${drawn}` : "BREPcode"}</text>
