@@ -76,7 +76,7 @@ export function createAssemblyView(ctx) {
       if (!byName.has(inst.name)) {
         const row = { name: inst.name, count: inst.count, color: inst.spec?.color ?? null,
           finish: inst.spec?.finish ?? null, print: inst.spec?.print ?? "asis", first: k,
-          buy: inst.spec?.buy ?? null, material: inst.spec?.material ?? null, note: inst.spec?.note ?? null, kit: inst.spec?.kit ?? null };
+          buy: inst.spec?.buy ?? null, material: inst.spec?.material ?? null, note: inst.spec?.note ?? null, kit: inst.spec?.kit ?? null, group: inst.spec?.group ?? null };
         byName.set(inst.name, row);
         parts.push(row);
       }
@@ -234,7 +234,7 @@ export function createAssemblyView(ctx) {
       const posed = printPose(list[p.first], inst.world, p.print);
       const [mn, mx] = soupBounds(posed.soup);
       const row = { name: p.name, count: p.count, size: mn.map((v, k) => mx[k] - v), volume: soupVolume(posed.soup),
-        print: p.buy ? "" : p.print, stl: p.buy ? "" : `${stem}.stl`, step: "", buy: p.buy, material: p.material, note: p.note, kit: p.kit, drawing: "" };
+        print: p.buy ? "" : p.print, stl: p.buy ? "" : `${stem}.stl`, step: "", buy: p.buy, material: p.material, note: p.note, kit: p.kit, group: p.group, drawing: "" };
       if (!p.buy) files.push({ name: row.stl, bytes: soupToBinarySTL(posed.soup, `BREPcode part ${p.name}`) });
       if (drawThis(p) && inst.spec?.shape) {
         onProgress?.(`drawing of ${p.name}`);
@@ -274,11 +274,12 @@ export function createAssemblyView(ctx) {
       } catch (e) { skipped.push(`assembly-drawing.svg: ${String(e?.message || e).slice(0, 160)}`); }
       // the other pages of the set: the exploded sheet, and one for each kit
       const meshOf = async (node, i) => (list[i] ? Array.from(list[i]) : null);
-      for (const kit of [null, ...(curved.kitsOf ? curved.kitsOf(ctx.getRoot()) : [])]) {
-        const name = kit ? `kit-${fileStem(kit)}-exploded.svg` : "assembly-exploded.svg";
-        onProgress?.(kit ? `exploded view of ${kit}` : "exploded view");
+      const pages = [{}, ...(curved.groupsOf ? curved.groupsOf(ctx.getRoot()) : []).map((group) => ({ group })), ...(curved.kitsOf ? curved.kitsOf(ctx.getRoot()) : []).map((kit) => ({ kit }))];
+      for (const { kit = null, group = null } of pages) {
+        const name = kit ? `kit-${fileStem(kit)}-exploded.svg` : group ? `group-${fileStem(group)}-exploded.svg` : "assembly-exploded.svg";
+        onProgress?.(kit || group ? `exploded view of ${kit || group}` : "exploded view");
         try {
-          const svg = curved.explodedSheetSVG ? await curved.explodedSheetSVG(ctx.getRoot(), { ...drawingOpts, title: drawingOpts.title || "assembly", meshOf, kit }) : null;
+          const svg = curved.explodedSheetSVG ? await curved.explodedSheetSVG(ctx.getRoot(), { ...drawingOpts, title: drawingOpts.title || "assembly", meshOf, kit, group }) : null;
           if (svg) files.push({ name, bytes: new TextEncoder().encode(svg) });
         } catch (e) { skipped.push(`${name}: ${String(e?.message || e).slice(0, 160)}`); }
       }
@@ -298,10 +299,13 @@ export function createAssemblyView(ctx) {
     need();
     const list = await soups();
     const curved = await ctx.getCurved(); await curved.loadReplicad();
-    const kits = curved.kitsOf(ctx.getRoot());
-    if (kit && !kits.includes(kit)) throw new Error(`no kit named "${kit}": ${kits.length ? `the kits are ${kits.join(", ")}` : "no part has a kit: name"}`);
-    const svg = await curved.explodedSheetSVG(ctx.getRoot(), { ...drawingOpts, kit: kit || null, meshOf: async (node, i) => (list[i] ? Array.from(list[i]) : null) });
-    if (!svg) throw new Error(kit ? `${kit} is one part: there is nothing to take apart` : "the model is one part: there is nothing to take apart");
+    const kits = curved.kitsOf(ctx.getRoot()), groups = curved.groupsOf(ctx.getRoot());
+    // the name of a kit or of a group: a group's page shows its kits whole
+    const group = kit && !kits.includes(kit) && groups.includes(kit) ? kit : null;
+    if (group) kit = null;
+    if (kit && !kits.includes(kit)) throw new Error(`no kit or group named "${kit}": ${kits.length ? `the kits are ${kits.join(", ")}` : "no part has a kit: name"}${groups.length ? `; the groups are ${groups.join(", ")}` : ""}`);
+    const svg = await curved.explodedSheetSVG(ctx.getRoot(), { ...drawingOpts, kit: kit || null, group, meshOf: async (node, i) => (list[i] ? Array.from(list[i]) : null) });
+    if (!svg) throw new Error(kit || group ? `${kit || group} is one part: there is nothing to take apart` : "the model is one part: there is nothing to take apart");
     return svg;
   }
 
@@ -366,10 +370,10 @@ export function createAssemblyView(ctx) {
     for (const m of modelGroup.children) {
       const inst = partOf(m);
       if (!inst || !m.geometry) continue;
-      if (want.has(inst.name) || (inst.spec?.kit && want.has(inst.spec.kit))) out.push(m);
+      if (want.has(inst.name) || (inst.spec?.kit && want.has(inst.spec.kit)) || (inst.spec?.group && want.has(inst.spec.group))) out.push(m);
     }
     if (!out.length) {
-      const kits = [...new Set(parts.map((q) => q.kit).filter(Boolean))];
+      const kits = [...new Set([...parts.map((q) => q.group), ...parts.map((q) => q.kit)].filter(Boolean))];
       throw new Error(`focus: no part or kit named ${[...want].join(", ")}; the parts are ${parts.map((q) => q.name).join(", ")}${kits.length ? `; the kits are ${kits.join(", ")}` : ""}`);
     }
     return out;
@@ -485,7 +489,7 @@ export function createAssemblyView(ctx) {
     const wanted = isolate && focus != null && active() ? new Set((Array.isArray(focus) ? focus : [focus]).map(String)) : null;
     for (const m of modelGroup.children) {
       if (!m.isMesh || !m.visible || !m.geometry) continue;
-      if (wanted) { const inst = partOf(m); if (!inst || !(wanted.has(inst.name) || (inst.spec?.kit && wanted.has(inst.spec.kit)))) continue; }
+      if (wanted) { const inst = partOf(m); if (!inst || !(wanted.has(inst.name) || (inst.spec?.kit && wanted.has(inst.spec.kit)) || (inst.spec?.group && wanted.has(inst.spec.group)))) continue; }
       const mat = shotMaterial(m, preset, planes);
       made.push(mat);
       const add = (material) => {
@@ -554,7 +558,7 @@ export function createAssemblyView(ctx) {
     }
     return {
       parts: parts.map((p) => ({ name: p.name, count: p.count, triangles: tris.get(p.name) || 0, color: p.color, finish: p.finish, print: p.print,
-        ...(p.buy ? { buy: p.buy } : {}), ...(p.material ? { material: p.material } : {}), ...(p.note ? { note: p.note } : {}), ...(p.kit ? { kit: p.kit } : {}) })),
+        ...(p.buy ? { buy: p.buy } : {}), ...(p.material ? { material: p.material } : {}), ...(p.note ? { note: p.note } : {}), ...(p.kit ? { kit: p.kit } : {}), ...(p.group ? { group: p.group } : {}) })),
       copies: instances.length,
       explode: explodeT,
       hidden: [...hidden],

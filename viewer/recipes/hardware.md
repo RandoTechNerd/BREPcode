@@ -4,6 +4,9 @@ title: Modelling a machine — printers, consoles, consumer hardware
 match: 3d printer, printer model, model of a printer, machine model, desk model, desk ornament, miniature, mini version, replica, console, game console, appliance, gadget model, product model, scale model
 ---
 
+FOR DESK ORNAMENTS ONLY. A real machine to build from: guide("project"),
+and for a printer guide("printermachine").
+
 Modelling a real machine as an ornament — a mini 3D printer, a console, a
 camera, an appliance. This is the shape of the job; a named product may also
 have its own reference with real dimensions.

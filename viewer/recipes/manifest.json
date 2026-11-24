@@ -861,6 +861,44 @@
       "ask": "Which printer or which parts is it built round, and do you have a link or a photo of them?"
     },
     {
+      "tag": "printerbed",
+      "title": "A whole 3D printer: Z drive, bed stack, electronics, filament path, wiring",
+      "file": "printerbed.md",
+      "match": [
+        "lead screw",
+        "leadscrew",
+        "tr8",
+        "heated bed",
+        "bed plate",
+        "mainboard",
+        "control board",
+        "cable chain",
+        "reverse bowden",
+        "whole printer",
+        "full printer",
+        "complete printer"
+      ]
+    },
+    {
+      "tag": "printermachine",
+      "title": "A whole 3D printer: order of work, frame, belt loops and what drives what",
+      "file": "printermachine.md",
+      "match": [
+        "whole printer",
+        "full printer",
+        "complete printer",
+        "entire printer",
+        "printer frame",
+        "corexy",
+        "cartesian printer",
+        "belt path",
+        "belt loop",
+        "belt clamp",
+        "belt tensioner"
+      ],
+      "ask": "Is it a machine that exists (which one, and do you have its CAD, manual or config file?) or your own design, and what bed size?"
+    },
+    {
       "tag": "resize",
       "title": "Making a part narrower, shorter or longer through the middle",
       "file": "resize.md",

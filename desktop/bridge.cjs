@@ -240,6 +240,19 @@ const server = http.createServer(async (req, res) => {
         cmd = { ...cmd, images }; delete cmd.imagePaths;
       }
       if (cmd.action === "cancel") return send(res, 200, await cancel());
+      // import_file: the file is read HERE and handed to the page as data.
+      if (cmd.action === "import_file") {
+        const fs = require("node:fs");
+        const file = path.resolve(String(cmd.path || ""));
+        if (!/\.(stl|step|stp)$/i.test(file)) return send(res, 200, { error: "import_file takes a .stl, .step or .stp file (an OBJ or a STEP of many bodies: inspect_file with exportDir writes STL files from it)" });
+        try {
+          const st = fs.statSync(file);
+          if (st.size > 80 * 1024 * 1024) return send(res, 200, { error: `${path.basename(file)} is ${Math.round(st.size / 1048576)} MB: over the 80 MB an import may be. Export the solids you need with inspect_file.` });
+          const buf = fs.readFileSync(file);
+          const name = String(cmd.name || path.basename(file));
+          cmd = /\.stl$/i.test(file) ? { action: "import_file", name, base64: buf.toString("base64") } : { action: "import_file", name, text: buf.toString("utf8") };
+        } catch (e) { return send(res, 200, { error: `import_file: could not read ${file}: ${e.message}` }); }
+      }
       const out = await ask(cmd);
       // chat_wait with saveDir: the pictures the user attached are written
       // there and the reply carries their paths instead of the bytes.

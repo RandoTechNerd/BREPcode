@@ -14,14 +14,15 @@
 // A JSON argument is awkward on some shells: --args-file=<path> reads it from a file.
 // --port=5767 points the server at another bridge than the app's own.
 import { spawn } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
 const argv = process.argv.slice(2);
 const flags = Object.fromEntries(argv.filter((a) => a.startsWith("--")).map((a) => { const [k, ...v] = a.slice(2).split("="); return [k, v.join("=") || true]; }));
 const [tool, json] = argv.filter((a) => !a.startsWith("--"));
-if (!tool && !flags.instructions && !flags.tools) { console.log("usage: node scripts/mcp-call.mjs <tool> ['<json arguments>'] [--args-file=<path>] [--out=<folder>]"); process.exit(1); }
+// no tool named: the tool list IS the help (every tool, its description, its arguments)
+if (!tool && !flags.instructions) flags.tools = true;
 let args = {};
 try { args = flags["args-file"] ? JSON.parse(readFileSync(flags["args-file"], "utf8")) : json ? JSON.parse(json) : {}; }
 catch (e) { console.log(`the arguments are not JSON: ${e.message}`); process.exit(1); }
@@ -41,7 +42,7 @@ const rpc = (method, params) => new Promise((ok) => { const id = ++n; replies.se
 
 const init = await rpc("initialize", { protocolVersion: "2024-11-05", capabilities: {}, clientInfo: { name: "mcp-call", version: "1" } });
 if (flags.instructions) console.log(init.result?.instructions || "");
-else if (flags.tools) for (const t of (await rpc("tools/list", {})).result?.tools || []) console.log(`${t.name}: ${t.description}\n  arguments: ${JSON.stringify(t.inputSchema?.properties || {})}${t.inputSchema?.required ? `  required: ${t.inputSchema.required.join(", ")}` : ""}\n`);
+else if (flags.tools || flags.help) for (const t of ((await rpc("tools/list", {})).result?.tools || []).filter((t) => !tool || t.name === tool)) console.log(`${t.name}: ${t.description}\n  arguments: ${JSON.stringify(t.inputSchema?.properties || {})}${t.inputSchema?.required ? `  required: ${t.inputSchema.required.join(", ")}` : ""}\n`);
 else {
   const r = await rpc("tools/call", { name: tool, arguments: args });
   if (r.error) console.log(`ERROR ${r.error.message}`);
@@ -51,7 +52,11 @@ else {
     else if (c.type === "image") {
       const dir = path.resolve(flags.out || ".");
       mkdirSync(dir, { recursive: true });
-      const file = path.join(dir, `${tool}-${Date.now()}${pic++ ? `-${pic}` : ""}.png`);
+      // named for what it shows (render-INDX-front.png), numbered when that name is taken
+      const slug = (v) => (Array.isArray(v) ? v.join("_") : String(v ?? "")).replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 40);
+      const what = [args.focus, args.part, args.kit, args.sheet, args.from, args.view].map(slug).filter(Boolean).join("-");
+      let file = path.join(dir, `${tool}${what ? `-${what}` : ""}${pic++ ? `-${pic}` : ""}.png`);
+      for (let k = 2; existsSync(file); k++) file = file.replace(/(-\d+)?\.png$/, `-${k}.png`);
       writeFileSync(file, Buffer.from(c.data, "base64"));
       console.log(`[picture saved: ${file}]`);
     }

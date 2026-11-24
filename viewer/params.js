@@ -317,6 +317,8 @@ function findParamsUncached(src) {
     // its own trailing comment, if any
     const note = comments.find((c) => !c.block && c.start >= val.end && c.start < to);
     const ann = note ? readAnnotation(note.text) : {};
+    // "const PULLEY_D = 12.2; // fixed" is a number of the world, not a dial
+    if (note && /^\s*fixed\b/i.test(note.text)) continue;
 
     const p = {
       name,

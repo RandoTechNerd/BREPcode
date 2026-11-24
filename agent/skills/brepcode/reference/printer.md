@@ -20,8 +20,9 @@ read as extrusion.
 
 **Belt and pulley, GT2**: belt 6 wide x 1.4 thick, black rubber. 20-tooth
 pulley: 12.2 across the teeth, 16 across the flanges, 16 long, 5 bore. A belt
-path is two straight runs 12.7 apart round a pulley. Idler the same size,
-running on a bearing.
+path is two straight runs round a pulley, 12.2 apart on their tooth faces.
+Idler the same size, running on a bearing. How to draw a closed loop that sits
+in the teeth, its clamps and its tensioner: guide("printermachine").
 
 **Stepper**: guide("stepper") for the faces. On a direct-drive extruder the
 motor is usually a NEMA14: square 35.2 with M3 on 26, or the round "pancake"
@@ -75,4 +76,8 @@ machined coloured parts "anodised" with their colour; printed or moulded
 parts "plastic"; tubes "ptfe"; belts and socks "rubber" or "silicone";
 nozzles "brass"; boards "pcb".
 
-You have the standard sizes. For the maker's own parts, look them up.
+You have the standard sizes. For the maker's own parts, look them up: their
+CAD first (inspect_file reads a STEP into sizes and hole positions), then
+their drawing, manual and firmware config. For the whole machine round the
+toolhead (frame, belt loops, Z drive, bed stack, electronics, filament path):
+guide("printermachine").

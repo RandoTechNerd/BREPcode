@@ -33817,6 +33817,24 @@ ${SC.describeSelectionContext(anchor)}` : "");
         return { ok: true, name: safeModelName(), parts: r.parts, step: r.step, skipped: r.skipped, csv: r.csv,
           files: r.files.map((f) => ({ name: f.name, base64: b64(f.bytes) })) };
       },
+      // A file from disk, on hand for the code to name: importedMesh("x.stl")
+      // or importedSolid("x.step"). The bridge reads the file (the page never
+      // chooses a path) and hands it over as data. Nothing on screen changes
+      // until the code uses it, and it keeps the FILE'S OWN coordinates (a
+      // dropped file is centred on the origin; this one is a maker's part that
+      // has to stay where its drawing puts it).
+      async import_file({ name, text = null, base64 = null } = {}) {
+        const safe = String(name || "").replace(/[^\w.-]+/g, "_");
+        if (!/\.(stl|step|stp)$/i.test(safe)) throw new Error("import_file takes a .stl, .step or .stp file");
+        const step = /\.(step|stp)$/i.test(safe);
+        let contents = text;
+        if (contents == null && base64) { const bin = atob(base64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); contents = u; }
+        if (contents == null) throw new Error("import_file got no file contents");
+        const out = dsl.registerImport(safe, contents);
+        const tris = step ? null : (String(out).match(/facet normal/g) || []).length;
+        return { ok: true, name: safe, use: step ? `importedSolid(${JSON.stringify(safe)})` : `importedMesh(${JSON.stringify(safe)})`, ...(tris != null ? { triangles: tris } : {}),
+          note: `On hand as ${safe}, in the file's own coordinates (not centred). Nothing is on screen until the code names it. ${step ? "importedSolid() is the file's exact solid: heavy for a file of many bodies, so for a bought part to look at and fit against, a mesh from inspect_file's export is lighter." : "Use it as a part's shape: move it with translate/rotate, give it a color and finish; it is cut and checked for fit like any other part."} It is held in memory only: after cancel or a restart of the app, import it again.` };
+      },
       async render(opts = {}) {
         const { action, savePath, ...o } = opts;
         return { ...(await asm.render(o)), name: safeModelName() };

@@ -31,6 +31,8 @@ The reference library: real sizes and the rules of the trade for one subject eac
     stepper: NEMA stepper motors. For: nema, nema17, nema 17, nema23, nema 23, nema14
     pipes: Funnels, spouts, elbows and anything hollow that bends. For: funnel, spout, elbow, pipe, piping, duct
     printer: 3D-printer hardware: rails, belts, tubes, couplers, hotends. For: 3d printer, printer, toolhead, tool head, hotend, hot end
+    printerbed: A whole 3D printer: Z drive, bed stack, electronics, filament path, wiring. For: lead screw, leadscrew, tr8, heated bed, bed plate, mainboard
+    printermachine: A whole 3D printer: order of work, frame, belt loops and what drives what. For: whole printer, full printer, complete printer, entire printer, printer frame, corexy
     resize: Making a part narrower, shorter or longer through the middle. For: narrower, narrow it, half as wide, less wide, reduce the width, cut the middle
     screw: Metric screws, nuts & printed holes (ISO). For: screw, screws, bolt, bolts, m2, m2.5
     servo: Hobby servos (SG90 / MG90S / standard). For: servo, servos, sg90, mg90, mg90s, mg996

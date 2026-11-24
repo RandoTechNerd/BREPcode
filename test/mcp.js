@@ -178,7 +178,7 @@ console.log("\nthe guide tool\n");
   const said = (id) => got.find((m) => m.id === id)?.result?.content?.[0]?.text || "";
   check("guide answers with the app closed", said(2) === TOPICS.language.text && !/not reachable/i.test(said(2)));
   check("...a topic answers with its own text", said(3) === TOPICS.mesh.text && /continueSurface/.test(said(3)));
-  check("...an unknown topic lists the topics and still teaches the language", /no guide topic/.test(said(4)) && TOPIC_IDS.every((t) => said(4).includes(`${t}:`)) && said(4).includes("THE FORM"));
+  check("...an unknown topic lists the topics and the references, and is not the whole language page", /no guide topic/.test(said(4)) && TOPIC_IDS.every((t) => said(4).includes(`${t}:`)) && /printermachine/.test(said(4)) && !said(4).includes("THE FORM") && said(4).length < 6000);
 
   // It teaches words that exist. The same static read of the exports that
   // test/llmprompt.js makes: importing index.js would load the kernel.

@@ -854,9 +854,12 @@ async function explodedParts(r, copies, isAssembly, meshOf, o = {}) {
   // line in the list, one balloon, and it slides out whole.
   const units = new Map();
   built.forEach((b, i) => {
-    const kit = o.flat ? null : b.node?.asmPart?.spec?.kit;
+    // o.byGroup: a whole subsystem (group: "X gantry") moves as one, for the
+    // first page of a machine: forty balloons become seven
+    const grp = o.byGroup ? b.node?.asmPart?.spec?.group : null;
+    const kit = grp || (o.flat ? null : b.node?.asmPart?.spec?.kit);
     const key = kit ? `kit:${kit}` : `copy:${i}`;
-    const u = units.get(key) || { kit: kit || null, members: [], lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] };
+    const u = units.get(key) || { kit: kit || null, group: !!grp, members: [], lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] };
     u.members.push(b);
     for (let k = 0; k < 3; k++) { u.lo[k] = Math.min(u.lo[k], b.lo[k]); u.hi[k] = Math.max(u.hi[k], b.hi[k]); }
     units.set(key, u);
@@ -905,7 +908,7 @@ async function explodedParts(r, copies, isAssembly, meshOf, o = {}) {
     if (byName.has(name)) continue;
     const p = { no: parts.length + 1, name, count: u.kit ? 1 : first.node?.asmPart?.count || 1, centre: on || spot,
       // a kit's line says what to order: the buy: text given to the kit
-      buy: u.kit ? (u.members.map((b) => b.node?.asmPart?.spec?.kitBuy).find(Boolean) || null) : spec.buy || null,
+      buy: u.group ? null : u.kit ? (u.members.map((b) => b.node?.asmPart?.spec?.kitBuy).find(Boolean) || null) : spec.buy || null,
       material: u.kit ? null : spec.material || null,
       pieces: u.kit ? new Set(u.members.map((b) => b.node?.asmPart?.name)).size : 0 };
     byName.set(name, p);
@@ -932,8 +935,12 @@ export async function explodedSheetSVG(root, opts = {}) {
   const C = DRAWING_STYLES[opts.style] || DRAWING_STYLES.blueprint;
   let index = root.children.map((_, i) => i);
   if (opts.kit) index = index.filter((i) => root.children[i]?.asmPart?.spec?.kit === opts.kit);
+  else if (opts.group) index = index.filter((i) => root.children[i]?.asmPart?.spec?.group === opts.group);
   if (index.length < 2) return null;
-  const ex = await explodedParts(r, index.map((i) => root.children[i]), true, opts.meshOf, { flat: !!opts.kit, index });
+  // the whole machine, when it is divided into groups: taken apart by group
+  // (each group then has its own page, where its kits and parts come apart)
+  const byGroup = !opts.kit && !opts.group && groupsOf(root).length > 1;
+  const ex = await explodedParts(r, index.map((i) => root.children[i]), true, opts.meshOf, { flat: !!opts.kit, byGroup, index });
   if (!ex || ex.parts.length < 2) return null;
   const cam = new r.ProjectionCamera([100, -100, 100]);   // from the front right, above: as the isometric
   cam.lookAt([0, 0, 0]);
@@ -990,9 +997,9 @@ export async function explodedSheetSVG(root, opts = {}) {
   }).join("\n    ");
   const sw = 1.1 / sc;
   const title = esc(opts.title || "BREPcode model").slice(0, 60);
-  const sub = opts.kit ? `${esc(opts.kit)}: exploded` : "Exploded view";
+  const sub = opts.kit ? `${esc(opts.kit)}: exploded` : opts.group ? `${esc(opts.group)}: exploded` : byGroup ? "Exploded view, by group" : "Exploded view";
   // the title block is 420 wide: its second line must fit whatever the kit is called
-  const subShort = opts.kit ? "Kit, exploded" : "Exploded view";
+  const subShort = opts.kit ? "Kit, exploded" : opts.group ? "Group, exploded" : "Exploded view";
   const tbW = 420, tbx = W - M / 2 - tbW, tby = H - M / 2 - titleH;
   const date = esc(opts.date || new Date().toISOString().slice(0, 10));
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -1015,6 +1022,13 @@ export async function explodedSheetSVG(root, opts = {}) {
     <text x="${tbx + 12}" y="${tby + 78}" font-size="12">Rev ${esc(opts.rev) || "A"} · ${date} · BREPcode</text>
   </g>
 </svg>`;
+}
+
+/** The groups (subsystems) a model names (group: in assembly()), in the order they first appear. */
+export function groupsOf(root) {
+  const out = [];
+  for (const c of root?.children || []) { const k = c?.asmPart?.spec?.group; if (k && !out.includes(k)) out.push(k); }
+  return out;
 }
 
 /** The kits a model names (kit: in assembly()), in the order they first appear. */
