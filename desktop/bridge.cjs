@@ -84,10 +84,19 @@ async function cancel() {
   if (!job) return { ok: true, cancelled: null, note: "Nothing was running: the app is free." };
   const seconds = Math.round((Date.now() - job.since) / 1000);
   const wc = win.webContents;
-  const loaded = new Promise((r) => wc.once("did-finish-load", r));
+  // The page's process is ended, and only when it has really gone is the app's
+  // own address loaded again (reload() straight after the kill was ignored:
+  // the page stayed dead). executeJavaScript on a dead page never answers, so
+  // nothing below asks the page anything until it has finished loading.
+  let url = "app://bundle/index.html";
+  try { const u = wc.getURL(); if (u) url = u; } catch { /* the default */ }
+  const gone = new Promise((r) => wc.once("render-process-gone", r));
   try { wc.forcefullyCrashRenderer(); } catch { /* already gone */ }
-  wc.reload();
-  await Promise.race([loaded, pause(30000)]);
+  await Promise.race([gone, pause(3000)]);
+  const loaded = new Promise((r) => wc.once("did-finish-load", () => r(true)));
+  try { await wc.loadURL(url); } catch { /* did-finish-load decides */ }
+  const up = await Promise.race([loaded, pause(30000)]);
+  if (!up) { stuck = null; running = null; return { error: `"${job.action}" was stopped, but the app's page did not load again. The person has to close and reopen BREPcode.`, cancelled: job.action, seconds }; }
   stuck = null; running = null;
   let ready = false;
   for (let i = 0; i < 90 && !ready; i++) {
