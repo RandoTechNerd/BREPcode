@@ -887,8 +887,8 @@ async function explodedParts(r, copies, isAssembly, meshOf, o = {}) {
     const name = u.kit || first.node?.asmPart?.name || `part ${++n}`;
     if (byName.has(name)) continue;
     const p = { no: parts.length + 1, name, count: u.kit ? 1 : first.node?.asmPart?.count || 1, centre: on || spot,
-      // a kit's name is what is bought; its members' own buy lines are on its page
-      buy: u.kit ? null : spec.buy || null,
+      // a kit's line says what to order: the buy: text given to the kit
+      buy: u.kit ? (u.members.map((b) => b.node?.asmPart?.spec?.kitBuy).find(Boolean) || null) : spec.buy || null,
       material: u.kit ? null : spec.material || null,
       pieces: u.kit ? new Set(u.members.map((b) => b.node?.asmPart?.name)).size : 0 };
     byName.set(name, p);
@@ -918,7 +918,7 @@ export async function explodedSheetSVG(root, opts = {}) {
   if (index.length < 2) return null;
   const ex = await explodedParts(r, index.map((i) => root.children[i]), true, opts.meshOf, { flat: !!opts.kit, index });
   if (!ex || ex.parts.length < 2) return null;
-  const cam = new r.ProjectionCamera([100, 100, 100]);
+  const cam = new r.ProjectionCamera([100, -100, 100]);   // from the front right, above: as the isometric
   cam.lookAt([0, 0, 0]);
   let vis = "";
   try { vis = r.drawProjection(ex.shape, cam).visible.toSVG(); } catch { return null; }
@@ -930,7 +930,7 @@ export async function explodedSheetSVG(root, opts = {}) {
   const lineH = n > 44 ? 15 : n > 34 ? 18 : 22, fs = n > 44 ? 10 : n > 34 ? 11 : 12;
   const lines = ex.parts.map((p) => {
     const what = p.buy ? `buy: ${p.buy}` : p.material || "";
-    return { no: p.no, name: esc(p.name) + (p.count > 1 ? `  ×${p.count}` : "") + (p.pieces > 1 ? `  (${p.pieces} pieces)` : ""), what: esc(what).slice(0, 70) };
+    return { no: p.no, name: esc(p.name) + (p.count > 1 ? `  ×${p.count}` : "") + (p.pieces > 1 ? `  (${p.pieces} pieces)` : ""), what: esc(what).slice(0, 96) };
   });
   const nameW = Math.max(...lines.map((l) => l.name.length)) * fs * 0.62;
   const listW = 34 + nameW + 18 + Math.max(...lines.map((l) => l.what.length), 4) * fs * 0.62;
@@ -941,7 +941,7 @@ export async function explodedSheetSVG(root, opts = {}) {
   const listX = rightX + COL + 30;
   const W = Math.max(listX + listW + M, 1500), titleH = 96;
   const H = Math.max(M + 70 + AH + 40, M + 110 + lines.length * lineH + titleH + 30) + M;
-  const ISO = { x: [-0.70711, 0.40825], y: [0.70711, 0.40825], z: [0, -0.81650] };
+  const ISO = { x: [0.70711, 0.40825], y: [0.70711, -0.40825], z: [0, -0.81650] };
   const on = ([x, y, z]) => [ax + (x * ISO.x[0] + y * ISO.y[0] + z * ISO.z[0] - vx) * sc, ay + (x * ISO.x[1] + y * ISO.y[1] + z * ISO.z[1] - vy) * sc];
   const midX = ax + vw * sc / 2;
   const spots = ex.parts.map((p) => ({ p, at: on(p.centre) }));
@@ -1037,9 +1037,21 @@ export async function curvedDrawingSVG(root, opts = {}) {
     const [x, y, w, h] = (vis.match(/viewBox="([^"]+)"/)?.[1] || "0 0 10 10").split(/\s+/).map(Number);
     return { x, y, w: w || 10, h: h || 10, vis: pathsOf(vis), hid: pathsOf(hid) };
   };
-  const front = project("front"), top = project("top"), right = project(isoStd ? "left" : "right");
+  // WHICH WAY EACH VIEW LOOKS. replicad's named planes are not the views a
+  // drawing means by those words: its "top" looks UP from underneath (a foot
+  // under the part came out solid and a boss on top dashed, with the front of
+  // the part at the top of the view), and its "right" is the view from the
+  // left. Every sheet until 2026-11-24 carried both. The views are now asked
+  // for by where the viewer stands, and test/blueprint.js checks each one with
+  // a part that is different on every side.
+  //   TOP    from +Z, x across, the front (-y) at the bottom, next to FRONT
+  //   FRONT  from -Y, x across, z up
+  //   RIGHT  from +X, y across (the front on the left), z up
+  //   LEFT   from -X, y across the other way (first-angle sheets)
+  const front = project("front"), top = project(new r.ProjectionCamera([0, 0, 100], [0, 0, 1], [1, 0, 0])), right = project(isoStd ? "right" : "left");
   // an isometric pictorial view from the [1,1,1] corner for the spare corner
-  const isoCam = new r.ProjectionCamera([100, 100, 100]);
+  // the pictorial looks from the front right, above: the side people call the front
+  const isoCam = new r.ProjectionCamera([100, -100, 100]);
   isoCam.lookAt([0, 0, 0]);
   const iso = project(isoCam);
   // A MODEL IN SEVERAL PARTS. Hidden lines earn their place on the three flat
@@ -1246,8 +1258,10 @@ export async function curvedDrawingSVG(root, opts = {}) {
   // foreshortened by sqrt(2/3) = 0.8165, at the classic ±30°) but with X and Y
   // mirrored from the usual textbook layout, which is exactly the sort of thing
   // guessing gets wrong.
-  const ISO_X = [-0.70711, 0.40825];
-  const ISO_Y = [0.70711, 0.40825];
+  // (camera at [100, -100, 100] looking at the origin: screen right is
+  // (1, 1, 0) / sqrt 2 and screen down is (1, -1, -2) / sqrt 6)
+  const ISO_X = [0.70711, 0.40825];
+  const ISO_Y = [0.70711, -0.40825];
   const ISO_Z = [0, -0.81650];
   // ...and the projector pads its viewBox by ~1 unit a side, so the shape's own
   // projected origin is not the viewBox origin.
@@ -1310,9 +1324,9 @@ export async function curvedDrawingSVG(root, opts = {}) {
   // is where a reader expects them on an isometric.
   const [x0, y0, z0] = bmin, [x1, y1, z1] = bmax;
   const isoDims = [
-    isoDim([x1, y0, z0], [x1, y1, z0], sizeY),   // bottom-left edge, runs along Y
-    isoDim([x1, y1, z0], [x0, y1, z0], sizeX),   // bottom-right edge, runs along X
-    isoDim([x0, y1, z0], [x0, y1, z1], sizeZ),   // the vertical edge on the right
+    isoDim([x0, y0, z0], [x1, y0, z0], sizeX),   // the front bottom edge, runs along X (down to the right)
+    isoDim([x1, y0, z0], [x1, y1, z0], sizeY),   // the right bottom edge, runs along Y (up to the right)
+    isoDim([x1, y1, z0], [x1, y1, z1], sizeZ),   // the vertical edge on the right
   ].join("\n");
 
   // Rendered here rather than in the template: calling view() is what reports
@@ -1335,7 +1349,7 @@ export async function curvedDrawingSVG(root, opts = {}) {
   // line under the last, so neither the text nor the leaders cross.
   let holesSVG = "";
   {
-    const toTop = (x, y) => [topX + (x - top.x) * S, topY + (y - top.y) * S];
+    const toTop = (x, y) => [topX + (x - top.x) * S, topY + (-y - top.y) * S];   // y runs UP the page in the top view
     const placed = holeGroups.map((g) => {
       const h = g.at[0];
       const [cx, cy] = toTop(h.x, h.y);

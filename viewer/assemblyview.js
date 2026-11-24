@@ -195,6 +195,9 @@ export function createAssemblyView(ctx) {
     lastFit = {
       ok: true, clear: r.clashes.length === 0, parts: r.parts, pairsChecked: r.pairsChecked, pairsTotal: r.pairsTotal,
       note: "pairsChecked counts the pairs whose boxes overlap: only those can touch, so the rest are clear without being intersected",
+      // clear means nothing OVERLAPS. A part that hangs in the air passes that
+      // test perfectly, so say which parts come near nothing at all.
+      floating: floatingParts(),
       clashes: r.clashes.map(({ soup, ...c }) => c),
       notClosed: r.notClosed,
       totalOverlap: +r.clashes.reduce((n, c) => n + c.volume, 0).toFixed(3),
@@ -218,7 +221,11 @@ export function createAssemblyView(ctx) {
     need();
     const list = await soups();
     const exact = ctx.getEngine?.()?.engine === "exact";
-    const wantStep = step === true || (step === "auto" && exact);
+    // auto: try each printed part. A model is on the mesh lane as soon as it
+    // has one bowden tube in it, and the two printed brackets beside that tube
+    // are still exact solids that deserve their STEP.
+    const wantStep = step === true || step === "auto";
+    const quiet = step === "auto" && !exact;
     let curved = null;
     const files = [], rows = [], skipped = [];
     for (const p of parts) {
@@ -253,7 +260,7 @@ export function createAssemblyView(ctx) {
             asmPart: { name: p.name, index: 0, count: 1 } });
           row.step = `${stem}.step`;
           files.push({ name: row.step, bytes: new Uint8Array(await blob.arrayBuffer()) });
-        } catch (e) { skipped.push(`${p.name}.step: ${String(e?.message || e).slice(0, 160)}`); }
+        } catch (e) { if (!quiet || !/unknown node kind|no analytic equivalent/.test(String(e?.message))) skipped.push(`${p.name}.step: ${String(e?.message || e).slice(0, 160)}`); }
       }
       rows.push(row);
     }
@@ -315,6 +322,25 @@ export function createAssemblyView(ctx) {
       { ...drawingOpts, title: p.name, material: p.material || drawingOpts.material, size: mn.map((v, k) => mx[k] - v), exploded: false, meshOf: async () => tris });
   }
 
+  // Parts whose box comes within 0.25 mm of no other part's box: nothing can
+  // be holding them. (A box test: a part inside another's box is not caught.)
+  function floatingParts() {
+    const boxes = instances.map(() => new THREE.Box3());
+    for (const m of modelGroup.children) { const k = m.userData?.asm; if (k !== undefined && m.geometry) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); boxes[k].union(m.geometry.boundingBox); } }
+    const out = [];
+    boxes.forEach((b, i) => {
+      if (b.isEmpty()) return;
+      let near = Infinity, who = -1;
+      boxes.forEach((o, j) => {
+        if (i === j || o.isEmpty()) return;
+        const g = Math.max(b.min.x - o.max.x, o.min.x - b.max.x, b.min.y - o.max.y, o.min.y - b.max.y, b.min.z - o.max.z, o.min.z - b.max.z, 0);
+        if (g < near) { near = g; who = j; }
+      });
+      if (near > 0.25 && who >= 0) out.push({ part: instanceLabel(instances[i]), nearest: instanceLabel(instances[who]), gap: +near.toFixed(2) });
+    });
+    return out;
+  }
+
   // ---- product shot ------------------------------------------------------
   function partOf(mesh) { const k = mesh.userData?.asm; return k === undefined ? null : instances[k]; }
 
@@ -334,7 +360,7 @@ export function createAssemblyView(ctx) {
 
   async function render({
     preset = "studio", cutaway = false, width = 1600, height = 1200, background = "#ffffff", view = null, explode = null,
-    from = null, focus = null, zoom = 1,
+    from = null, focus = null, zoom = 1, isolate = false,
   } = {}) {
     if (!modelGroup.children.length) throw new Error("nothing on screen to render — build a model first");
     if (!RENDER_PRESETS.includes(preset)) throw new Error(`preset must be one of ${RENDER_PRESETS.join(", ")}`);
@@ -434,8 +460,12 @@ export function createAssemblyView(ctx) {
       made.push(mat);
       return mat;
     };
+    // isolate: only the parts in focus are in the shot (a head seen from the
+    // side is behind the other head; framing alone gave a picture of its back)
+    const wanted = isolate && focus != null && active() ? new Set((Array.isArray(focus) ? focus : [focus]).map(String)) : null;
     for (const m of modelGroup.children) {
       if (!m.isMesh || !m.visible || !m.geometry) continue;
+      if (wanted) { const inst = partOf(m); if (!inst || !(wanted.has(inst.name) || (inst.spec?.kit && wanted.has(inst.spec.kit)))) continue; }
       const mat = shotMaterial(m, preset, planes);
       made.push(mat);
       const add = (material) => {
@@ -464,7 +494,7 @@ export function createAssemblyView(ctx) {
     rim.position.copy(c).addScaledVector(side, -r * 2).add(new THREE.Vector3(0, 0, r));
     shot.add(rim);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(r * 12, r * 12), new THREE.ShadowMaterial({ opacity: 0.16 }));
-    floor.position.set(c.x, c.y, whole.min.z - 0.02);
+    floor.position.set(c.x, c.y, (wanted ? box.min.z : whole.min.z) - 0.02);
     floor.receiveShadow = true;
     shot.add(floor);
 

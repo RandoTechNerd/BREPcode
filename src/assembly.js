@@ -126,6 +126,16 @@ export function assembly(parts, opts = {}) {
       buy: part.buy, material: part.material, note: part.note, kit: part.kit,
     });
   }
+  // A kit is bought whole: buy: on ANY of its parts makes every part of that
+  // kit a bought one (it used to take a buy: on each, and the eighteen solids
+  // of an extruder were exported as eighteen things to print).
+  const kitBuy = new Map();
+  for (const row of table) if (row.kit && row.buy && !kitBuy.has(row.kit)) kitBuy.set(row.kit, row.buy);
+  for (const row of table) if (row.kit && !row.buy && kitBuy.has(row.kit)) row.buy = `part of ${row.kit}`;
+  for (const c of children) {
+    const sp = c.asmPart.spec;
+    if (sp.kit && kitBuy.has(sp.kit)) { sp.kitBuy = kitBuy.get(sp.kit); if (!sp.buy) sp.buy = `part of ${sp.kit}`; }
+  }
   if (!children.length) throw new Error("assembly() needs at least one part");
   return { __brepscript: true, kind: "group", children, assembly: { parts: table, ...opts } };
 }

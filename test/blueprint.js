@@ -344,6 +344,45 @@ console.log("\na model in several parts\n");
   })());
   check("a single part has no exploded sheet", (await explodedSheetSVG(box, {})) === null);
 
+  // WHICH WAY THE VIEWS LOOK. Until 2026-11-24 the TOP view was drawn from
+  // underneath and the RIGHT view from the left (replicad's plane names are
+  // not a drawing's view names), and nothing here could tell: every test part
+  // was the same on both sides. This one is not: a round boss ON TOP toward
+  // +x +y, a square foot UNDERNEATH at the front left, a through hole at the
+  // back left.
+  {
+    const odd = difference(
+      union(cube([60, 40, 10]), translate([45, 28, 10], cylinder({ r: 6, h: 8 })), translate([5, 5, -4], cube([10, 6, 4]))),
+      translate([12, 30, -5], cylinder({ r: 3, h: 30 })));
+    const v = await curvedDrawingSVG(odd, { title: "views" });
+    const viewOf = (label) => {
+      const at = v.indexOf(`>${label}<`);
+      const g = v.lastIndexOf("<g transform=\"translate(", at);
+      const [, px, py, sc] = /translate\(([\d.-]+) ([\d.-]+)\) scale\(([\d.-]+)\)/.exec(v.slice(g, at)) || [];
+      const body = v.slice(g, at);
+      const cut = body.indexOf("stroke-dasharray");
+      const ds = (t) => [...t.matchAll(/ d="([^"]*)"/g)].map((m) => m[1]).join(" ");
+      return { px: +px, py: +py, sc: +sc, vis: ds(body.slice(0, cut)), hid: ds(body.slice(cut)) };
+    };
+    const top = viewOf("TOP");
+    // curves are written as arcs (A) or beziers (C); the foot is straight lines only
+    const curved = (t) => /[AaCc]/.test(t);
+    check("TOP is seen from above: the boss on top is drawn solid", curved(top.vis), JSON.stringify(top).slice(0, 300));
+    check("...and the foot underneath is hidden (dashed), not solid", !/(^| )5 -11( |$)/.test(top.vis) && /(^| )5 -11( |$)/.test(top.hid), top.vis.slice(0, 120));
+    const dot = /<circle cx="([\d.]+)" cy="([\d.]+)" r="1\.8"/.exec(v);
+    const mid = top.py + (40 * top.sc) / 2;
+    check("TOP has the front at the bottom: a hole near the back is in the upper half", !!dot && +dot[2] < mid, dot ? `${dot[2]} vs middle ${mid.toFixed(1)}` : "no callout");
+    check("...and it is called out", />Ø6\.0 THRU</.test(v));
+    // RIGHT: seen from +x, the front (y = 0) is on the left, so the boss (y = 28 of 40) is right of the middle.
+    // Its top edge is the only visible line at z = 18: find a vertical-ish coordinate pair above the block.
+    const right = viewOf("RIGHT");
+    const nums = [...right.vis.matchAll(/(-?[\d.]+)[ ,](-?[\d.]+)/g)].map((m) => [+m[1], +m[2]]);
+    const ys = nums.map((p) => p[1]), topY = Math.min(...ys);
+    const bossXs = nums.filter((p) => Math.abs(p[1] - topY) < 0.5).map((p) => p[0]);
+    const allXs = nums.map((p) => p[0]), midX = (Math.min(...allXs) + Math.max(...allXs)) / 2;
+    check("RIGHT is seen from the right: the boss sits right of the middle", bossXs.length > 0 && bossXs.every((x) => x > midX - 1), `${bossXs.map((x) => x.toFixed(1)).join(",")} vs ${midX.toFixed(1)}`);
+  }
+
   const off = await curvedDrawingSVG(asm, { exploded: false });
   check("exploded: false leaves it off", !off.includes(">EXPLODED<"));
 }
