@@ -929,7 +929,10 @@ export async function explodedSheetSVG(root, opts = {}) {
   const n = ex.parts.length;
   const lineH = n > 44 ? 15 : n > 34 ? 18 : 22, fs = n > 44 ? 10 : n > 34 ? 11 : 12;
   const lines = ex.parts.map((p) => {
-    const what = p.buy ? `buy: ${p.buy}` : p.material || "";
+    // on a kit's own page every line is part of that kit: saying so eighteen
+    // times is noise, so a member shows what it is made of instead
+    const inKit = opts.kit && (!p.buy || /^(part of|in the box)/i.test(p.buy));
+    const what = inKit ? p.material || "" : p.buy ? `buy: ${p.buy}` : p.material || "";
     return { no: p.no, name: esc(p.name) + (p.count > 1 ? `  ×${p.count}` : "") + (p.pieces > 1 ? `  (${p.pieces} pieces)` : ""), what: esc(what).slice(0, 96) };
   });
   const nameW = Math.max(...lines.map((l) => l.name.length)) * fs * 0.62;
@@ -971,6 +974,8 @@ export async function explodedSheetSVG(root, opts = {}) {
   const sw = 1.1 / sc;
   const title = esc(opts.title || "BREPcode model").slice(0, 60);
   const sub = opts.kit ? `${esc(opts.kit)}: exploded` : "Exploded view";
+  // the title block is 420 wide: its second line must fit whatever the kit is called
+  const subShort = opts.kit ? "Kit, exploded" : "Exploded view";
   const tbW = 420, tbx = W - M / 2 - tbW, tby = H - M / 2 - titleH;
   const date = esc(opts.date || new Date().toISOString().slice(0, 10));
   return `<?xml version="1.0" encoding="UTF-8"?>
@@ -988,8 +993,8 @@ export async function explodedSheetSVG(root, opts = {}) {
   <g font-family="monospace" fill="${C.dimText}">
     <rect x="${tbx}" y="${tby}" width="${tbW}" height="${titleH}" fill="${C.bg}" stroke="${C.border}" stroke-width="1.5"/>
     <line x1="${tbx}" y1="${tby + 34}" x2="${tbx + tbW}" y2="${tby + 34}" stroke="${C.border}" stroke-width="1"/>
-    <text x="${tbx + 12}" y="${tby + 23}" font-size="18" fill="${C.title}">${title}</text>
-    <text x="${tbx + 12}" y="${tby + 56}" font-size="12">${sub} · ${n} items</text>
+    <text x="${tbx + 12}" y="${tby + 23}" font-size="18" fill="${C.title}">${title.slice(0, 34)}</text>
+    <text x="${tbx + 12}" y="${tby + 56}" font-size="12">${subShort} · ${n} items</text>
     <text x="${tbx + 12}" y="${tby + 78}" font-size="12">Rev ${esc(opts.rev) || "A"} · ${date} · BREPcode</text>
   </g>
 </svg>`;
@@ -1455,7 +1460,7 @@ export async function curvedDrawingSVG(root, opts = {}) {
     <rect x="${tbx}" y="${tb}" width="${tbW}" height="${titleH}" fill="none" stroke="${C.border}" stroke-width="1.5"/>
     <line x1="${tbx}" y1="${tb + 34}" x2="${tbR}" y2="${tb + 34}" stroke="${C.border}" stroke-width="1"/>
     <line x1="${tbR - 170}" y1="${tb + 34}" x2="${tbR - 170}" y2="${tbB}" stroke="${C.border}" stroke-width="1"/>
-    <text x="${tbx + 12}" y="${tb + 23}" font-size="18" fill="${C.title}">${name}</text>
+    <text x="${tbx + 12}" y="${tb + 23}" font-size="18" fill="${C.title}">${name.slice(0, 34)}</text>
     <text x="${tbx + 12}" y="${tb + 54}" font-size="12">Units: ${inches ? "in" : "mm"}</text>
     <text x="${tbx + 12}" y="${tb + 74}" font-size="12">${isoStd ? "First-angle projection (ISO)" : "Third-angle projection"}</text>
     <text x="${tbx + 12}" y="${tb + 94}" font-size="12">Material: ${clean(opts.material) || "-"}</text>
