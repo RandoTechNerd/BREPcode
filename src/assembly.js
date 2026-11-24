@@ -107,7 +107,10 @@ export function assembly(parts, opts = {}) {
     const part = { shape, color: spec.color ?? null, finish: spec.finish ?? null,
       print: spec.print ?? "asis", explode: spec.explode ?? null,
       buy: spec.buy ? String(spec.buy) : null, material: spec.material ? String(spec.material) : null,
-      note: spec.note ? String(spec.note) : null };
+      note: spec.note ? String(spec.note) : null,
+      // kit: parts that are bought (or printed) as ONE thing share a kit name:
+      // one line in the drawing's list, one balloon, exploded as a unit
+      kit: spec.kit ? String(spec.kit) : null };
     for (let i = 0; i < count; i++) {
       const matrix = placeMatrix(spec.place, shape, i, name);
       children.push({
@@ -120,7 +123,7 @@ export function assembly(parts, opts = {}) {
     table.push({
       name, count, color: spec.color ?? null, finish: spec.finish ?? null,
       print: spec.print ?? "asis", explode: spec.explode ?? null, shape,
-      buy: part.buy, material: part.material, note: part.note,
+      buy: part.buy, material: part.material, note: part.note, kit: part.kit,
     });
   }
   if (!children.length) throw new Error("assembly() needs at least one part");
@@ -244,10 +247,10 @@ const csvCell = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '
 export function partsCSV(rows) {
   // the columns after "step" came later (bought parts, materials): they are
   // at the end so a sheet made from the older file still lines up
-  const head = ["name", "quantity", "size_x_mm", "size_y_mm", "size_z_mm", "volume_mm3", "print", "stl", "step", "source", "buy", "material", "note", "drawing"];
+  const head = ["name", "quantity", "size_x_mm", "size_y_mm", "size_z_mm", "volume_mm3", "print", "stl", "step", "source", "buy", "material", "note", "drawing", "kit"];
   const lines = rows.map((r) => [r.name, r.count, ...r.size.map((v) => v.toFixed(2)), r.volume.toFixed(1),
     Array.isArray(r.print) ? r.print.join(" ") : r.print, r.stl || "", r.step || "",
-    r.buy ? "buy" : "print", r.buy || "", r.material || "", r.note || "", r.drawing || ""].map(csvCell).join(","));
+    r.buy ? "buy" : "print", r.buy || "", r.material || "", r.note || "", r.drawing || "", r.kit || ""].map(csvCell).join(","));
   return [head.join(","), ...lines].join("\n") + "\n";
 }
 

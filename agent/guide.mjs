@@ -200,7 +200,7 @@ A request states a need, not a specification. "A hook for my backpack" leaves yo
    - Sizes of things that fit together, per side: 0.1 press fit, 0.2 snug slide, 0.3 easy slide (a lid, a drawer), 0.4 and up for anything that must move freely or was measured by hand. Holes print small: ready parts already allow for it, a plain cylinder hole for a 5 mm pin is 5.3.
 
 3. STRENGTH WHERE THE LOAD TURNS. A sharp inside corner is where printed parts crack.
-   - Every inside corner on the load path gets a radius at least as big as the wall is thick. Draw it into the profile with arcTo, or add it after: fillet({ r, edges: { at: [[x, y, z]] } }, part) rounds the one edge nearest that point, and works across a union.
+   - Every inside corner on the load path gets a radius at least as big as the wall is thick. Draw it into the profile with arcTo (a bevel too: a chamfer along an extrusion's length whose outline already has arcs is refused or slow, so put that corner into the outline as two points), or add it after: fillet({ r, edges: { at: [[x, y, z]] } }, part) rounds the one edge nearest that point, and works across a union.
    - No loaded part is one thickness all the way along. A cantilever (an arm, a jaw, a shelf, a tab) is thickest at its root and thins toward the tip: draw that into the profile. A snap arm is the opposite of a strong arm on purpose: long and thin enough to bend (about 1.6 thick and 10 times as long), with its root still radiused.
    - A flat plate that carries load gets depth from a rib or a flange along the loaded edge, on the side that faces UP in the print pose; a long thin wall gets a rib or a gusset. Windows cut to save plastic have rounded corners, never sharp ones.
    - Thicken locally where things concentrate: a pad around each screw hole, a boss where a pin bears, a wider foot where it meets the wall.
@@ -330,7 +330,7 @@ WHERE A PART LANDS (measured). Every part is made at the origin, centred in X an
     knob({ d, h, flutes, depth, bore }): d is across the lobes, the flutes are cut into it. bore: 6.6 or { d, ... } cuts the hole.
     portCutout("usb-c", { t }) cuts 10 x 4.2: the plug's metal tip passes, the cable's moulded body does not. Where the wall is over 2 mm thick or the socket sits back from it, the body has to enter: draw your own slot, 13 x 7 (guide("ports")).
     screwBoss("M3") is 8 across (M2 7, M2.5 7.5, M4 11, M5 13). bearingPocket stands 0.2 above the bearing's width, so sunk flush with a top face it already breaks through cleanly.
-    In assembly(), place applies rotate first and then translate. A bought part (a bearing, a screw) can be a part of its own so the fit check sees it. There is no flag for "not printed": say so in your answer, since export_parts will write a file for it too.
+    In assembly(), place applies rotate first and then translate. A bought part (a bearing, a screw) is a part of its own so the fit check sees it: give it buy: "what to order" and export_parts writes no STL for it and lists it as bought.
     Posts stand UP from z = 0: screwBoss, standoff. Sink them 0.5 mm into the floor they join.
     handle(): span along X between foot centres, feet on z = 0.   hook(): plate centred in X standing on z = 0, arm reaching out along +Y.
     cornerGusset({ l, t }): a triangle in the XZ plane from the origin, legs l along +X and +Z, thickness t running back along -Y.
@@ -404,11 +404,13 @@ return difference(
 const ASSEMBLY = `Several printed parts that go together (a box and its lid, a motor, a gearbox) are an ASSEMBLY, not one shape and not a group().
 
     return assembly({
-      name: { shape, color: "#rrggbb", count, place, print, finish, explode, buy, material, note },
+      name: { shape, color: "#rrggbb", count, place, print, finish, explode, buy, material, note, kit },
       ...
     });
 
 Model each part in the frame it PRINTS in, flat side down on z = 0. place moves its copies to where they sit in the finished thing: { translate: [x, y, z], rotate: [rx, ry, rz] }, or polar(n, { at: [x, y, z], rotate: [rx, ry, rz] }) for n copies around Z, or a function (shape, i) => translate(..., rotate(..., shape)) that is given the part and the copy's number (it works with count). print turns it for the bed: "asis" (default), "flip", "side", "placed" or [rx, ry, rz].
+explode: [x, y, z] is how far and which way this part slides out in the exploded view, in mm, in the part's own placed frame (so copies round an axis each go out along their own spoke). Without it a part moves away from the middle of the model along one axis. Give it to the parts whose default direction is wrong: a screw comes out along its own axis, a cover lifts off the way it is fitted.
+kit: "NG Revo extruder" groups parts that are ONE thing on the shelf (the fifteen solids you drew a bought extruder as): one line in the drawing's parts list, one balloon, exploded as a unit, and render can focus on it by that name. Put the buy: text on one member.
 List the parts INSIDE OUT, shaft and core first, housing and lid last: they build onto the screen in that order, and the order never changes the build time.
 Leave a gap between parts that fit together: 0.2 to 0.3 mm a side for a push fit, 0.4 mm or more for a part that must move.
 
@@ -531,6 +533,7 @@ const PROJECT = `A PROJECT is more than a part: a machine or a product built rou
 1. RESEARCH BEFORE GEOMETRY. Every bought part is a real object with published sizes. Find them before writing a line.
    - Read the maker's own page, its drawing, its installation manual and its CAD or GitHub page, with whatever web tools you have. A link or a page the user shared is the first thing to read, all of it. A picture they attached is evidence too: read every number written on it, and count what it shows (how many fans, how many screws, which side the cable leaves).
    - Write what you found at the top of the code as a table in comments: the part, the dimension, the value, where it came from. Mark each one MAKER (published), MEASURED (someone measured it), TYPICAL (a standard part) or GUESS (your estimate, and from what). A GUESS goes in a const whose comment says "estimated" so it is one dial to correct.
+   - When the only true dimensions are inside a CAD file you cannot open (a STEP on the maker's GitHub), say exactly that: name the file and where it is, and tell the user that dropping it into the app gives the real sizes. Do not scale a photo and call it a dimension.
    - Never present a guess as a fact. If the mounting pattern, the nozzle offset or the overall size is not published, say so in your answer and say what to measure.
    - Standard parts have standard sizes: guide("reference") lists what the app knows (screws, bearings, steppers, extrusions, rails, fans, boards). Use those numbers, not memory.
 
@@ -541,12 +544,16 @@ const PROJECT = `A PROJECT is more than a part: a machine or a product built rou
    - Give each its real colour and finish (below), and buy: "what to order" so the parts list says so. Say in the answer which of its dimensions are published and which you estimated.
    - Small things matter to the person building it: a bowden tube is a 4 mm tube with a 2 mm bore that runs from a coupler to a coupler along a real curve (tube() through three or four points), a coupler has a hex body and a collet ring, a filament is a 1.75 mm rod inside the tube, a screw has a head.
 
-3. DESIGN THE PRINTED PARTS ROUND THEM, as guide("craft") says, using the real hole patterns and clearances from stage 1. Everything is one assembly(): guide("assembly").
+   - Scale: when the thing they care about is small beside its surroundings (two toolheads on a machine with a 400 mm bed), model the surroundings plainly (the rail, the beam, the bed as a thin slab) and put the detail in the subject. One const, e.g. CONTEXT = true, that leaves the surroundings out lets you and the user look at the subject alone.
+
+3. DESIGN THE PRINTED PARTS ROUND THEM, as guide("craft") says (read it for these parts; it is about printed parts, not about the bought ones), using the real hole patterns and clearances from stage 1. Everything is one assembly(): guide("assembly").
 
 4. REVIEW AGAINST THE REAL THING, THEN DELIVER. Building is not the end of the job.
-   - Look: render (studio) from the front, the side and three-quarter, then drawing. For each bought part compare your picture with the maker's photograph or the user's picture, feature by feature: proportions, what is on which side, how many of each thing, colours. Write down every difference, fix the model with edit_code, and look again. Expect two or three rounds. A part that is the right size but the wrong shape is still wrong.
+   - Look: render with from and focus, then drawing. from is a direction by name (front, back, left, right, top, iso, iso-left, iso-back, low) or [x, y, z]; focus is a part or kit name, and frames the shot on it. A toolhead on a 600 mm rail is a speck in a picture of the whole model: every review picture is focused on the thing being reviewed, and one wide shot shows the context. For each bought part compare your picture with the maker's photograph or the user's picture, feature by feature: proportions, what is on which side, how many of each thing, colours. Write down every difference, fix the model with edit_code, and look again. Expect two or three rounds. A part that is the right size but the wrong shape is still wrong.
+   - A photograph you cannot open is not a comparison. If your tools return a maker's picture as a file you cannot see, say so and work from the text: the maker's description, the manual's step-by-step wording, a reviewer's description. Then tell the user which parts were modelled from words and not from a picture, and ask for a photo.
    - Measure: get_state.size against the published envelope; check_fit must be clear except where parts are meant to press together; the distances that matter (nozzle tip to mount, hole spacing) read off ruler_view.
-   - Deliver: export_parts with drawings: true writes the folder (an STL and a STEP per printed part, a drawing per part, the assembly drawing with its exploded view and parts list, parts.csv with what to buy and what to print). Add two or three renders saved beside it. Look at the assembly drawing before you say it is done: the reply lists any labels that overlap.
+   - The numbers someone designs round (nozzle tip to rail, nozzle to mounting face, a bolt pattern, each head's envelope) are not on the drawing sheet, which carries overall sizes only. Deliver them as ruler_view pictures (front, side and top, each zoomed with box on the toolhead): the grid is in the model's own millimetres, so a distance is read straight off. List the key ones as numbers in your answer too.
+   - Deliver: export_parts with drawings: "printed" writes the folder (an STL and a STEP per printed part, a drawing per part, the assembly drawing with its exploded view and parts list, parts.csv with what to buy and what to print). Add two or three renders saved beside it. Look at the assembly drawing before you say it is done: the reply lists any labels that overlap.
    - Say what is solid and what is not: which sizes came from the maker, which are estimates, and what the user should measure before printing.
 
 THE PARTS LIST comes from assembly() itself. Each part can say what it is:
@@ -554,7 +561,7 @@ THE PARTS LIST comes from assembly() itself. Each part can say what it is:
             buy: "Micro Swiss NG Revo direct drive, M3301",    // bought, not printed: no STL is written, the list says buy
             material: "6061 aluminium, black anodised",         // or "PETG", "PTFE", "hardened steel"
             note: "mounting holes estimated" }                  // one line for the list
-Name parts for what they are (extruder_motor, heat_sink, revo_nozzle, bowden_tube), one part per thing somebody would pick up. Hardware that comes many times is one part with count and place.
+Name parts for what they are (extruder_motor, heat_sink, revo_nozzle, bowden_tube), one part per thing that has its own colour or material, and give every part of one bought item the same kit: name so the list reads as the shopping list it is. Hardware that comes many times is one part with count and place.
 
 HOW IT LOOKS is the finish, used by render's studio preset, and the colour:
     aluminium, steel, metal, brass, copper     bare metals (the colour is the metal's own)

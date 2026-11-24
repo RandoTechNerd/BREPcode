@@ -33,7 +33,7 @@ changes either, which is how a colour edit appears to "not work".
 |---|---|
 | `r` | Radius. A **list** of radii, one per path point, tapers it. |
 | `sides` | Facets around the tube. 16 is the default; 8–10 is plenty for a thin cable, and halves the triangles. |
-| `bend` | Corner radius. Defaults to `1.5 × r`, which looks like real cable. `0` gives mitred corners. |
+| `bend` | Corner radius. Defaults to `3 × r`, which looks like real cable. `0` gives mitred corners. |
 | `closed` | `true` joins the last point to the first and drops the end caps — a hoop, an O-ring, a bail. |
 | `caps` | `"round"` (default) or `"flat"`. Flat is right where the cable disappears into a housing. |
 

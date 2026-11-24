@@ -76,7 +76,7 @@ export function createAssemblyView(ctx) {
       if (!byName.has(inst.name)) {
         const row = { name: inst.name, count: inst.count, color: inst.spec?.color ?? null,
           finish: inst.spec?.finish ?? null, print: inst.spec?.print ?? "asis", first: k,
-          buy: inst.spec?.buy ?? null, material: inst.spec?.material ?? null, note: inst.spec?.note ?? null };
+          buy: inst.spec?.buy ?? null, material: inst.spec?.material ?? null, note: inst.spec?.note ?? null, kit: inst.spec?.kit ?? null };
         byName.set(inst.name, row);
         parts.push(row);
       }
@@ -194,6 +194,7 @@ export function createAssemblyView(ctx) {
     }
     lastFit = {
       ok: true, clear: r.clashes.length === 0, parts: r.parts, pairsChecked: r.pairsChecked, pairsTotal: r.pairsTotal,
+      note: "pairsChecked counts the pairs whose boxes overlap: only those can touch, so the rest are clear without being intersected",
       clashes: r.clashes.map(({ soup, ...c }) => c),
       notClosed: r.notClosed,
       totalOverlap: +r.clashes.reduce((n, c) => n + c.volume, 0).toFixed(3),
@@ -210,7 +211,10 @@ export function createAssemblyView(ctx) {
   // drawings: true adds a drawing sheet per part (<part>-drawing.svg, the part
   // alone in its print pose) and one of the whole thing with its exploded view
   // and parts list (assembly-drawing.svg). A bought part gets no STL.
+  // drawings: "printed" draws only the parts somebody makes (a sheet for every
+  // bought screw is 80 files nobody opens).
   async function exportParts({ step = "auto", drawings = false, drawingOpts = {}, onProgress = null } = {}) {
+    const drawThis = (p) => drawings === true || drawings === "all" || (drawings === "printed" && !p.buy);
     need();
     const list = await soups();
     const exact = ctx.getEngine?.()?.engine === "exact";
@@ -223,9 +227,9 @@ export function createAssemblyView(ctx) {
       const posed = printPose(list[p.first], inst.world, p.print);
       const [mn, mx] = soupBounds(posed.soup);
       const row = { name: p.name, count: p.count, size: mn.map((v, k) => mx[k] - v), volume: soupVolume(posed.soup),
-        print: p.buy ? "" : p.print, stl: p.buy ? "" : `${stem}.stl`, step: "", buy: p.buy, material: p.material, note: p.note, drawing: "" };
+        print: p.buy ? "" : p.print, stl: p.buy ? "" : `${stem}.stl`, step: "", buy: p.buy, material: p.material, note: p.note, kit: p.kit, drawing: "" };
       if (!p.buy) files.push({ name: row.stl, bytes: soupToBinarySTL(posed.soup, `BREPcode part ${p.name}`) });
-      if (drawings && inst.spec?.shape) {
+      if (drawThis(p) && inst.spec?.shape) {
         onProgress?.(`drawing of ${p.name}`);
         try {
           if (!curved) { curved = await ctx.getCurved(); await curved.loadReplicad(); }
@@ -238,7 +242,7 @@ export function createAssemblyView(ctx) {
           files.push({ name: row.drawing, bytes: new TextEncoder().encode(svg) });
         } catch (e) { skipped.push(`${p.name}-drawing.svg: ${String(e?.message || e).slice(0, 160)}`); }
       }
-      if (wantStep && inst.spec?.shape) {
+      if (wantStep && inst.spec?.shape && !p.buy) {
         onProgress?.(`STEP for ${p.name}`);
         try {
           if (!curved) { curved = await ctx.getCurved(); await curved.loadReplicad(); }
@@ -270,6 +274,25 @@ export function createAssemblyView(ctx) {
     };
   }
 
+  // The drawing of ONE part alone, in its print pose: what export_parts
+  // writes as <part>-drawing.svg, for looking at before exporting.
+  async function partDrawing(name, drawingOpts = {}) {
+    need();
+    const p = parts.find((q) => q.name === name);
+    if (!p) throw new Error(`no part named "${name}": the parts are ${parts.map((q) => q.name).join(", ")}`);
+    const list = await soups();
+    const inst = instances[p.first];
+    if (!inst.spec?.shape) throw new Error(`${name} has no shape of its own to draw`);
+    const posed = printPose(list[p.first], inst.world, p.print);
+    const [mn, mx] = soupBounds(posed.soup);
+    const curved = await ctx.getCurved(); await curved.loadReplicad();
+    const local = new THREE.Matrix4().copy(posed.matrix).multiply(new THREE.Matrix4().fromArray(inst.world));
+    const tris = Array.from(posed.soup);
+    return curved.curvedDrawingSVG({ __brepscript: true, kind: "group", children: [{ __brepscript: true, kind: "xform", matrix: local, child: inst.spec.shape,
+      asmPart: { name: p.name, index: 0, count: 1 } }] },
+      { ...drawingOpts, title: p.name, material: p.material || drawingOpts.material, size: mn.map((v, k) => mx[k] - v), exploded: false, meshOf: async () => tris });
+  }
+
   // ---- product shot ------------------------------------------------------
   function partOf(mesh) { const k = mesh.userData?.asm; return k === undefined ? null : instances[k]; }
 
@@ -289,6 +312,7 @@ export function createAssemblyView(ctx) {
 
   async function render({
     preset = "studio", cutaway = false, width = 1600, height = 1200, background = "#ffffff", view = null, explode = null,
+    from = null, focus = null, zoom = 1,
   } = {}) {
     if (!modelGroup.children.length) throw new Error("nothing on screen to render — build a model first");
     if (!RENDER_PRESETS.includes(preset)) throw new Error(`preset must be one of ${RENDER_PRESETS.join(", ")}`);
@@ -296,7 +320,18 @@ export function createAssemblyView(ctx) {
     height = Math.max(64, Math.min(4096, Math.round(height)));
     const before = explodeT;
     if (explode != null && active()) setExplode(explode);
-    if (view) ctx.snapView?.(view);
+    // from: where the camera stands, as a direction from the model. A name or
+    // [x, y, z]. (view is the window's own arrow buttons, which TURN from
+    // wherever the camera is: fine for a person, useless for asking for "the
+    // front three-quarter".)
+    const NAMED = { front: [0, -1, 0], back: [0, 1, 0], right: [1, 0, 0], left: [-1, 0, 0], top: [0, 0, 1], bottom: [0, 0, -1],
+      iso: [1, -1.25, 0.8], "iso-left": [-1, -1.25, 0.8], "iso-back": [-1, 1.25, 0.8], "iso-back-right": [1, 1.25, 0.8], low: [1, -1.25, 0.15] };
+    let fromDir = null;
+    if (typeof from === "string" && NAMED[from]) fromDir = new THREE.Vector3(...NAMED[from]);
+    else if (Array.isArray(from) && from.length === 3 && from.every((v) => Number.isFinite(+v))) fromDir = new THREE.Vector3(+from[0], +from[1], +from[2]);
+    else if (from != null) throw new Error(`from is a direction [x, y, z] or one of ${Object.keys(NAMED).join(", ")}`);
+    if (fromDir && fromDir.lengthSq() < 1e-9) throw new Error("from needs a direction that is not [0, 0, 0]");
+    if (view && !fromDir) ctx.snapView?.(view);
     // The reflections are made by THIS renderer: a PMREM texture belongs to
     // the WebGL context that built it, and the main view's left every metal
     // in the shot reflecting nothing, which reads as black.
@@ -309,7 +344,22 @@ export function createAssemblyView(ctx) {
     const shot = new THREE.Scene();
     shot.background = new THREE.Color(background);
     shot.environment = env;
-    const box = new THREE.Box3().setFromObject(modelGroup);
+    const whole = new THREE.Box3().setFromObject(modelGroup);
+    // focus: frame the shot on some of the parts (names, or kit names), the
+    // rest still in the picture where the frame takes them in. A toolhead on
+    // a 600 mm rail was 80 pixels wide in a shot of "the model".
+    let box = whole;
+    if (focus != null && active()) {
+      const want = new Set((Array.isArray(focus) ? focus : [focus]).map(String));
+      const b = new THREE.Box3();
+      for (const m of modelGroup.children) {
+        const inst = partOf(m);
+        if (!inst || !m.geometry) continue;
+        if (want.has(inst.name) || (inst.spec?.kit && want.has(inst.spec.kit))) b.union(new THREE.Box3().setFromObject(m));
+      }
+      if (b.isEmpty()) throw new Error(`focus: no part or kit named ${[...want].join(", ")}; the parts are ${parts.map((q) => q.name).join(", ")}`);
+      box = b;
+    }
     const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
     const r = Math.max(size.length() / 2, 1);
 
@@ -318,7 +368,8 @@ export function createAssemblyView(ctx) {
     // the window's, so copying it left the motor small in one corner.
     const cam = ctx.camera.clone();
     cam.aspect = width / height;
-    const dir = ctx.camera.getWorldDirection(new THREE.Vector3()).negate();
+    const dir = fromDir ? fromDir.clone().normalize() : ctx.camera.getWorldDirection(new THREE.Vector3()).negate();
+    if (fromDir) cam.up.set(0, Math.abs(dir.z) > 0.999 ? 1 : 0, Math.abs(dir.z) > 0.999 ? 0 : 1);
     let dist = r * 3;
     const corner = new THREE.Vector3();
     for (let pass = 0; pass < 4; pass++) {
@@ -335,9 +386,11 @@ export function createAssemblyView(ctx) {
       if (!(ext > 0)) break;
       dist *= ext * 1.12;
     }
+    dist /= Math.max(0.2, Math.min(8, Number(zoom) || 1));
+    const rw = Math.max(whole.getSize(new THREE.Vector3()).length(), r);
     cam.position.copy(c).addScaledVector(dir, dist);
     cam.lookAt(c);
-    cam.near = Math.max(dist - r * 2, r / 100); cam.far = dist + r * 4;
+    cam.near = Math.max(dist - rw * 2, rw / 1000); cam.far = dist + rw * 4;
     cam.updateProjectionMatrix();
 
     // the wedge faces the camera, so the cut is what you look into
@@ -389,7 +442,7 @@ export function createAssemblyView(ctx) {
     rim.position.copy(c).addScaledVector(side, -r * 2).add(new THREE.Vector3(0, 0, r));
     shot.add(rim);
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(r * 12, r * 12), new THREE.ShadowMaterial({ opacity: 0.16 }));
-    floor.position.set(c.x, c.y, box.min.z - 0.02);
+    floor.position.set(c.x, c.y, whole.min.z - 0.02);
     floor.receiveShadow = true;
     shot.add(floor);
 
@@ -420,7 +473,7 @@ export function createAssemblyView(ctx) {
     if (!active()) return null;
     return {
       parts: parts.map((p) => ({ name: p.name, count: p.count, color: p.color, finish: p.finish, print: p.print,
-        ...(p.buy ? { buy: p.buy } : {}), ...(p.material ? { material: p.material } : {}), ...(p.note ? { note: p.note } : {}) })),
+        ...(p.buy ? { buy: p.buy } : {}), ...(p.material ? { material: p.material } : {}), ...(p.note ? { note: p.note } : {}), ...(p.kit ? { kit: p.kit } : {}) })),
       copies: instances.length,
       explode: explodeT,
       hidden: [...hidden],
@@ -429,7 +482,7 @@ export function createAssemblyView(ctx) {
   }
 
   return {
-    update, attach, setExplode, setHidden, fit, exportParts, render, summary, clearClashes,
+    update, attach, setExplode, setHidden, fit, exportParts, partDrawing, render, summary, clearClashes,
     get active() { return active(); }, get parts() { return parts; }, get instances() { return instances; },
     get explode() { return explodeT; }, get hidden() { return hidden; }, get lastFit() { return lastFit; },
     get clashMeshes() { return clashGroup.children.filter((c) => c.isMesh).length; },

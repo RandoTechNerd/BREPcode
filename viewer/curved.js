@@ -780,44 +780,62 @@ async function explodedParts(r, copies, isAssembly, meshOf) {
   const all = { lo: [0, 1, 2].map((k) => Math.min(...built.map((b) => b.lo[k]))), hi: [0, 1, 2].map((k) => Math.max(...built.map((b) => b.hi[k]))) };
   const size = all.hi.map((v, k) => Math.max(v - all.lo[k], 1e-6));
   const mid = all.hi.map((v, k) => (v + all.lo[k]) / 2);
-  const parts = [], byName = new Map(), moved = [];
+  // What moves as one: a copy of a part, or every part of a KIT (kit: "NG Revo"
+  // in assembly()): a bought assembly is one thing on the shelf, so it is one
+  // line in the list, one balloon, and it slides out whole.
+  const units = new Map();
   built.forEach((b, i) => {
-    const centre = b.hi.map((v, k) => (v + b.lo[k]) / 2);
-    const own = b.node?.asmPart?.spec?.explode;
+    const kit = b.node?.asmPart?.spec?.kit;
+    const key = kit ? `kit:${kit}` : `copy:${i}`;
+    const u = units.get(key) || { kit: kit || null, members: [], lo: [Infinity, Infinity, Infinity], hi: [-Infinity, -Infinity, -Infinity] };
+    u.members.push(b);
+    for (let k = 0; k < 3; k++) { u.lo[k] = Math.min(u.lo[k], b.lo[k]); u.hi[k] = Math.max(u.hi[k], b.hi[k]); }
+    units.set(key, u);
+  });
+  const parts = [], byName = new Map(), moved = [];
+  let n = 0;
+  for (const u of units.values()) {
+    const centre = u.hi.map((v, k) => (v + u.lo[k]) / 2);
+    const first = u.members[0];
+    const own = u.members.map((b) => b.node?.asmPart?.spec?.explode).find(Array.isArray);
     let d = [0, 0, 0];
-    if (Array.isArray(own) && b.node.matrix) {
-      const v = new Vector3(...own).applyMatrix4(new Matrix4().extractRotation(b.node.matrix));
+    if (own && first.node.matrix) {
+      const v = new Vector3(...own).applyMatrix4(new Matrix4().extractRotation(first.node.matrix));
       d = [v.x, v.y, v.z];
-    } else {
+    } else if (units.size > 1) {
       const rel = centre.map((v, k) => (v - mid[k]) / size[k]);
       const k = [0, 1, 2].reduce((a, j) => (Math.abs(rel[j]) > Math.abs(rel[a]) ? j : a), 2);
       // ...and far enough to SEE: on an isometric a wide flat lid still covers
       // its box until it has moved a good part of its own width
       const across = [0, 1, 2].filter((j) => j !== k).reduce((t, j) => t + size[j], 0) / 2;
-      if (Math.abs(rel[k]) > 0.02) d[k] = Math.sign(rel[k]) * Math.max(size[k] * 0.6, (b.hi[k] - b.lo[k]) * 1.15, across * 0.4, 12);
+      if (Math.abs(rel[k]) > 0.02) d[k] = Math.sign(rel[k]) * Math.max(size[k] * 0.6, (u.hi[k] - u.lo[k]) * 1.15, across * 0.4, 12);
     }
-    const placed = d.some(Boolean) ? b.shape.translate(d) : b.shape;
-    moved.push(placed);
     const spot = centre.map((v, k) => v + d[k]);
-    const name = b.node?.asmPart?.name || `part ${i + 1}`;
-    if (byName.has(name)) return;
-    const spec = b.node?.asmPart?.spec || {};
-    // the balloon's leader ends ON the part: the middle of its box is empty
-    // air for a bent tube, a ring or an L, so take the part's own point
-    // nearest that middle
-    let on = spot;
-    try {
-      const v = placed.mesh({ tolerance: 0.5, angularTolerance: 30 }).vertices;
-      let best = Infinity;
-      for (let q = 0; q + 2 < v.length; q += 3) {
-        const dd = (v[q] - spot[0]) ** 2 + (v[q + 1] - spot[1]) ** 2 + (v[q + 2] - spot[2]) ** 2;
-        if (dd < best) { best = dd; on = [v[q], v[q + 1], v[q + 2]]; }
-      }
-    } catch { /* no mesh: the middle of the box will do */ }
-    const p = { no: parts.length + 1, name, count: b.node?.asmPart?.count || 1, centre: on, buy: spec.buy || null, material: spec.material || null };
+    let on = null, best = Infinity;
+    for (const b of u.members) {
+      const placed = d.some(Boolean) ? b.shape.translate(d) : b.shape;
+      moved.push(placed);
+      // the balloon's leader ends ON the part: the middle of its box is empty
+      // air for a bent tube, a ring or an L, so take the part's own point
+      // nearest that middle
+      try {
+        const v = placed.mesh({ tolerance: 0.5, angularTolerance: 30 }).vertices;
+        for (let q = 0; q + 2 < v.length; q += 3) {
+          const dd = (v[q] - spot[0]) ** 2 + (v[q + 1] - spot[1]) ** 2 + (v[q + 2] - spot[2]) ** 2;
+          if (dd < best) { best = dd; on = [v[q], v[q + 1], v[q + 2]]; }
+        }
+      } catch { /* no mesh: the middle of the box will do */ }
+    }
+    const spec = first.node?.asmPart?.spec || {};
+    const name = u.kit || first.node?.asmPart?.name || `part ${++n}`;
+    if (byName.has(name)) continue;
+    const p = { no: parts.length + 1, name, count: u.kit ? 1 : first.node?.asmPart?.count || 1, centre: on || spot,
+      buy: u.kit ? (u.members.map((b) => b.node?.asmPart?.spec?.buy).find(Boolean) || null) : spec.buy || null,
+      material: u.kit ? null : spec.material || null,
+      pieces: u.kit ? new Set(u.members.map((b) => b.node?.asmPart?.name)).size : 0 };
     byName.set(name, p);
     parts.push(p);
-  });
+  }
   return { shape: r.makeCompound(moved), parts };
 }
 
@@ -894,7 +912,7 @@ export async function curvedDrawingSVG(root, opts = {}) {
   // Their text width decides where the isometric may go, so it comes first.
   const fmt = inches ? (v) => (v / 25.4).toFixed(3) : (v) => (Math.round(v * 10) / 10).toFixed(1);
   const holeGroups = [];
-  if (opts.holes !== false) {
+  if (opts.holes !== false && !(root?.kind === "group" && root.children?.length > 1)) {
     const all = zHoles(shape);
     const steps = all.filter((h) => h.floor === "step");
     const under = (h) => steps.find((s) => Math.abs(s.x - h.x) < 1e-3 && Math.abs(s.y - h.y) < 1e-3 && s.r > h.r && Math.abs(s.z0 - h.z1) < 1e-3);
@@ -953,7 +971,7 @@ export async function curvedDrawingSVG(root, opts = {}) {
   // the sheet is sized from the union of them, and the drawing is shifted so
   // the whole thing sits inside its border. Text is estimated at 0.62em per
   // character, which is right for a monospace face and errs generous.
-  const clean = (t) => String(t || "").replace(/[<&>]/g, "").slice(0, 40);
+  const clean = (t) => String(t || "").replace(/[<&>]/g, "").slice(0, 60);
   const ink = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
   const note = (x, y) => {
     if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -1186,7 +1204,7 @@ export async function curvedDrawingSVG(root, opts = {}) {
     const exX = Math.max(ink.x1, rightX + rW + DIMPAD, isoBoxX + isoBoxW) + G;
     const exY = topY;
     const exH = Math.max(frontY + fH - topY, 260);
-    const exS = Math.min(isoS, exH / ex.h, 620 / ex.w);
+    const exS = Math.min(isoS, exH / ex.h, (exploded.parts.length > 8 ? 1100 : 620) / ex.w);
     const exW = ex.w * exS;
     explodedSVG += view(ex, exX, exY, "EXPLODED", exS, true);
     const onSheet = (p3) => {
@@ -1217,7 +1235,7 @@ export async function curvedDrawingSVG(root, opts = {}) {
       ly += 20;
       // what it is, after its name: a bought part says so, a made one its material
       const what = p.buy ? `buy: ${p.buy}` : p.material || "";
-      const line = `${String(p.no).padStart(2, " ")}  ${clean(p.name)}${p.count > 1 ? `  ×${p.count}` : ""}${what ? `   ${String(what).replace(/[<&>]/g, "").slice(0, 60)}` : ""}`;
+      const line = `${String(p.no).padStart(2, " ")}  ${clean(p.name)}${p.count > 1 ? `  ×${p.count}` : ""}${p.pieces > 1 ? `  (${p.pieces} pieces)` : ""}${what ? `   ${String(what).replace(/[<&>]/g, "").slice(0, 96)}` : ""}`;
       noteText(exX, ly, line, 12);
       explodedSVG += `
   <text x="${exX}" y="${ly}" fill="${C.dimText}" font-family="monospace" font-size="12" xml:space="preserve">${line}</text>`;
@@ -1279,7 +1297,7 @@ export async function curvedDrawingSVG(root, opts = {}) {
     if (a.x0 < b.x1 - 1 && b.x0 < a.x1 - 1 && a.y0 < b.y1 - 1 && b.y0 < a.y1 - 1) clash.push(`${a.t} / ${b.t}`);
   }
   return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sheetW.toFixed(0)} ${sheetH.toFixed(0)}" width="${sheetW.toFixed(0)}" height="${sheetH.toFixed(0)}" data-overlaps="${clash.join("; ").replace(/[<&>"]/g, "")}" data-ink="${
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${sheetW.toFixed(0)} ${sheetH.toFixed(0)}" width="${sheetW.toFixed(0)}" height="${sheetH.toFixed(0)}" data-overlaps="${clash.join("; ").replace(/[<&>"]/g, "")}" data-approximate="${[...new Set(notes)].join("; ").replace(/[<&>"]/g, "")}" data-ink="${
     [ink.x0 + shiftX, ink.y0 + shiftY, ink.x1 + shiftX, ink.y1 + shiftY].map((n) => n.toFixed(1)).join(" ")}">
   <rect x="0" y="0" width="${sheetW.toFixed(0)}" height="${sheetH.toFixed(0)}" fill="${C.bg}"/>
   <rect x="${M / 2}" y="${M / 2}" width="${sheetW - M}" height="${sheetH - M}" fill="none" stroke="${C.border}" stroke-width="2"/>

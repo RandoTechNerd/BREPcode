@@ -33761,7 +33761,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
         if (!lastSolids.length) throw new Error("nothing built — set_code or build first");
         setStatus("busy", "Exporting parts…");
         const { meshOf: _m, ...dopts } = drawingOpts();
-        const r = await asm.exportParts({ step, drawings: !!drawings, drawingOpts: { ...dopts, title: safeModelName() },
+        const r = await asm.exportParts({ step, drawings: drawings === "printed" || drawings === "all" ? drawings : !!drawings, drawingOpts: { ...dopts, title: safeModelName() },
           onProgress: (m) => setStatus("busy", `Exporting parts… ${m}`) });
         setStatus("ok", `Exported ${r.parts.length} parts for the assistant.`);
         const b64 = (u8) => { let t = ""; for (let i = 0; i < u8.length; i += 0x8000) t += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(t); };
@@ -33776,7 +33776,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
       // views, the isometric and, for a model in parts, the exploded view
       // with its parts list. Returned as SVG text and as a picture of it, so
       // the assistant can LOOK at what it is about to hand over.
-      async drawing({ style = "", standard = "", units = "", exploded = true, holes = true, width = 2000 } = {}) {
+      async drawing({ part = "", style = "", standard = "", units = "", exploded = true, holes = true, width = 2000 } = {}) {
         if (!lastShape || !lastSolids.length) throw new Error("nothing built — set_code or build first");
         setStatus("busy", "Projecting the engineering drawing…");
         const curved = await getCurved();
@@ -33784,8 +33784,11 @@ ${SC.describeSelectionContext(anchor)}` : "");
         const bb = new THREE.Box3().setFromObject(modelGroup);
         const dims = bb.isEmpty() ? null : ["x", "y", "z"].map((a) => bb.max[a] - bb.min[a]);
         const o = drawingOpts();
-        const svg = await curved.curvedDrawingSVG(lastShape, { ...o, title: safeModelName(), size: dims,
-          ...(style ? { style } : {}), ...(standard ? { standard } : {}), ...(units ? { units } : {}), exploded, holes });
+        const pick = { ...(style ? { style } : {}), ...(standard ? { standard } : {}), ...(units ? { units } : {}) };
+        // part: one part alone, in its print pose (its own sheet, with its hole callouts)
+        const svg = part
+          ? await asm.partDrawing(String(part), { ...o, ...pick, holes })
+          : await curved.curvedDrawingSVG(lastShape, { ...o, title: safeModelName(), size: dims, ...pick, exploded, holes });
         const [, , sw, sh] = (/viewBox="([^"]+)"/.exec(svg)?.[1] || "0 0 1000 700").split(/\s+/).map(Number);
         const w = Math.max(600, Math.min(4000, Math.round(width))), h = Math.round((w * sh) / sw);
         let png = null;
@@ -33798,7 +33801,9 @@ ${SC.describeSelectionContext(anchor)}` : "");
         } catch { /* the SVG is still the drawing; only the preview is missing */ }
         setStatus("ok", "Drawing ready.");
         return { ok: true, name: safeModelName(), svg, png, sheet: [sw, sh],
-          approximate: /Drawn approximately: ([^<]*)/.exec(svg)?.[1] || null,
+          part: part || null,
+          projection: /First-angle/.test(svg) ? "first-angle (ISO)" : "third-angle (ANSI)",
+          approximate: /data-approximate="([^"]*)"/.exec(svg)?.[1] || null,
           overlaps: curved.drawingTextOverlaps ? curved.drawingTextOverlaps(svg) : [] };
       },
       explode({ amount = 0.5 } = {}) {

@@ -5,6 +5,7 @@ A PROJECT is more than a part: a machine or a product built round real things so
 1. RESEARCH BEFORE GEOMETRY. Every bought part is a real object with published sizes. Find them before writing a line.
    - Read the maker's own page, its drawing, its installation manual and its CAD or GitHub page, with whatever web tools you have. A link or a page the user shared is the first thing to read, all of it. A picture they attached is evidence too: read every number written on it, and count what it shows (how many fans, how many screws, which side the cable leaves).
    - Write what you found at the top of the code as a table in comments: the part, the dimension, the value, where it came from. Mark each one MAKER (published), MEASURED (someone measured it), TYPICAL (a standard part) or GUESS (your estimate, and from what). A GUESS goes in a const whose comment says "estimated" so it is one dial to correct.
+   - When the only true dimensions are inside a CAD file you cannot open (a STEP on the maker's GitHub), say exactly that: name the file and where it is, and tell the user that dropping it into the app gives the real sizes. Do not scale a photo and call it a dimension.
    - Never present a guess as a fact. If the mounting pattern, the nozzle offset or the overall size is not published, say so in your answer and say what to measure.
    - Standard parts have standard sizes: guide("reference") lists what the app knows (screws, bearings, steppers, extrusions, rails, fans, boards). Use those numbers, not memory.
 
@@ -15,12 +16,16 @@ A PROJECT is more than a part: a machine or a product built round real things so
    - Give each its real colour and finish (below), and buy: "what to order" so the parts list says so. Say in the answer which of its dimensions are published and which you estimated.
    - Small things matter to the person building it: a bowden tube is a 4 mm tube with a 2 mm bore that runs from a coupler to a coupler along a real curve (tube() through three or four points), a coupler has a hex body and a collet ring, a filament is a 1.75 mm rod inside the tube, a screw has a head.
 
-3. DESIGN THE PRINTED PARTS ROUND THEM, as guide("craft") says, using the real hole patterns and clearances from stage 1. Everything is one assembly(): guide("assembly").
+   - Scale: when the thing they care about is small beside its surroundings (two toolheads on a machine with a 400 mm bed), model the surroundings plainly (the rail, the beam, the bed as a thin slab) and put the detail in the subject. One const, e.g. CONTEXT = true, that leaves the surroundings out lets you and the user look at the subject alone.
+
+3. DESIGN THE PRINTED PARTS ROUND THEM, as guide("craft") says (read it for these parts; it is about printed parts, not about the bought ones), using the real hole patterns and clearances from stage 1. Everything is one assembly(): guide("assembly").
 
 4. REVIEW AGAINST THE REAL THING, THEN DELIVER. Building is not the end of the job.
-   - Look: render (studio) from the front, the side and three-quarter, then drawing. For each bought part compare your picture with the maker's photograph or the user's picture, feature by feature: proportions, what is on which side, how many of each thing, colours. Write down every difference, fix the model with edit_code, and look again. Expect two or three rounds. A part that is the right size but the wrong shape is still wrong.
+   - Look: render with from and focus, then drawing. from is a direction by name (front, back, left, right, top, iso, iso-left, iso-back, low) or [x, y, z]; focus is a part or kit name, and frames the shot on it. A toolhead on a 600 mm rail is a speck in a picture of the whole model: every review picture is focused on the thing being reviewed, and one wide shot shows the context. For each bought part compare your picture with the maker's photograph or the user's picture, feature by feature: proportions, what is on which side, how many of each thing, colours. Write down every difference, fix the model with edit_code, and look again. Expect two or three rounds. A part that is the right size but the wrong shape is still wrong.
+   - A photograph you cannot open is not a comparison. If your tools return a maker's picture as a file you cannot see, say so and work from the text: the maker's description, the manual's step-by-step wording, a reviewer's description. Then tell the user which parts were modelled from words and not from a picture, and ask for a photo.
    - Measure: get_state.size against the published envelope; check_fit must be clear except where parts are meant to press together; the distances that matter (nozzle tip to mount, hole spacing) read off ruler_view.
-   - Deliver: export_parts with drawings: true writes the folder (an STL and a STEP per printed part, a drawing per part, the assembly drawing with its exploded view and parts list, parts.csv with what to buy and what to print). Add two or three renders saved beside it. Look at the assembly drawing before you say it is done: the reply lists any labels that overlap.
+   - The numbers someone designs round (nozzle tip to rail, nozzle to mounting face, a bolt pattern, each head's envelope) are not on the drawing sheet, which carries overall sizes only. Deliver them as ruler_view pictures (front, side and top, each zoomed with box on the toolhead): the grid is in the model's own millimetres, so a distance is read straight off. List the key ones as numbers in your answer too.
+   - Deliver: export_parts with drawings: "printed" writes the folder (an STL and a STEP per printed part, a drawing per part, the assembly drawing with its exploded view and parts list, parts.csv with what to buy and what to print). Add two or three renders saved beside it. Look at the assembly drawing before you say it is done: the reply lists any labels that overlap.
    - Say what is solid and what is not: which sizes came from the maker, which are estimates, and what the user should measure before printing.
 
 THE PARTS LIST comes from assembly() itself. Each part can say what it is:
@@ -28,7 +33,7 @@ THE PARTS LIST comes from assembly() itself. Each part can say what it is:
             buy: "Micro Swiss NG Revo direct drive, M3301",    // bought, not printed: no STL is written, the list says buy
             material: "6061 aluminium, black anodised",         // or "PETG", "PTFE", "hardened steel"
             note: "mounting holes estimated" }                  // one line for the list
-Name parts for what they are (extruder_motor, heat_sink, revo_nozzle, bowden_tube), one part per thing somebody would pick up. Hardware that comes many times is one part with count and place.
+Name parts for what they are (extruder_motor, heat_sink, revo_nozzle, bowden_tube), one part per thing that has its own colour or material, and give every part of one bought item the same kit: name so the list reads as the shopping list it is. Hardware that comes many times is one part with count and place.
 
 HOW IT LOOKS is the finish, used by render's studio preset, and the colour:
     aluminium, steel, metal, brass, copper     bare metals (the colour is the metal's own)

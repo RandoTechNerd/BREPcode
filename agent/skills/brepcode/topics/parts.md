@@ -12,7 +12,7 @@ WHERE A PART LANDS (measured). Every part is made at the origin, centred in X an
     knob({ d, h, flutes, depth, bore }): d is across the lobes, the flutes are cut into it. bore: 6.6 or { d, ... } cuts the hole.
     portCutout("usb-c", { t }) cuts 10 x 4.2: the plug's metal tip passes, the cable's moulded body does not. Where the wall is over 2 mm thick or the socket sits back from it, the body has to enter: draw your own slot, 13 x 7 (guide("ports")).
     screwBoss("M3") is 8 across (M2 7, M2.5 7.5, M4 11, M5 13). bearingPocket stands 0.2 above the bearing's width, so sunk flush with a top face it already breaks through cleanly.
-    In assembly(), place applies rotate first and then translate. A bought part (a bearing, a screw) can be a part of its own so the fit check sees it. There is no flag for "not printed": say so in your answer, since export_parts will write a file for it too.
+    In assembly(), place applies rotate first and then translate. A bought part (a bearing, a screw) is a part of its own so the fit check sees it: give it buy: "what to order" and export_parts writes no STL for it and lists it as bought.
     Posts stand UP from z = 0: screwBoss, standoff. Sink them 0.5 mm into the floor they join.
     handle(): span along X between foot centres, feet on z = 0.   hook(): plate centred in X standing on z = 0, arm reaching out along +Y.
     cornerGusset({ l, t }): a triangle in the XZ plane from the origin, legs l along +X and +Z, thickness t running back along -Y.

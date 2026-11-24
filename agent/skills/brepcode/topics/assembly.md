@@ -3,11 +3,13 @@
 Several printed parts that go together (a box and its lid, a motor, a gearbox) are an ASSEMBLY, not one shape and not a group().
 
     return assembly({
-      name: { shape, color: "#rrggbb", count, place, print, finish, explode, buy, material, note },
+      name: { shape, color: "#rrggbb", count, place, print, finish, explode, buy, material, note, kit },
       ...
     });
 
 Model each part in the frame it PRINTS in, flat side down on z = 0. place moves its copies to where they sit in the finished thing: { translate: [x, y, z], rotate: [rx, ry, rz] }, or polar(n, { at: [x, y, z], rotate: [rx, ry, rz] }) for n copies around Z, or a function (shape, i) => translate(..., rotate(..., shape)) that is given the part and the copy's number (it works with count). print turns it for the bed: "asis" (default), "flip", "side", "placed" or [rx, ry, rz].
+explode: [x, y, z] is how far and which way this part slides out in the exploded view, in mm, in the part's own placed frame (so copies round an axis each go out along their own spoke). Without it a part moves away from the middle of the model along one axis. Give it to the parts whose default direction is wrong: a screw comes out along its own axis, a cover lifts off the way it is fitted.
+kit: "NG Revo extruder" groups parts that are ONE thing on the shelf (the fifteen solids you drew a bought extruder as): one line in the drawing's parts list, one balloon, exploded as a unit, and render can focus on it by that name. Put the buy: text on one member.
 List the parts INSIDE OUT, shaft and core first, housing and lid last: they build onto the screen in that order, and the order never changes the build time.
 Leave a gap between parts that fit together: 0.2 to 0.3 mm a side for a push fit, 0.4 mm or more for a part that must move.
 
