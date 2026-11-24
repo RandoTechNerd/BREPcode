@@ -403,5 +403,15 @@ console.log("\na model in several parts\n");
   check("...and it is where the spring is", hi[2] > 22 && lo[0] < -5 && hi[0] > 5, `z to ${hi[2].toFixed(1)}`);
 }
 
+// THE MATERIAL CELL. It holds about 21 characters; a longer line ran through
+// the cell wall and over the text beside it.
+{
+  const svg = await curvedDrawingSVG(cube([40, 30, 10]), { title: "plate", material: "ASA or PETG-CF, 5 walls, 40% infill" });
+  check("a long material is cut to its cell", />Material: ASA or PETG-CF</.test(svg));
+  check("...and written in full above the block", />ASA or PETG-CF, 5 walls, 40% infill</.test(svg));
+  const short = await curvedDrawingSVG(cube([40, 30, 10]), { title: "plate", material: "PLA" });
+  check("a short material is left alone", />Material: PLA</.test(short) && (short.match(/PLA/g) || []).length === 1);
+}
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);
