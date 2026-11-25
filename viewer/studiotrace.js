@@ -2,12 +2,11 @@
 // (scripts/blender-render.py). Both read the same studio, viewer/studio.json:
 // the soft boxes and their power, the room, the exposure, the finishes. The
 // picture is composited the way Blender does it, so the two match:
-//   1. the model alone, path-traced (three-gpu-pathtracer), kept LINEAR (the
-//      tracer's raw float result, not its canvas). No floor: Blender's shadow
-//      catcher is not seen in reflections either (chrome and gloss mirror the
-//      dark room below the horizon, not a bright floor);
-//   2. the model on a floor, then the floor alone, at fewer samples: dividing
-//      one by the other leaves only the shadow the model casts (the catcher);
+//   1. the model on a grey floor, path-traced (three-gpu-pathtracer), kept LINEAR
+//      (the tracer's raw float result, not its canvas): the floor bounces light
+//      up as Cycles' shadow catcher does;
+//   2. the floor alone, at fewer samples: dividing 1 by 2 leaves only the
+//      shadow the model casts (the catcher);
 //   3. the model's outline, antialiased, from a plain raster pass;
 //   then: backdrop x shadow behind, the model over it, through the same plain
 //   view as Blender (linear x 2^exposure, then sRGB: no filmic curve).
@@ -105,7 +104,7 @@ export async function traceShot({ lib, renderer, shot, cam, width, height, sampl
   shot.add(lights);
   const room = studioRoom(studio);
   shot.environment = room; shot.environmentIntensity = 1;
-  shot.environmentRotation = new THREE.Euler(Math.PI / 2, 0, 0);
+  shot.environmentRotation = new THREE.Euler(-Math.PI / 2, 0, 0);   // the room's up (Y) onto the model's up (Z)
   shot.background = new THREE.Color(0, 0, 0);
   // the floor: Cycles' shadow catcher is a grey 0.8 surface for the light it bounces
   const r = Math.max(box.getSize(new THREE.Vector3()).length(), 1);
@@ -130,18 +129,13 @@ export async function traceShot({ lib, renderer, shot, cam, width, height, sampl
         if (performance.now() - t0 > 9 * 60 * 1000) break;
       }
     };
-    // 1. the model alone
+    // 1. the model on the floor
     const want = Math.max(16, Math.min(4000, Number(samples) || 256));
-    floor.visible = false;
     pt.setScene(shot, cam);
     await run(want, "model");
     const done = Math.floor(pt.samples);
-    const A = await readLinear(renderer, pt.target, width, height);
-    // 2. the shadow: model on the floor, then the floor alone (smooth, so fewer samples)
-    floor.visible = true;
-    pt.setScene(shot, cam);
-    await run(Math.max(32, want / 3), "shadow");
-    const S = await readLinear(renderer, pt.target, width, height);
+    const A = await readLinear(renderer, pt.target, width, height), S = A;
+    // 2. the floor alone (smooth, so fewer samples)
     for (const o of meshes) o.visible = false;
     pt.setScene(shot, cam);
     await run(Math.max(32, want / 3), "floor");
@@ -165,17 +159,25 @@ export async function traceShot({ lib, renderer, shot, cam, width, height, sampl
     const lum = (P, i) => 0.2126 * P[i] + 0.7152 * P[i + 1] + 0.0722 * P[i + 2];
     // the shadow, lightly smoothed (it is the noisiest thing in the picture and has no detail)
     const ratio = new Float32Array(width * height);
-    // noise in two passes reads as a faint speckled shadow everywhere: what is within the noise is no shadow
-    for (let p = 0; p < width * height; p++) {
-      const b = lum(B, p * 4), q = b > 1e-6 ? Math.min(1, lum(S, p * 4) / b) : 1;
-      ratio[p] = 1 - Math.max(0, (1 - q) - 0.06) / 0.94;
-    }
-    const sm = new Float32Array(width * height), R = 3;
-    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
-      let s = 0, n = 0;
-      for (let dy = -R; dy <= R; dy++) { const yy = y + dy; if (yy < 0 || yy >= height) continue; for (let dx = -R; dx <= R; dx++) { const xx = x + dx; if (xx < 0 || xx >= width) continue; const q = yy * width + xx; if (M[q * 4] > 8) continue; s += ratio[q]; n++; } }
-      sm[y * width + x] = n ? s / n : ratio[y * width + x];
-    }
+    // the shadow ratio, smoothed BEFORE it is judged (two noisy passes divided make a speckle everywhere), off the
+    // model's own pixels; what is left within the noise is no shadow
+    for (let p = 0; p < width * height; p++) { const b = lum(B, p * 4); ratio[p] = b > 1e-6 ? Math.min(1.2, lum(S, p * 4) / b) : 1; }
+    const blur = (src, horiz, R) => {
+      const dst = new Float32Array(src.length);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+        let s2 = 0, n = 0;
+        for (let d = -R; d <= R; d++) {
+          const xx = horiz ? x + d : x, yy = horiz ? y : y + d;
+          if (xx < 0 || yy < 0 || xx >= width || yy >= height) continue;
+          const q = yy * width + xx; if (M[q * 4] > 8) continue;
+          s2 += src[q]; n++;
+        }
+        dst[y * width + x] = n ? s2 / n : src[y * width + x];
+      }
+      return dst;
+    };
+    const sm = blur(blur(ratio, true, 5), false, 5);
+    for (let p = 0; p < sm.length; p++) sm[p] = 1 - Math.max(0, Math.min(1, (1 - sm[p]) - 0.025) / 0.975);
     const out = document.createElement("canvas");
     out.width = width; out.height = height;
     const g = out.getContext("2d");
