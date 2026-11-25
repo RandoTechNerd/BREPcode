@@ -55,6 +55,7 @@ HOW IT LOOKS is the finish, used by render's studio preset, and the colour:
     plastic, matte, gloss                      moulded parts in their colour (a fan, a switch, a handle)
     rubber, silicone                           belts, feet, a nozzle sock (often coloured)
     ptfe, clear, glass                         a milky tube; a clear window; glass
+    wood                                       oiled hardwood in its colour (olive "#b08455", walnut "#6b4a2f")
     pcb                                        a circuit board, usually "#0d5a2b" or "#1a1a1a"
 A brass nozzle is brass, a heater block is aluminium or copper, a heat break is steel, a fan is black plastic with a rubbery hub label, a motor is black with a bare steel shaft and an aluminium flange, a linear rail is steel with a steel block and coloured end caps, an extrusion is clear or black anodised aluminium. Every part you print gets finish "printed" (or "pla", "petg"), so it reads as printed.
 

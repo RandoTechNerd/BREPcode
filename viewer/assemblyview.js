@@ -55,6 +55,7 @@ const FINISHES = {
   // depth in the colour, and its layer lines softer than a rigid print's
   tpu: { metalness: 0, roughness: 0.86, tint: 1, sheen: 0.45, sheenRoughness: 0.5, sheenTint: 0.35, layers: 0.2, layerDepth: 0.12 },
   glass: { metalness: 0, roughness: 0.02, tint: 1, transmission: 0.97, thickness: 3, ior: 1.52 },
+  wood: { metalness: 0, roughness: 0.48, tint: 1, clearcoat: 0.3, clearcoatRoughness: 0.35, sheen: 0.25, sheenTint: 0.5 },   // oiled hardwood: a handle, a knob
 };
 
 // Layer lines, drawn not modelled: the surface normal is bent across each 0.2 mm
