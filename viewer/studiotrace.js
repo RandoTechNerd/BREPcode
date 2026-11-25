@@ -94,7 +94,7 @@ async function readLinear(renderer, target, w, h) {
 
 // shot: a scene holding the model's meshes (their userData: finish, color); cam: the camera.
 // backdropRGB(x, y) -> [r, g, b] 0..255 for the sweep behind. Returns a canvas.
-export async function traceShot({ lib, renderer, shot, cam, width, height, samples = 256, box, floorZ, backdrop, onProgress }) {
+export async function traceShot({ lib, renderer, shot, cam, width, height, samples = 256, box, floorZ, backdrop, onProgress, debug = {} }) {
   const studio = await loadStudio();
   const made = [];
   const meshes = shot.children.filter((o) => o.isMesh);
@@ -103,10 +103,12 @@ export async function traceShot({ lib, renderer, shot, cam, width, height, sampl
     made.push(m); o.material = m;
   }
   const lights = studioLights(studio, box, cam.position);
+  // debug: { envRot: 1|-1, env: 0..n (scale), floor: false, lights: [names kept], raw: true (no composite) }
+  if (Array.isArray(debug.lights)) for (const l of [...lights.children]) if (!debug.lights.includes(l.name)) lights.remove(l);
   shot.add(lights);
   const room = studioRoom(studio);
-  shot.environment = room; shot.environmentIntensity = 1;
-  shot.environmentRotation = new THREE.Euler(-Math.PI / 2, 0, 0);   // the room's up (Y) onto the model's up (Z)
+  shot.environment = room; shot.environmentIntensity = debug.env ?? 1;
+  shot.environmentRotation = new THREE.Euler((debug.envRot ?? 1) * Math.PI / 2, 0, 0);   // the room's up (Y) onto the model's up (Z): the tracer looks up R^-1 d
   shot.background = new THREE.Color(0, 0, 0);
   // the floor: Cycles' shadow catcher is a grey 0.8 surface for the light it bounces
   const r = Math.max(box.getSize(new THREE.Vector3()).length(), 1);
@@ -114,6 +116,7 @@ export async function traceShot({ lib, renderer, shot, cam, width, height, sampl
   const floor = new THREE.Mesh(new THREE.PlaneGeometry(r * 200, r * 200), floorMat);
   floor.position.set(box.getCenter(new THREE.Vector3()).x, box.getCenter(new THREE.Vector3()).y, floorZ - 0.02);
   shot.add(floor);
+  if (debug.floor === false) floor.visible = false;
   renderer.setPixelRatio(1);
   renderer.setSize(width, height, false);
   renderer.toneMapping = THREE.LinearToneMapping;
@@ -137,6 +140,13 @@ export async function traceShot({ lib, renderer, shot, cam, width, height, sampl
     await run(want, "model");
     const done = Math.floor(pt.samples);
     const A = await readLinear(renderer, pt.target, width, height), S = A;
+    if (debug.raw) {
+      const out = document.createElement("canvas"); out.width = width; out.height = height;
+      const g = out.getContext("2d"), img = g.createImageData(width, height), ex = Math.pow(2, studio.exposure ?? -2.6);
+      for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) { const i = ((height - 1 - y) * width + x) * 4, o = (y * width + x) * 4; for (let k = 0; k < 3; k++) img.data[o + k] = 255 * oetf(Math.min(1, Math.max(0, A[i + k] * ex))); img.data[o + 3] = 255; }
+      g.putImageData(img, 0, 0);
+      return { canvas: out, samples: done, seconds: Math.round((performance.now() - t0) / 1000) };
+    }
     // 2. the floor alone (smooth, so fewer samples)
     for (const o of meshes) o.visible = false;
     pt.setScene(shot, cam);

@@ -498,7 +498,7 @@ export function createAssemblyView(ctx) {
   async function render({
     preset = "studio", cutaway = false, width = 1600, height = 1200, background = "#ffffff", view = null, explode = null,
     from = null, focus = null, zoom = 1, isolate = false, layers = true, backdrop = null, lens = null, hide = null, camera = null, glb = false,
-    engine = "quick", samples = 256, onProgress = null,
+    engine = "quick", samples = 256, onProgress = null, traceDebug = null,
   } = {}) {
     if (!["quick", "real"].includes(engine)) throw new Error('engine is "quick" (seconds) or "real" (path-traced in the app); Blender Cycles is the MCP render cycles: true');
     if (engine === "real" && cutaway) throw new Error("cutaway is drawn by the quick engine only (the path tracer has no clipping): drop engine or cutaway");
@@ -696,7 +696,7 @@ export function createAssemblyView(ctx) {
       try {
         const t = await traceShot({ lib, renderer, shot, cam, width, height, samples, box: wanted ? box : whole,
           floorZ: (wanted ? box.min.z : whole.min.z), backdrop: (x, y) => { const q = (y * width + x) * 4; return [BD[q], BD[q + 1], BD[q + 2]]; },
-          onProgress: (phase, n, of) => onProgress?.(n, of, phase) });
+          onProgress: (phase, n, of) => onProgress?.(n, of, phase), debug: traceDebug || {} });
         const dataUrl = t.canvas.toDataURL("image/png");
         return { ok: true, width, height, preset, engine: "real", samples: t.samples, seconds: t.seconds,
           ...(sweep ? { backdrop } : {}), png: dataUrl.slice(dataUrl.indexOf(",") + 1), shotCamera, ...(glbOut || {}) };
