@@ -11,6 +11,7 @@
 //   then: backdrop x shadow behind, the model over it, through the same plain
 //   view as Blender (linear x 2^exposure, then sRGB: no filmic curve).
 import * as THREE from "three";
+import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
 
 let studioP = null;
 export function loadStudio() {
@@ -96,8 +97,17 @@ async function readLinear(renderer, target, w, h) {
 // backdropRGB(x, y) -> [r, g, b] 0..255 for the sweep behind. Returns a canvas.
 export async function traceShot({ lib, renderer, shot, cam, width, height, samples = 256, box, floorZ, backdrop, onProgress, debug = {} }) {
   const studio = await loadStudio();
-  const made = [];
+  const made = [], madeGeo = [], swapped = [];
   const meshes = shot.children.filter((o) => o.isMesh);
+  // normals as Blender makes them: smooth, but split where faces meet at more than 35 deg. A CAD mesh shares a
+  // normal across an edge, which tilts a whole flat face toward its neighbour: a flat chrome cap then mirrors the
+  // reflector card above the camera instead of the dark room, and a painted face picks up a milky glare
+  const creased = new Map();
+  if (debug.crease !== false) for (const o of meshes) {
+    let g = creased.get(o.geometry.id);
+    if (!g) { try { g = toCreasedNormals(o.geometry, (debug.creaseDeg ?? 35) * Math.PI / 180); creased.set(o.geometry.id, g); madeGeo.push(g); } catch { g = o.geometry; } }
+    swapped.push([o, o.geometry]); o.geometry = g;
+  }
   for (const o of meshes) {
     const m = studioMaterial(studio, o.material, o.userData.finish || "matte", o.userData.color);
     made.push(m); o.material = m;
@@ -213,5 +223,7 @@ export async function traceShot({ lib, renderer, shot, cam, width, height, sampl
     shot.remove(lights, floor);
     floor.geometry.dispose(); floorMat.dispose(); room.dispose();
     for (const m of made) m.dispose();
+    for (const [o, g] of swapped) o.geometry = g;
+    for (const g of madeGeo) g.dispose();
   }
 }
