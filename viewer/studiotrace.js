@@ -2,10 +2,12 @@
 // (scripts/blender-render.py). Both read the same studio, viewer/studio.json:
 // the soft boxes and their power, the room, the exposure, the finishes. The
 // picture is composited the way Blender does it, so the two match:
-//   1. the model on a floor, path-traced (three-gpu-pathtracer), kept LINEAR
-//      (the tracer's raw float result, not its canvas);
-//   2. the floor alone, the same way: dividing 1 by 2 leaves only the shadow
-//      the model casts (Blender's shadow catcher);
+//   1. the model alone, path-traced (three-gpu-pathtracer), kept LINEAR (the
+//      tracer's raw float result, not its canvas). No floor: Blender's shadow
+//      catcher is not seen in reflections either (chrome and gloss mirror the
+//      dark room below the horizon, not a bright floor);
+//   2. the model on a floor, then the floor alone, at fewer samples: dividing
+//      one by the other leaves only the shadow the model casts (the catcher);
 //   3. the model's outline, antialiased, from a plain raster pass;
 //   then: backdrop x shadow behind, the model over it, through the same plain
 //   view as Blender (linear x 2^exposure, then sRGB: no filmic curve).
@@ -128,16 +130,21 @@ export async function traceShot({ lib, renderer, shot, cam, width, height, sampl
         if (performance.now() - t0 > 9 * 60 * 1000) break;
       }
     };
-    // 1. model and floor
-    pt.setScene(shot, cam);
+    // 1. the model alone
     const want = Math.max(16, Math.min(4000, Number(samples) || 256));
+    floor.visible = false;
+    pt.setScene(shot, cam);
     await run(want, "model");
     const done = Math.floor(pt.samples);
     const A = await readLinear(renderer, pt.target, width, height);
-    // 2. the floor alone (smooth: a quarter of the samples is plenty)
+    // 2. the shadow: model on the floor, then the floor alone (smooth, so fewer samples)
+    floor.visible = true;
+    pt.setScene(shot, cam);
+    await run(Math.max(32, want / 3), "shadow");
+    const S = await readLinear(renderer, pt.target, width, height);
     for (const o of meshes) o.visible = false;
     pt.setScene(shot, cam);
-    await run(Math.max(24, want / 4), "floor");
+    await run(Math.max(32, want / 3), "floor");
     const B = await readLinear(renderer, pt.target, width, height);
     for (const o of meshes) o.visible = true;
     // 3. the model's outline, antialiased
@@ -158,8 +165,12 @@ export async function traceShot({ lib, renderer, shot, cam, width, height, sampl
     const lum = (P, i) => 0.2126 * P[i] + 0.7152 * P[i + 1] + 0.0722 * P[i + 2];
     // the shadow, lightly smoothed (it is the noisiest thing in the picture and has no detail)
     const ratio = new Float32Array(width * height);
-    for (let p = 0; p < width * height; p++) { const b = lum(B, p * 4); ratio[p] = b > 1e-6 ? Math.min(1, lum(A, p * 4) / b) : 1; }
-    const sm = new Float32Array(width * height), R = 2;
+    // noise in two passes reads as a faint speckled shadow everywhere: what is within the noise is no shadow
+    for (let p = 0; p < width * height; p++) {
+      const b = lum(B, p * 4), q = b > 1e-6 ? Math.min(1, lum(S, p * 4) / b) : 1;
+      ratio[p] = 1 - Math.max(0, (1 - q) - 0.06) / 0.94;
+    }
+    const sm = new Float32Array(width * height), R = 3;
     for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
       let s = 0, n = 0;
       for (let dy = -R; dy <= R; dy++) { const yy = y + dy; if (yy < 0 || yy >= height) continue; for (let dx = -R; dx <= R; dx++) { const xx = x + dx; if (xx < 0 || xx >= width) continue; const q = yy * width + xx; if (M[q * 4] > 8) continue; s += ratio[q]; n++; } }
