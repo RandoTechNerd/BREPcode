@@ -78,9 +78,9 @@ FINISH = {
 SURFACE = {
     "brushed": ("brushed", 0.22), "steel": ("brushed", 0.12), "copper": ("brushed", 0.08), "brass": ("brushed", 0.08),
     "metal": ("bead", 0.25), "aluminium": ("bead", 0.3), "anodised": ("bead", 0.3), "black-oxide": ("bead", 0.25), "nickel": ("bead", 0.08),
-    "powder-coat": ("peel", 0.35), "enamel": ("peel", 0.12),
-    "plastic": ("stipple", 0.35), "matte": ("stipple", 0.25), "pcb": ("stipple", 0.12),
-    "rubber": ("grain", 0.55), "silicone": ("grain", 0.3), "tpu": ("grain", 0.3),
+    "powder-coat": ("peel", 0.07), "enamel": ("peel", 0.03),
+    "plastic": ("stipple", 0.2), "matte": ("stipple", 0.15), "pcb": ("stipple", 0.12),
+    "rubber": ("grain", 0.35), "silicone": ("grain", 0.3), "tpu": ("grain", 0.3),
     "wood": ("wood", 0.25),
 }
 #            noise scale per mm (x, y, z)   detail  bump distance (m)  roughness swing

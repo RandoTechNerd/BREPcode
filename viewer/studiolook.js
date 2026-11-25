@@ -23,6 +23,21 @@ export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }
   let on = false, composer = null, gtao = null, signature = "", status = "off";
   let shadowRT = null, shadowFloor = null, aoScene = null, proxies = [], box = null, bakeMs = 0;
   let envBefore = null, envIntBefore = 1;
+  // The occlusion's own camera: the window's, but with its depth range drawn in tight round the model. The
+  // window's runs from a tenth of a millimetre to a hundred metres, which leaves the depth buffer nothing to
+  // tell a corner from a face with, and the AO came out blank.
+  const aoCam = camera.clone();
+  function syncAoCam() {
+    aoCam.copy(camera);
+    if (box && !box.isEmpty()) {
+      const sph = box.getBoundingSphere(new THREE.Sphere());
+      const r = sph.radius * 1.6, d = camera.position.distanceTo(sph.center);
+      aoCam.near = Math.max(d - r, r * 0.005);
+      aoCam.far = d + r;
+      aoCam.updateProjectionMatrix();
+    }
+    aoCam.updateMatrixWorld(true);
+  }
 
   const solidMeshes = () => {
     const out = [];
@@ -165,7 +180,7 @@ export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }
       composer = new EffectComposer(renderer);
       composer.setPixelRatio(1);
       composer.addPass(new RenderPass(scene, camera));
-      gtao = new GTAOPass(aoScene || scene, camera, w, h);
+      gtao = new GTAOPass(aoScene || scene, aoCam, w, h);
       gtao.output = GTAOPass.OUTPUT.Default;
       gtao.blendIntensity = 0.85;
       composer.addPass(gtao);
@@ -177,7 +192,7 @@ export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }
   function tuneAo() {
     if (!gtao || !box) return;
     const R = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 5);
-    gtao.updateGtaoMaterial({ radius: R * 0.06, distanceExponent: 1.5, thickness: R * 0.02, scale: 1.0, samples: 12, distanceFallOff: 1, screenSpaceRadius: false });
+    gtao.updateGtaoMaterial({ radius: R * 0.2, distanceExponent: 1.5, thickness: R * 0.1, scale: 1.4, samples: 12, distanceFallOff: 1, screenSpaceRadius: false });
     gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
   }
 
@@ -213,6 +228,7 @@ export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }
       try {
         const cp = ensureComposer();
         if (gtao.scene !== aoScene && aoScene) gtao.scene = aoScene;
+        syncAoCam();
         cp.render();
       } catch (e) {
         console.warn("studio look:", e);
@@ -220,7 +236,9 @@ export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }
       }
       return false;
     },
-    debug() { const v = new THREE.Vector4(); renderer.getViewport(v); return { buf: [renderer.domElement.width, renderer.domElement.height], css: renderer.getSize(new THREE.Vector2()).toArray(), pr: renderer.getPixelRatio(), viewport: v.toArray(), comp: composer ? [composer._width, composer._height, composer._pixelRatio, composer.renderTarget1.width] : null, gtao: gtao ? [gtao.width, gtao.height] : null, aoKids: aoScene?.children.length }; },
+    debugAoParams(o) { gtao?.updateGtaoMaterial(o); return true; },
+    debugAo(mode) { if (gtao) { gtao.output = mode === "ao" ? GTAOPass.OUTPUT.AO : mode === "denoise" ? GTAOPass.OUTPUT.Denoise : mode === "depth" ? GTAOPass.OUTPUT.Depth : mode === "normal" ? GTAOPass.OUTPUT.Normal : GTAOPass.OUTPUT.Default; } return gtao?.output; },
+    debug() { const v = new THREE.Vector4(); renderer.getViewport(v); return { buf: [renderer.domElement.width, renderer.domElement.height], css: renderer.getSize(new THREE.Vector2()).toArray(), pr: renderer.getPixelRatio(), viewport: v.toArray(), comp: composer ? [composer._width, composer._height, composer._pixelRatio, composer.renderTarget1.width] : null, gtao: gtao ? [gtao.width, gtao.height] : null, aoKids: aoScene?.children.length, aoBox: aoScene ? new THREE.Box3().setFromObject(aoScene).min.toArray().concat(new THREE.Box3().setFromObject(aoScene).max.toArray()).map((v) => Math.round(v)) : null, same: gtao?.scene === aoScene, cam: [camera.near, camera.far, camera.position.toArray().map(Math.round)] }; },
     dispose() { on = false; composer?.dispose?.(); gtao?.dispose?.(); shadowRT?.dispose(); shadowFloor?.removeFromParent(); },
   };
 }
