@@ -183,7 +183,7 @@ WHEN A BUILD FAILS: status.kind is "err" and status.text says why. Fix that line
     a boolean is refused, or lane is "js"   two faces coincide or only graze. Overshoot the cutter, overlap the join by 0.5 mm, cut crossing cutters one at a time.
 A build can succeed and still be the wrong part. Check get_state's size against what was asked, then set_view and screenshot and LOOK before you say it is done.
 
-MORE, WHEN THE JOB NEEDS IT: guide("craft") how a professional designs the part: read it first. guide("reference") real sizes and trade rules by subject (screws, bearings, batteries, boards, brackets, vessels, holders and more): read the one for your subject before choosing a size from memory. guide("parts") every ready part and standard size. guide("assembly") several printed parts, fit checks, exports, renders. guide("exact") which verbs stay exact and how to keep a build fast. guide("organic") creatures and soft blends. guide("gears") machines with ratios. guide("sketch") building from a sketch, drawing or photo. guide("match") making the model and its render match a photo of the real thing: solved camera, overlay, path-traced render. guide("project") a machine or product round real bought parts: research, reference bodies, review against the real thing, the parts list and drawings. guide("screen") changing what is already on screen: a catalog design, their code, a dropped STL or STEP. guide("selection") a spot the user right-clicked. guide("mesh") editing an imported STL, OBJ or 3MF. guide("chat") answering in the app's own chat.`;
+MORE, WHEN THE JOB NEEDS IT: guide("craft") how a professional designs the part: read it first. guide("reference") real sizes and trade rules by subject (screws, bearings, batteries, boards, brackets, vessels, holders and more): read the one for your subject before choosing a size from memory. guide("parts") every ready part and standard size. guide("assembly") several printed parts, fit checks, exports, renders. guide("exact") which verbs stay exact and how to keep a build fast. guide("organic") creatures and soft blends. guide("gears") machines with ratios. guide("sketch") building from a sketch, drawing or photo. guide("shots") pictures: studio renders, product shots, the GLB, and which finish each real material takes. guide("match") making the model and its render match a photo of the real thing: solved camera, overlay, path-traced render. guide("project") a machine or product round real bought parts: research, reference bodies, review against the real thing, the parts list and drawings. guide("screen") changing what is already on screen: a catalog design, their code, a dropped STL or STEP. guide("selection") a spot the user right-clicked. guide("mesh") editing an imported STL, OBJ or 3MF. guide("chat") answering in the app's own chat.`;
 
 const CRAFT = `Craft: the difference between a part that builds and a part someone would pay for.
 
@@ -700,11 +700,38 @@ Eyeballing is how this goes wrong. In one session a Gaggia espresso machine was 
 
 5. FIX THE BIGGEST DIFFERENCE FIRST, re-render, re-overlay. Order: camera, overall outline (IoU 0.85+ before any detail), faces and openings, positions of features, then the details from the list, then materials and light. Keep a note of each fix and the IoU after it. When the user corrects something ("no side glass", "the tube is inset"), they are right over your reading of the photo.
 
-6. RENDER PROPERLY: the app's render is a raster preview; a product photo is path-traced light. For the final picture use render with glb: true (it writes <name>.glb, every part where it stands with its finish, and <name>.camera.json) and python scripts/blender-render.py <name>.glb out.png --camera=camera.json --scale=2: Blender Cycles with a product-photo light rig and materials per finish. --fast for test passes (48 samples, about a minute), full samples for the final. Through the MCP tools it is one call: render with cycles: true (samples: 64 quick, 256 final; about a minute to six on a laptop GPU) returns the path-traced picture. For the person watching the window, live_view mode "real" path-traces the window itself (the Real light box): it refines for about a minute on a laptop GPU, then rests at 0% GPU; wait: true answers when it is done, then screenshot. For a picture file, render with cycles: true.
+6. RENDER PROPERLY: the app's render is a raster preview; a product photo is path-traced light. For the final picture use render with glb: true (it writes <name>.glb, every part where it stands with its finish, and <name>.camera.json) and python scripts/blender-render.py <name>.glb out.png --camera=camera.json --scale=2: Blender Cycles with a product-photo light rig and materials per finish. --fast for test passes (48 samples, about a minute), full samples for the final. Through the MCP tools it is one call: render with cycles: true (samples: 64 quick, 256 final; about a minute to six on a laptop GPU) returns the path-traced picture. For the person watching the window, live_view mode "real" path-traces the window itself (Look: Real light): it refines for about a minute on a laptop GPU, then rests at 0% GPU; wait: true answers when it is done, then screenshot. live_view "studio" (Look: Studio) is the light version: baked soft shadow, contact shading, studio reflections. For picture files, render with cycles: true or engine: "real", or a whole set with shots (guide("shots")).
 
 7. MATCH THE LIGHT BY NUMBERS: python scripts/compare-colors.py photo.png render.png x,y,name ... samples the same patches in both and prints the render's error in stops. Fix exposure until a mid patch is within 0.2 stops, then the balance between faces (front vs side) by moving lights, then colours. Gloss black and chrome are mirrors: they look like what they reflect, so a grey drip tray means a light in front of it, a dark chrome badge means nothing bright above the camera for it to mirror. Fix the rig, not the material.
 
 8. SAY WHAT IS LEFT: the IoU, the patches still off and by how much, which details are missing or guessed. A logo or brand name is the user's call: model it only when they ask for it, and say it is a trademark if the picture will be published.`;
+
+const SHOTS = `PICTURES OF THE MODEL: studio renders, product shots, a hero image, pictures for a listing or a page, a turntable, the 3D scene for Blender, drawings. One tool does the set: shots.
+
+WHAT THEY SAY, WHAT TO CALL
+- "studio renders", "product shots", "pictures of it": shots (default set studio: hero, front, side, back, top, low), engine quick first. Look at the contact sheet it returns, fix what is wrong (a finish, framing, a part floating), then the final set with engine real.
+- "a really good one", "photoreal", "hero shot", "for the website": shots { shots: "hero" or "product", engine: "real" } (path-traced in the app, about a minute a shot, no Blender). With Blender installed, engine: "cycles" is the best picture there is (Blender renders every shot of the scene in one run).
+- "the GLB", "the 3D file with the cameras", "for Blender": shots { engine: "glb" }: scene.glb (every part named, its finish, colour and texture maps in it) and a <shot>.camera.json per shot, with quick previews.
+- "spin it round", "turntable": shots { shots: "turn" } (8 views round it).
+- "a close-up of the hinge": shots { shots: ["detail:hinge"] } (any part or kit name), or { name, focus, zoom, from, lens } objects.
+- "exploded", "how it goes together": shots ["exploded"] (an assembly), and drawings: true for the sheets.
+- "drawings", "a technical drawing": drawing (or shots with drawings: true to put the sheets beside the pictures).
+- ONE picture to look at while working: render (same options, one shot, returned to you). render engine "real" path-traces it; render cycles: true sends it to Blender.
+- The person wants the WINDOW to look good while they turn it: live_view mode "studio" (light on the GPU: baked soft shadow, contact shading, the studio in every part) or "real" (path-traced, about a minute of GPU, then rests). They have the same in the window: Look: Fast, Studio, Real light.
+Say where the files went (the folder in the reply) and show the contact sheet or the hero picture.
+
+MATERIALS DECIDE HOW REAL IT LOOKS. Every part needs a finish in assembly() that matches what the real thing is made of, and each finish carries its own surface texture into every picture (the window, Studio, Real light, the quick render, the GLB and Blender), at real size in mm:
+- stainless sheet, a cup-warmer, a kick plate: brushed (fine streaks). Machined or rolled steel: steel.
+- a painted appliance body or a powder-coated frame: powder-coat (soft orange peel under a clear coat). Glossy paint or glaze: enamel.
+- die-cast or bead-blasted aluminium, an extrusion: aluminium (a frost of tiny dents); coloured anodising: anodised; black screws: black-oxide.
+- chrome plating (a group head, a tap, a wand): chrome (a mirror, no texture). Nickel plating, magnets: nickel.
+- moulded ABS or PP (a housing, a knob, a lid): plastic (a fine moulded stipple). Unglossed parts: matte.
+- rubber feet, grips, hoses, a bellows: rubber (matte grain). Silicone: silicone.
+- glass: glass; acrylic, a clear tank: clear. A lit lamp or LED: lamp.
+- 3D-printed parts: pla, petg or tpu (layer lines in the direction the part prints). Wood: wood (grain).
+Give each part its real colour too. A wrong finish is the most common reason a render looks like CAD: check the contact sheet part by part against what the thing is made of.
+
+QUALITY CHECK BEFORE HANDING OVER: look at every picture. Nothing floating, nothing cut off at the frame, the hero from the side people know the product by, chrome showing the studio (not grey), glass showing what is behind it, the floor shadow under the model. Matching a photo of the real product is guide("match").`;
 
 export const TOPICS = {
   language: { title: "The language", when: "before writing any code", text: LANGUAGE },
@@ -715,6 +742,7 @@ export const TOPICS = {
   organic: { title: "Creatures and soft blends", when: "an animal, a mascot, anything fleshy", text: ORGANIC },
   gears: { title: "Gears and machines", when: "anything with a ratio or teeth", text: GEARS },
   sketch: { title: "From a sketch, drawing or photo", when: "they show you a picture of the part", text: SKETCH },
+  shots: { title: "Pictures: studio renders, product shots, the GLB, and the right finish per material", when: "they ask for renders, product shots, pictures, a hero image, a turntable, the 3D scene for Blender; or a render looks like CAD", text: SHOTS },
   match: { title: "Matching a reference photo, and rendering it properly", when: "the model or its render should look like a photo of the real thing; a hero render; \"indistinguishable\"", text: MATCH },
   project: { title: "A project round real parts", when: "a machine or product that uses bought parts (an extruder, a motor, a rail, a board), or anything researched from a maker's page, a link or a photo", text: PROJECT },
   screen: { title: "What is on screen, and how to change it", when: "ALWAYS before changing a model that is already there: a catalog design, their code, an STL or STEP they dropped", text: SCREEN },

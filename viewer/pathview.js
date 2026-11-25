@@ -13,6 +13,29 @@ import * as THREE from "three";
 import { FullScreenQuad } from "three/addons/postprocessing/Pass.js";   // the tracer's own import; named here so the site build ships it
 void FullScreenQuad;
 
+// The studio's lights for a traced picture (the window's Real light and render engine "real"): the same rig as the
+// Blender render, a big soft key overhead, a broad fill, a strip, two rims, placed round the camera's side of the model
+export function studioRig(box, camPos) {
+  const g = new THREE.Group();
+  const c = box.getCenter(new THREE.Vector3()), size = Math.max(box.getSize(new THREE.Vector3()).length(), 1);
+  const toCam = new THREE.Vector3().subVectors(camPos, c).setZ(0).normalize();
+  if (toCam.lengthSq() < 0.5) toCam.set(0, -1, 0);
+  const side = new THREE.Vector3(-toCam.y, toCam.x, 0);
+  const box2 = (dir, w, h, power) => {
+    const l = new THREE.RectAreaLight(0xffffff, power, w * size, h * size);
+    l.position.copy(c).addScaledVector(dir, size);
+    l.lookAt(c);
+    g.add(l);
+  };
+  const v = (a, b, z) => new THREE.Vector3().addScaledVector(toCam, a).addScaledVector(side, b).setZ(z);
+  box2(v(0.5, -0.3, 1.5), 1.8, 1.2, 6);
+  box2(v(1.2, 0.9, 0.9), 1.6, 1.2, 2.2);
+  box2(v(0.7, -1.3, 0.7), 0.35, 1.6, 2.5);
+  box2(v(-1.2, 0.9, 0.6), 0.4, 1.4, 3);
+  box2(v(-1.2, -0.9, 0.6), 0.4, 1.4, 2.6);
+  return { group: g, floorZ: box.min.z, c, size };
+}
+
 export function createPathView({ renderer, camera, modelGroup, getBackground }) {
   let lib = null, pt = null, scene = null, on = false, signature = "", maxSamples = 600, loading = null, lastCam = "";
   let status = "off";
@@ -25,27 +48,7 @@ export function createPathView({ renderer, camera, modelGroup, getBackground }) 
     return n + ":" + s;
   };
 
-  function studioLights(box) {
-    const g = new THREE.Group();
-    const c = box.getCenter(new THREE.Vector3()), size = Math.max(box.getSize(new THREE.Vector3()).length(), 1);
-    // the same rig as the Blender render: a big soft key overhead, a broad fill, a strip, two rims
-    const toCam = new THREE.Vector3().subVectors(camera.position, c).setZ(0).normalize();
-    if (toCam.lengthSq() < 0.5) toCam.set(0, -1, 0);
-    const side = new THREE.Vector3(-toCam.y, toCam.x, 0);
-    const box2 = (dir, w, h, power) => {
-      const l = new THREE.RectAreaLight(0xffffff, power, w * size, h * size);
-      l.position.copy(c).addScaledVector(dir, size);
-      l.lookAt(c);
-      g.add(l);
-    };
-    const v = (a, b, z) => new THREE.Vector3().addScaledVector(toCam, a).addScaledVector(side, b).setZ(z);
-    box2(v(0.5, -0.3, 1.5), 1.8, 1.2, 6);
-    box2(v(1.2, 0.9, 0.9), 1.6, 1.2, 2.2);
-    box2(v(0.7, -1.3, 0.7), 0.35, 1.6, 2.5);
-    box2(v(-1.2, 0.9, 0.6), 0.4, 1.4, 3);
-    box2(v(-1.2, -0.9, 0.6), 0.4, 1.4, 2.6);
-    return { group: g, floorZ: box.min.z, c, size };
-  }
+  const studioLights = (box) => studioRig(box, camera.position);
 
   function build() {
     scene = new THREE.Scene();

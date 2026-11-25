@@ -3251,6 +3251,7 @@
         <div class="exp-group">Drawing / Web</div>
         <button data-fmt="svg">SVG blueprint<small>3-view drawing</small></button>
         <button data-fmt="glb" data-group="glb">GLB<small>web viewers</small></button>
+        <button data-fmt="shots">Product shots<small>studio pictures, a set</small></button>
         <button data-fmt="desk">See it on your desk<small>QR code, phone camera</small></button>
       </div>
       <div id="exp-side">
@@ -3286,6 +3287,32 @@
             <div id="short-name-wrap" hidden>
               <input id="short-name" type="text" spellcheck="false" placeholder="model name" maxlength="48" />
               <div class="note" id="short-status"></div>
+            </div>
+          </div>
+          <div id="shots-row" hidden>
+            <div class="shots-grid" style="display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center">
+            <span>Light</span>
+            <select id="shots-engine">
+              <option value="quick">Quick (seconds)</option>
+              <option value="real">Real light (path-traced, a minute or more)</option>
+              <option value="glb">3D scene: GLB + a camera per shot (for Blender)</option>
+            </select>
+            <span>Shots</span>
+            <span id="shots-pick" style="display:flex;flex-wrap:wrap;gap:4px 10px">
+              <label><input type="checkbox" value="hero" checked /> hero</label>
+              <label><input type="checkbox" value="hero-left" /> hero left</label>
+              <label><input type="checkbox" value="front" checked /> front</label>
+              <label><input type="checkbox" value="right" checked /> side</label>
+              <label><input type="checkbox" value="back" checked /> back</label>
+              <label><input type="checkbox" value="top" checked /> top</label>
+              <label><input type="checkbox" value="low" checked /> low</label>
+              <label><input type="checkbox" value="exploded" /> exploded</label>
+              <label><input type="checkbox" value="cutaway" /> cutaway</label>
+            </span>
+            <span>Backdrop</span>
+            <select id="shots-backdrop"><option value="studio">soft grey sweep</option><option value="white">white</option><option value="dark">charcoal</option></select>
+            <span>Size</span>
+            <select id="shots-size"><option value="1600x1200">1600 × 1200</option><option value="1920x1080">1920 × 1080</option><option value="2048x2048">2048 square</option><option value="1200x900">1200 × 900</option></select>
             </div>
           </div>
           <div id="publish-row" hidden>
@@ -4108,8 +4135,10 @@
         <label title="Draw measurement lines next to the model.">
           <input type="checkbox" id="dims" checked /> Dims
         </label>
-        <label title="Real light: the view path-traced, as the hero render is (soft shadows, true chrome). Uses the GPU while the picture refines, then rests; orbit restarts it.">
-          <input type="checkbox" id="traced" /> Real light
+        <label title="Look. Fast: the working view. Studio: a soft baked shadow, contact shading where parts meet and the studio reflected in every part, for little GPU (it draws only when the view changes). Real light: path-traced like the hero render (true chrome, light bouncing between parts); the GPU works about a minute while it refines, then rests.">
+          <select id="look" style="font:inherit;background:transparent;color:inherit;border:1px solid rgba(127,127,127,.35);border-radius:4px;padding:0 2px">
+            <option value="preview">Fast</option><option value="studio">Studio</option><option value="real">Real light</option>
+          </select>
         </label>
         <!-- Was a sentence: "off = auto-close brackets & quotes". It spent 96px
              of a crowded row explaining a checkbox that already has a tooltip.
@@ -5452,6 +5481,7 @@
     import { createHandleDots } from "./handle-dots.js";
     import { boxCornerText, numberFieldsFor, writeNumbers } from "./design-edit.js";
     import { createAssemblyView, FINISH_TABLE, softboxStudio } from "./assemblyview.js";
+    import { applySurface, clearSurface, surfaceUVs } from "./surface.js";
     import * as mgeom from "../src/measuregeom.js";
     import { fromOpenSCAD, looksLikeOpenSCAD, getWarnings, setPolygonOffsetter } from "../src/openscad.js";
     import { fromPython, looksLikePython } from "../src/py123d.js";
@@ -7024,7 +7054,7 @@
 
     // declared BEFORE the loop: the loop's first frame runs right here, and reading a let before its line
     // stops the whole page script (the window then sat on "Warming up the geometry kernel" for ever)
-    let pathView = null;
+    let pathView = null, studioLook = null;
     (function loop() {
       rawRAF(loop);
       if (camGlide && designUI?.sketching?.()) camGlide = null;   // a sketch squared the view on
@@ -7040,7 +7070,9 @@
       followDragPreview?.();  // edges and the selection outline track a dragged mesh
       ringRescale();          // so do the rotate gizmo's rings
       // the path-traced view draws instead while it is on, and rests (draws nothing) once its picture is done
+      surfaceUVs(modelGroup);   // a part with a textured finish gets its millimetre UVs before it draws (once per mesh)
       if (pathView?.on) { if (pathView.frame()) wake(120); return; }
+      if (studioLook?.on) { stageFloor.visible = false; studioLook.frame(); return; }   // its own baked shadow replaces the stage's
       renderer.render(scene, camera);
     })();
 
@@ -7050,12 +7082,39 @@
         const { createPathView } = await import("./pathview.js");
         pathView = createPathView({ renderer, camera, modelGroup, getBackground: () => scene.background?.isColor ? scene.background.clone() : null });
       }
+      if (want && studioLook?.on) setStudioLook(false);
       const r = await pathView.set(!!want, opts);
       wake(500);
-      const box = document.getElementById("traced"); if (box) box.checked = !!want;
+      const sel = document.getElementById("look"); if (sel) sel.value = want ? "real" : studioLook?.on ? "studio" : "preview";
       return r;
     };
-    document.getElementById("traced")?.addEventListener("change", (e) => { window.brepscriptPathView(e.target.checked).catch((err) => { e.target.checked = false; console.warn("path tracer:", err); }); });
+    // Studio: the cheap look (viewer/studiolook.js): baked soft shadow, contact shading, the studio in every part
+    async function setStudioLook(want) {
+      if (want && !studioLook) {
+        const { createStudioLook } = await import("./studiolook.js");
+        studioLook = createStudioLook({ renderer, scene, camera, modelGroup, getEnv: () => ensureStudioEnv() });
+        window.__brepStudioLook = studioLook;   // for a look from the console
+      }
+      if (!studioLook) return { on: false, status: "off" };
+      const r = studioLook.set(!!want);
+      if (!want) { try { if (stageOn()) fitStage(); } catch { /* no stage */ } }
+      wake(500);
+      return r;
+    }
+    // the one switch for the window's look: "preview" (Fast), "studio" or "real"
+    window.brepscriptLook = async (mode, opts = {}) => {
+      const want = mode === "real" || mode === "studio" ? mode : "preview";
+      if (want !== "real" && pathView?.on) await window.brepscriptPathView(false);
+      if (want === "studio") await setStudioLook(true);
+      else if (studioLook?.on) await setStudioLook(false);
+      if (want === "real") await window.brepscriptPathView(true, opts);
+      const sel = document.getElementById("look"); if (sel) sel.value = want;
+      return { mode: want, ...(want === "real" ? window.brepscriptPathStatus() : want === "studio" ? studioLook.status() : {}) };
+    };
+    document.getElementById("look")?.addEventListener("change", (e) => {
+      const v = e.target.value;
+      window.brepscriptLook(v).catch((err) => { e.target.value = "preview"; console.warn("look:", err); });
+    });
     window.brepscriptPathStatus = () => pathView ? pathView.status() : { on: false, status: "off", samples: 0 };
     let framedRadius = 0;
 
@@ -8180,6 +8239,8 @@
         m.envMapIntensity = tf.env ?? (tf.metalness > 0.5 ? 1.25 : tf.clearcoat || tf.transmission ? 0.9 : 0.55);
         m.emissive?.set?.(tf.emissive ? m.color : 0x000000);
         m.emissiveIntensity = tf.emissive || 0;
+        // the finish's own texture (streaks, orange peel, grain: viewer/surface.js), the same in every picture
+        try { if (!applySurface(m, name)) clearSurface(m); } catch (e) { console.warn("surface:", e); }
         m.needsUpdate = true;
         return;
       }
@@ -19212,6 +19273,68 @@ ${joined}${SITE_TAIL}`), joined);
     // disk. Hooking the one funnel every exporter already goes through means
     // attaching works for STL, SVG, 3MF and STEP without touching exportAs().
     let downloadCapture = null;
+    // ---- PRODUCT SHOTS: a set of pictures of what is on screen, by name, in one go ------------------
+    // The Export dialog's "Product shots" and the agent's shots action both come here, so "studio renders" from
+    // a person and from an assistant are the same pictures. engine: quick (the raster render, seconds), real
+    // (path-traced in the app, no Blender), glb (the 3D scene + a camera per shot, for Blender or any viewer;
+    // previews come with it). The assistant's MCP adds cycles (Blender) on top of glb.
+    const SHOT_SETS = {
+      studio: ["hero", "front", "right", "back", "top", "low"],
+      product: ["hero", "hero-left", "front", "back", "low"],
+      hero: ["hero"],
+      turn: ["front", "hero", "right", "back-right", "back", "back-left", "left", "hero-left"],
+      all: ["hero", "hero-left", "front", "right", "left", "back", "top", "low", "exploded", "cutaway"],
+    };
+    const SHOT_NAMED = {
+      hero: { from: "iso" }, "hero-left": { from: "iso-left" }, front: { from: "front" }, right: { from: "right" }, side: { from: "right" },
+      left: { from: "left" }, back: { from: "iso-back" }, "back-right": { from: "iso-back-right" }, "back-left": { from: "iso-back" },
+      top: { from: "top" }, low: { from: "low" }, exploded: { from: "iso", explode: 1 }, cutaway: { from: "iso", cutaway: true },
+    };
+    async function makeShots({ shots = "studio", engine = "quick", width = 1600, height = 1200, backdrop = "studio", samples = 160,
+      preset = "studio", layers = true } = {}) {
+      if (!modelGroup.children.length) throw new Error("nothing on screen — build a model first");
+      if (!["quick", "real", "glb"].includes(engine)) throw new Error("engine is quick, real or glb (cycles is the MCP shots tool)");
+      let list = shots ?? "studio";
+      if (typeof list === "string") list = SHOT_SETS[list] || list.split(/[\s,]+/).filter(Boolean);
+      const multi = !!asm.active && asm.parts.length > 1;
+      const files = [], skipped = [];
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        let name, o;
+        if (s && typeof s === "object") { const { name: nm, ...rest } = s; name = String(nm || `shot-${i + 1}`); o = rest; }
+        else if (String(s).startsWith("detail:")) { const part = String(s).slice(7); name = `detail-${part}`; o = { from: "iso", focus: part, zoom: 1 }; }
+        else if (SHOT_NAMED[s]) { name = String(s); o = { ...SHOT_NAMED[s] }; }
+        else throw new Error(`unknown shot "${s}": use a set (${Object.keys(SHOT_SETS).join(", ")}), names (${Object.keys(SHOT_NAMED).join(", ")}), detail:<part name>, or { name, from, focus, zoom, explode, lens, camera }`);
+        if (name === "exploded" && !multi) { skipped.push("exploded: the model is one part"); continue; }
+        name = name.replace(/[^\w.-]+/g, "-");
+        const eng = engine === "real" && !o.cutaway ? "real" : "quick";
+        setStatus("busy", `Product shots ${i + 1}/${list.length}: ${name}${eng === "real" ? " (path-tracing)" : ""}…`);
+        const r = await asm.render({ preset, layers, backdrop, width, height, ...o, engine: eng, samples, glb: engine === "glb" && !files.some((f) => f.glb) });
+        files.push({ name, png: r.png, camera: r.shotCamera, engine: r.engine || eng, ...(r.glb ? { glb: r.glb } : {}), ...(r.seconds != null ? { seconds: r.seconds } : {}) });
+        await new Promise((res) => setTimeout(res, 0));
+      }
+      if (!files.length) throw new Error("no shots: " + skipped.join("; "));
+      setStatus("ok", `Product shots: ${files.length} picture${files.length > 1 ? "s" : ""}${engine === "glb" ? " + the 3D scene" : ""}.`);
+      return { ok: true, engine, files, sheet: await shotSheet(files), skipped };
+    }
+    // the contact sheet: every shot small, named, on one page, for looking over the set at a glance
+    async function shotSheet(files) {
+      const cols = Math.min(3, files.length), rows = Math.ceil(files.length / cols), tw = 520;
+      const imgs = await Promise.all(files.map((f) => new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = "data:image/png;base64," + f.png; })));
+      const th = Math.round(tw * ((imgs[0]?.height || 3) / (imgs[0]?.width || 4)));
+      const cv = document.createElement("canvas");
+      cv.width = cols * tw + (cols + 1) * 12; cv.height = rows * (th + 30) + 12;
+      const g = cv.getContext("2d");
+      g.fillStyle = "#e9ebee"; g.fillRect(0, 0, cv.width, cv.height);
+      imgs.forEach((im, i) => {
+        const x = 12 + (i % cols) * (tw + 12), y = 12 + Math.floor(i / cols) * (th + 30);
+        if (im) g.drawImage(im, x, y, tw, th);
+        g.fillStyle = "#30343b"; g.font = "15px system-ui, sans-serif"; g.fillText(files[i].name + (files[i].engine === "real" ? "  · real light" : ""), x + 2, y + th + 19);
+      });
+      const u = cv.toDataURL("image/png");
+      return u.slice(u.indexOf(",") + 1);
+    }
+
     function download(name, data, type) {
       const blob = data instanceof Blob ? data : new Blob([data], { type });
       if (downloadCapture) {
@@ -20844,6 +20967,22 @@ ${joined}${SITE_TAIL}`), joined);
             : ["x", "y", "z"].map((a) => bb.max[a] - bb.min[a]);
           const svg = await curved.curvedDrawingSVG(lastShape, { title: base, size: dims, ...drawingOpts() });
           size = download(`${base}-drawing.svg`, svg, "image/svg+xml");
+        } else if (fmt === "shots") {
+          const pick = [...document.querySelectorAll("#shots-pick input:checked")].map((b) => b.value);
+          const [w, h] = (document.getElementById("shots-size")?.value || "1600x1200").split("x").map(Number);
+          const engine = document.getElementById("shots-engine")?.value || "quick";
+          const r = await makeShots({ shots: pick.length ? pick : "hero", engine, width: w, height: h, backdrop: document.getElementById("shots-backdrop")?.value || "studio" });
+          const b64 = (t) => Uint8Array.from(atob(t), (ch) => ch.charCodeAt(0));
+          const entries = [];
+          for (const f of r.files) {
+            entries.push([`${base}-shots/${f.name}.png`, b64(f.png)]);
+            entries.push([`${base}-shots/${f.name}.camera.json`, new TextEncoder().encode(JSON.stringify(f.camera, null, 1))]);
+            if (f.glb) entries.push([`${base}-shots/scene.glb`, b64(f.glb)]);
+          }
+          entries.push([`${base}-shots/contact-sheet.png`, b64(r.sheet)]);
+          if (engine === "glb") entries.push([`${base}-shots/README.txt`, new TextEncoder().encode("scene.glb is the model as it stood, every part named, with its finish and colour in the mesh extras and its texture maps.\nEach <shot>.camera.json is where the camera stood for that picture.\nPath-traced: python scripts/blender-render.py scene.glb hero.png --camera=hero.camera.json --samples=256\n")]);
+          const { storedZip } = await getExporters();
+          size = download(`${base}-shots.zip`, storedZip(entries), "application/zip");
         } else if (fmt === "glb") {
           setStatus("busy", "Packing GLB for the web…");
           const glb = await modelToGLB();
@@ -21354,6 +21493,7 @@ ${joined}${SITE_TAIL}`), joined);
       "step-curved": { kind: "mono", ext: "-curved.step", opts: ["step-variant-row"], desc: "True B-rep STEP: cylinders as cylinders, not triangle fans. Rebuilt in a precision kernel (first use downloads ~11 MB)." },
       svg: { kind: "lines", ext: "-drawing.svg", opts: ["dw-look-row", "dw-title-row", "dw-print-row"], desc: "A 3-view engineering drawing - front, top, side and an isometric - with overall dimensions, hole callouts and a title block. Blueprint, white or dark; ANSI or ISO; mm or inches. Print / PDF puts it on paper. Needs the precision kernel (first use downloads ~11 MB)." },
       glb: { kind: "color", ext: ".glb", opts: ["glb-wrap-row"], desc: "The web's 3D format, colours and materials included - drops into <model-viewer>, three.js, Babylon, Blender." },
+      shots: { kind: "color", ext: "-shots.zip", opts: ["shots-row"], desc: "A set of studio pictures of the model, each part in its finish (brushed, powder-coat, chrome, rubber...) with its surface texture and a soft floor shadow, plus a contact sheet: one zip. Quick takes seconds; Real light path-traces each picture; 3D scene gives the GLB and a camera per shot, to render in Blender (scripts/blender-render.py) or any viewer." },
       desk: { kind: "color", desc: "Real size on your desk, through your phone's camera. On a computer this shows a QR code: scan it and the phone opens the model straight into its camera view. On a phone it opens the camera view directly." },
       embed: { kind: "color", ext: ".html", opts: ["glb-wrap-row"], desc: "A single self-contained HTML page with the model and a viewer inside - host it anywhere, no dependencies." },
     };
@@ -22310,7 +22450,7 @@ ${joined}${SITE_TAIL}`), joined);
       syncGroupControls(fmt);
       $("exp-desc").textContent = spec.desc;
       for (const row of ["mesh-variant-row", "step-variant-row", "glb-wrap-row", "dw-look-row", "dw-title-row", "dw-print-row",
-        "short-row", "publish-row", "mf-colour-row", "mf-printer-row", "mf-nozzle-row", "plate-row", "printer-row", "nozzle-row",
+        "short-row", "publish-row", "shots-row", "mf-colour-row", "mf-printer-row", "mf-nozzle-row", "plate-row", "printer-row", "nozzle-row",
         "layer-row", "linewidth-row", "flow-row", "walls-row", "infill-row", "pattern-row",
         "skin-row", "stagger-row",
         "supports-row", "style-row", "angle-row", "gcode-row", "gcode-text-row"]) {
@@ -33904,7 +34044,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
       },
       // the window's look: "real" path-traces it (the user sees what a hero render shows), "preview" is the normal view
       async live_view({ mode = "real", samples = 600, wait = false } = {}) {
-        const r = await window.brepscriptPathView(mode === "real", { samples });
+        const r = await window.brepscriptLook(mode, { samples });
         if (mode === "real" && wait) {
           const t0 = performance.now();
           while (performance.now() - t0 < 120000) {
@@ -33913,11 +34053,19 @@ ${SC.describeSelectionContext(anchor)}` : "");
             await new Promise((res) => setTimeout(res, 250));
           }
         }
-        return { ok: true, ...window.brepscriptPathStatus(), note: mode === "real" ? "The window now shows real light. It refines for a few seconds, then rests; take a screenshot once status is done." : "Back to the normal view." };
+        if (mode === "studio") { wake(800); await new Promise((res) => setTimeout(res, 600)); }
+        const st = mode === "real" ? window.brepscriptPathStatus() : r;
+        return { ok: true, ...st, mode: r.mode, note: mode === "real" ? "The window now shows real light. It refines for a few seconds, then rests; take a screenshot once status is done."
+          : mode === "studio" ? "The window now shows the Studio look: soft baked shadow, contact shading, studio reflections. It costs little GPU and draws only when the view changes." : "Back to the normal view." };
       },
       async render(opts = {}) {
         const { action, savePath, ...o } = opts;
         return { ...(await asm.render(o)), name: safeModelName() };
+      },
+      // A whole set of pictures in one call (the bridge writes them to a folder): see makeShots
+      async shots(opts = {}) {
+        const { action, folder, drawings, ...o } = opts;
+        return { ...(await makeShots(o)), name: safeModelName() };
       },
       // The drawing sheet the Export menu makes, for an assistant: three
       // views, the isometric and, for a model in parts, the exploded view

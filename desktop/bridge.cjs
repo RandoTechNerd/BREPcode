@@ -41,7 +41,8 @@ const PORT = Number(process.env.BREPCODE_AGENT_PORT || 5757);
 // runs for minutes and the default would report a timeout on a build that was
 // going perfectly well — the same mistake VidHelm's bridge made on exports.
 const LONG = new Set(["live_view", "set_code", "edit_code", "build", "set_param", "get_stl", "catalog_find", "check_fit", "export_parts", "render", "drawing", "chat_wait"]);
-const timeoutFor = (action) => (LONG.has(action) ? 10 * 60 * 1000 : 20000);
+// a set of path-traced shots can take a while: each is a minute or two
+const timeoutFor = (action) => (action === "shots" ? 40 * 60 * 1000 : LONG.has(action) ? 10 * 60 * 1000 : 20000);
 
 let state = { listening: false, port: PORT, error: "" };
 
@@ -324,6 +325,25 @@ const server = http.createServer(async (req, res) => {
           fs.writeFileSync(file, Buffer.from(out.png, "base64"));
           out.saved = file;
         } catch (e) { out.saveError = `could not write ${cmd.savePath}: ${e.message}`; }
+      }
+      // shots: the set goes to a folder (Documents/BREPcode/<model>-shots unless one is named): <shot>.png,
+      // <shot>.camera.json, scene.glb when asked, contact-sheet.png. The reply keeps the sheet and the paths.
+      if (cmd.action === "shots" && Array.isArray(out?.files)) {
+        try {
+          const dir = path.resolve(cmd.folder || path.join(app.getPath("documents"), "BREPcode", `${(out.name || "model").replace(/[^\w.-]+/g, "-")}-shots`));
+          fs.mkdirSync(dir, { recursive: true });
+          const saved = [];
+          for (const f of out.files) {
+            const png = path.join(dir, `${f.name}${cmd.engine === "glb" ? "-preview" : ""}.png`);
+            fs.writeFileSync(png, Buffer.from(f.png, "base64"));
+            fs.writeFileSync(path.join(dir, `${f.name}.camera.json`), JSON.stringify(f.camera, null, 1));
+            if (f.glb) { fs.writeFileSync(path.join(dir, "scene.glb"), Buffer.from(f.glb, "base64")); out.scene = path.join(dir, "scene.glb"); }
+            saved.push({ name: f.name, png, camera: path.join(dir, `${f.name}.camera.json`), engine: f.engine, ...(f.seconds != null ? { seconds: f.seconds } : {}) });
+          }
+          fs.writeFileSync(path.join(dir, "contact-sheet.png"), Buffer.from(out.sheet, "base64"));
+          out.folder = dir; out.files = saved; out.contactSheet = path.join(dir, "contact-sheet.png");
+        } catch (e) { out.saveError = `could not write the shots: ${e.message}`; delete out.files; }
+        return send(res, 200, out);
       }
       // render glb: the scene beside the picture, as <savePath>.glb plus the camera in <savePath>.camera.json
       if (cmd.action === "render" && out?.glb) {

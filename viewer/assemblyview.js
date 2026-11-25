@@ -21,6 +21,7 @@ import * as THREE from "three";
 import {
   instanceSoups, instanceLabel, checkFit, printPose, printMatrix, soupBounds, soupVolume, partsCSV, soupToBinarySTL, fileStem,
 } from "../src/assembly.js";
+import { applySurface, surfaceOf } from "./surface.js";
 
 const FINISHES = {
   metal: { color: 0xb9bec6, metalness: 1, roughness: 0.32, tint: 0.35 },
@@ -458,6 +459,8 @@ export function createAssemblyView(ctx) {
       emissive: f.emissive ? color : new THREE.Color(0), emissiveIntensity: f.emissive || 0,
       clippingPlanes: planes, clipIntersection: true, side: THREE.FrontSide,
     });
+    // the finish's texture (streaks, orange peel, grain), on millimetre UVs: viewer/surface.js
+    try { applySurface(mat, want, mesh.geometry); } catch { /* no canvas (a worker): the plain finish */ }
     if (f.layers && layers) {
       // the print pose of this part: world -> the pose it prints in, so the lines run where the layers do
       let turn = new THREE.Matrix4();
@@ -468,6 +471,9 @@ export function createAssemblyView(ctx) {
         }
       } catch { turn = new THREE.Matrix4(); }
       withLayerLines(mat, turn, f.layers, f.layerDepth ?? 0.22);
+      // for the GLB: which way is up in the print pose (in world terms), so Blender draws the same lines
+      const e = turn.elements;
+      mat.userData.layerUp = [e[2], e[6], e[10]]; mat.userData.layerOff = e[14]; mat.userData.layerH = f.layers;
     }
     return mat;
   }
@@ -492,7 +498,10 @@ export function createAssemblyView(ctx) {
   async function render({
     preset = "studio", cutaway = false, width = 1600, height = 1200, background = "#ffffff", view = null, explode = null,
     from = null, focus = null, zoom = 1, isolate = false, layers = true, backdrop = null, lens = null, hide = null, camera = null, glb = false,
+    engine = "quick", samples = 256, onProgress = null,
   } = {}) {
+    if (!["quick", "real"].includes(engine)) throw new Error('engine is "quick" (seconds) or "real" (path-traced in the app); Blender Cycles is the MCP render cycles: true');
+    if (engine === "real" && cutaway) throw new Error("cutaway is drawn by the quick engine only (the path tracer has no clipping): drop engine or cutaway");
     if (!modelGroup.children.length) throw new Error("nothing on screen to render — build a model first");
     if (!RENDER_PRESETS.includes(preset)) throw new Error(`preset must be one of ${RENDER_PRESETS.join(", ")}`);
     width = Math.max(64, Math.min(4096, Math.round(width)));
@@ -639,20 +648,86 @@ export function createAssemblyView(ctx) {
       if (cutaway) add(section(m));      // inside faces, seen only through the cut: reads as a solid section
     }
 
+    // where the camera stood, in the form camera: takes back (and blender-render.py --camera reads)
+    const shotCamera = { position: cam.position.toArray(), target: c.toArray(), up: cam.up.toArray(), lens: 12 / Math.tan((cam.fov * Math.PI / 180) / 2), width, height,
+      ...(camera?.shift ? { shift: camera.shift } : {}) };
     let glbOut = null;
     if (glb) {
       const { GLTFExporter } = await import("three/addons/exporters/GLTFExporter.js");
       const grp = new THREE.Group();
       for (const o of shot.children) if (o.isMesh && o.material?.side !== THREE.BackSide) {
-        const k = new THREE.Mesh(o.geometry, new THREE.MeshStandardMaterial({ color: o.material.color, metalness: o.material.metalness ?? 0, roughness: o.material.roughness ?? 0.5 }));
-        k.name = o.name; k.userData = o.userData; k.matrixAutoUpdate = false; k.matrix.copy(o.matrix);
+        // the shot's own material, as a plain PBR one any viewer reads (clear coat, glass, sheen and glow go as glTF
+        // extensions; the finish's texture maps travel with it), with the finish and colour in its extras
+        const src = o.material;
+        const pm = new THREE.MeshPhysicalMaterial();
+        for (const key of ["color", "metalness", "roughness", "clearcoat", "clearcoatRoughness", "sheen", "sheenColor", "sheenRoughness", "transmission", "thickness", "ior", "emissive", "emissiveIntensity", "normalMap", "normalScale", "roughnessMap", "map"]) {
+          const v = src[key];
+          if (v != null) pm[key] = v?.isColor || v?.isVector2 ? v.clone() : v;
+        }
+        pm.transparent = !!src.transmission;
+        const sf = surfaceOf(o.userData.finish);
+        const k = new THREE.Mesh(o.geometry, pm);
+        k.name = o.name; k.userData = { ...o.userData, ...(sf ? { surface: sf.kind, surfacePeriod: sf.period, surfaceDepth: sf.depth } : {}),
+          ...(src.userData?.layerUp ? { layerUp: src.userData.layerUp, layerOff: src.userData.layerOff, layerH: src.userData.layerH } : {}) };
+        k.matrixAutoUpdate = false; k.matrix.copy(o.matrix);
         k.matrix.decompose(k.position, k.quaternion, k.scale);
         grp.add(k);
       }
       const buf = await new GLTFExporter().parseAsync(grp, { binary: true, onlyVisible: false });
       let bin = ""; const u8 = new Uint8Array(buf);
       for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
-      glbOut = { glb: btoa(bin), shotCamera: { position: cam.position.toArray(), target: c.toArray(), up: cam.up.toArray(), lens: 12 / Math.tan((cam.fov * Math.PI / 180) / 2), width, height } };
+      glbOut = { glb: btoa(bin) };
+    }
+    if (engine === "real") {
+      // PATH-TRACED in the app (three-gpu-pathtracer, as the window's Real light): the studio's soft boxes, a floor
+      // that only catches the shadow, the sky in the chrome. A few seconds to a minute or two, by samples and size.
+      const lib = await import("./vendor/pathtracer/pathtracer.js");
+      const { studioRig } = await import("./pathview.js");
+      const t0 = performance.now();
+      const rig = studioRig(wanted ? box : whole, cam.position);
+      shot.add(rig.group);
+      const bgHex = sweep ? (backdrop === "dark" ? "#25282e" : backdrop === "blue" ? "#d3dcea" : backdrop === "studio" ? "#eceef1" : sweep[0]) : background;
+      shot.background = new THREE.Color(bgHex);
+      const floorMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(bgHex), roughness: 1 });
+      floorMat.matte = true;          // the tracer's shadow catcher: the backdrop's colour, with the shadow on it
+      const fl = new THREE.Mesh(new THREE.PlaneGeometry(r * 30, r * 30), floorMat);
+      fl.position.set(c.x, c.y, (wanted ? box.min.z : whole.min.z) - 0.02);
+      shot.add(fl);
+      const sky = new lib.GradientEquirectTexture();
+      sky.topColor.set(0xf2f3f5); sky.bottomColor.set(0x2a2c30); sky.exponent = 1.6; sky.update();
+      shot.environment = sky; shot.environmentIntensity = 0.6;
+      let pt = null;
+      try {
+        renderer.setPixelRatio(1);
+        renderer.setSize(width, height, false);
+        renderer.toneMapping = THREE.ACESFilmicToneMapping;
+        renderer.toneMappingExposure = 1.0;
+        renderer.outputColorSpace = THREE.SRGBColorSpace;
+        pt = new lib.WebGLPathTracer(renderer);
+        pt.tiles.set(2, 2); pt.bounces = 8; pt.filterGlossyFactor = 0.5;
+        pt.dynamicLowRes = false; pt.minSamples = 0; pt.renderDelay = 0; pt.fadeDuration = 0; pt.renderToCanvas = true;
+        pt.setScene(shot, cam);
+        const want = Math.max(16, Math.min(4000, Number(samples) || 256));
+        while (pt.samples < want) {
+          pt.renderSample();
+          if (Math.floor(pt.samples) % 4 === 0) { onProgress?.(Math.floor(pt.samples), want); await new Promise((res) => setTimeout(res, 0)); }
+          if (performance.now() - t0 > 9 * 60 * 1000) break;      // the bridge waits 11 minutes: stop in time with what there is
+        }
+        const out = document.createElement("canvas");
+        out.width = width; out.height = height;
+        const g = out.getContext("2d");
+        g.drawImage(renderer.domElement, 0, 0, width, height);
+        const dataUrl = out.toDataURL("image/png");
+        return { ok: true, width, height, preset, engine: "real", samples: Math.floor(pt.samples), seconds: Math.round((performance.now() - t0) / 1000),
+          ...(sweep ? { backdrop } : {}), png: dataUrl.slice(dataUrl.indexOf(",") + 1), shotCamera, ...(glbOut || {}) };
+      } finally {
+        pt?.dispose?.();
+        fl.geometry.dispose(); floorMat.dispose(); sky.dispose?.();
+        for (const m of made) m.dispose();
+        env.dispose(); pmrem.dispose(); room.dispose?.();
+        renderer.dispose(); renderer.forceContextLoss();
+        if (explode != null && active()) setExplode(before);
+      }
     }
     // studio: a soft sky/floor fill, a key that casts the floor shadow, a rim
     shot.add(new THREE.HemisphereLight(0xffffff, 0xd9dde3, 0.75));
@@ -697,7 +772,7 @@ export function createAssemblyView(ctx) {
       g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
       g.drawImage(renderer.domElement, 0, 0, width, height);
       const dataUrl = out.toDataURL("image/png");
-      return { ok: true, width, height, preset, cutaway: !!cutaway, ...(sweep ? { backdrop } : {}), png: dataUrl.slice(dataUrl.indexOf(",") + 1), ...(glbOut || {}) };
+      return { ok: true, width, height, preset, engine: "quick", cutaway: !!cutaway, ...(sweep ? { backdrop } : {}), png: dataUrl.slice(dataUrl.indexOf(",") + 1), shotCamera, ...(glbOut || {}) };
     } finally {
       for (const m of made) m.dispose();     // the section materials are in here too
       floor.geometry.dispose(); floor.material.dispose();

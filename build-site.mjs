@@ -120,7 +120,7 @@ const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "c
   "params.js",
   // assembly() models: the Parts card, explode, check fit, export parts, product shot
   "assemblyview.js",
-  "pathview.js",
+  "pathview.js", "studiolook.js", "surface.js",
   // the Section view (lazy, from the Toolbox): the cut's lengths, angles and gaps
   "section.js",
   // click-a-strand shaving, loaded when the tool is first used

@@ -1,0 +1,226 @@
+// Studio: most of what Real light gives, for a small part of the GPU.
+//
+// Real light path-traces every pixel for a minute. Most of what makes its picture
+// read as a photo is three things, and each can be had far more cheaply:
+//   a soft shadow under the model, from a big light: BAKED once per build here
+//     (64 shadow passes from points spread over a soft box and the sky, averaged
+//     into one texture under the model, well under a second), then free;
+//   the darkening where parts meet and in corners (ambient occlusion): screen-space
+//     GTAO, worked out only on frames the window draws anyway;
+//   the studio reflected in every part, not only in metal: the softbox room as the
+//     scene's environment.
+// The window still draws only when something changes, so standing still costs
+// nothing, and orbiting costs about two normal frames per frame.
+import * as THREE from "three";
+import { EffectComposer } from "three/addons/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/addons/postprocessing/RenderPass.js";
+import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
+import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
+
+const BAKE_N = 64;
+
+export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }) {
+  let on = false, composer = null, gtao = null, signature = "", status = "off";
+  let shadowRT = null, shadowFloor = null, aoScene = null, proxies = [], box = null, bakeMs = 0;
+  let envBefore = null, envIntBefore = 1;
+
+  const solidMeshes = () => {
+    const out = [];
+    modelGroup.traverse((o) => {
+      if (!o.isMesh || !o.visible || !o.geometry) return;
+      const m = Array.isArray(o.material) ? o.material[0] : o.material;
+      if (!m || m.visible === false) return;
+      // see-through parts cast a lighter shadow and take no occlusion (a tank of glass is not a wall)
+      out.push({ o, clear: (m.transmission || 0) > 0.4 || (m.transparent && (m.opacity ?? 1) < 0.85) });
+    });
+    return out;
+  };
+  const fingerprint = () => {
+    let n = 0, s = 0;
+    modelGroup.traverse((o) => { if (o.isMesh && o.visible && o.geometry) { n++; s += (o.geometry.id * 31 + (o.material?.id || 0)) % 1000003; } });
+    return n + ":" + s;
+  };
+
+  // ---- the baked soft shadow
+  function bake(list) {
+    const t0 = performance.now();
+    box = new THREE.Box3();
+    for (const { o } of list) box.expandByObject(o);
+    if (box.isEmpty()) return false;
+    const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+    const R = Math.max(size.length() / 2, 5), floorZ = box.min.z - 0.05;
+    const half = R * 1.6;
+    const bs = new THREE.Scene();
+    const caster = new THREE.MeshBasicMaterial({ colorWrite: false });
+    const casterClear = new THREE.MeshBasicMaterial({ colorWrite: false });
+    for (const { o, clear } of list) {
+      if (clear) continue;                     // glass lets the light through (its own soft shade comes from the AO)
+      const k = new THREE.Mesh(o.geometry, clear ? casterClear : caster);
+      k.matrixAutoUpdate = false; k.matrix.copy(o.matrixWorld); k.matrixWorld.copy(o.matrixWorld);
+      k.castShadow = true; bs.add(k);
+    }
+    const floorMat = new THREE.ShadowMaterial({ color: 0x000000, opacity: 1 / BAKE_N, transparent: true, depthWrite: false,
+      blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+      blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(half * 2, half * 2), floorMat);
+    floor.position.set(c.x, c.y, floorZ); floor.receiveShadow = true; bs.add(floor);
+    const light = new THREE.DirectionalLight(0xffffff, 1);
+    light.castShadow = true;
+    light.shadow.mapSize.set(1024, 1024);
+    Object.assign(light.shadow.camera, { left: -half, right: half, top: half, bottom: -half, near: R * 0.2, far: R * 10 });
+    light.shadow.camera.updateProjectionMatrix();
+    light.shadow.bias = -0.0005;
+    light.target.position.copy(c);
+    bs.add(light, light.target);
+    const top = new THREE.OrthographicCamera(-half, half, half, -half, 0.1, R * 10);
+    top.position.set(c.x, c.y, floorZ + R * 4); top.up.set(0, 1, 0); top.lookAt(c.x, c.y, floorZ); top.updateMatrixWorld(true);
+    shadowRT ??= new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType });
+    const was = { target: renderer.getRenderTarget(), auto: renderer.autoClear, enabled: renderer.shadowMap.enabled, type: renderer.shadowMap.type,
+      clear: renderer.getClearColor(new THREE.Color()), alpha: renderer.getClearAlpha(), tone: renderer.toneMapping };
+    // the key softbox: overhead, a little to the front-left; plus the sky all round for the soft contact shade
+    const key = new THREE.Vector3(-0.35, -0.55, 1).normalize();
+    const kx = new THREE.Vector3().crossVectors(key, new THREE.Vector3(0, 0, 1)).normalize(), ky = new THREE.Vector3().crossVectors(kx, key);
+    let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
+    try {
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
+      renderer.toneMapping = THREE.NoToneMapping;
+      renderer.setRenderTarget(shadowRT);
+      renderer.setClearColor(0x000000, 0);
+      renderer.clear();
+      renderer.autoClear = false;
+      for (let i = 0; i < BAKE_N; i++) {
+        let d;
+        if (i % 3 !== 2) {
+          // a point on the soft box (a disc about 0.45 wide round the key direction)
+          const a = rnd() * Math.PI * 2, r = Math.sqrt(rnd()) * 0.45;
+          d = key.clone().addScaledVector(kx, Math.cos(a) * r).addScaledVector(ky, Math.sin(a) * r).normalize();
+        } else {
+          // the sky: cosine-weighted over the upper hemisphere
+          const a = rnd() * Math.PI * 2, u = rnd(), r = Math.sqrt(u);
+          d = new THREE.Vector3(Math.cos(a) * r, Math.sin(a) * r, Math.sqrt(Math.max(0.05, 1 - u))).normalize();
+        }
+        light.position.copy(c).addScaledVector(d, R * 4);
+        light.updateMatrixWorld(true); light.target.updateMatrixWorld(true);
+        light.shadow.needsUpdate = true;
+        renderer.render(bs, top);
+      }
+    } finally {
+      renderer.setRenderTarget(was.target);
+      renderer.autoClear = was.auto;
+      renderer.shadowMap.enabled = was.enabled;
+      renderer.shadowMap.type = was.type;
+      renderer.toneMapping = was.tone;
+      renderer.setClearColor(was.clear, was.alpha);
+      light.shadow.map?.dispose();
+      floor.geometry.dispose(); floorMat.dispose(); caster.dispose(); casterClear.dispose();
+    }
+    // what the window draws: the averaged shadow, under the model
+    if (!shadowFloor) {
+      shadowFloor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
+        transparent: true, depthWrite: false, toneMapped: false,
+        uniforms: { uMap: { value: shadowRT.texture }, uK: { value: 0.62 } },
+        vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
+        fragmentShader: `varying vec2 vUv; uniform sampler2D uMap; uniform float uK;
+          void main(){
+            float a = texture2D(uMap, vUv).a;
+            // fade out at the plane's edge so it never shows as a square
+            vec2 e = smoothstep(0.0, 0.18, vUv) * smoothstep(0.0, 0.18, 1.0 - vUv);
+            gl_FragColor = vec4(0.0, 0.0, 0.0, clamp(a, 0.0, 1.0) * uK * e.x * e.y);
+          }`,
+      }));
+      shadowFloor.renderOrder = -1;
+      shadowFloor.name = "studio-shadow";
+    }
+    shadowFloor.scale.set(half * 2, half * 2, 1);
+    shadowFloor.position.set(c.x, c.y, floorZ + 0.02);
+    if (!shadowFloor.parent) scene.add(shadowFloor);
+    bakeMs = Math.round(performance.now() - t0);
+    return true;
+  }
+
+  // ---- the scene the occlusion is worked out from: the solid parts only (no grid, lines, labels or glass)
+  function buildAoScene(list) {
+    aoScene = new THREE.Scene();
+    proxies = [];
+    const mat = new THREE.MeshBasicMaterial();
+    for (const { o, clear } of list) {
+      if (clear) continue;
+      const k = new THREE.Mesh(o.geometry, mat);
+      k.matrixAutoUpdate = false;
+      aoScene.add(k); proxies.push([k, o]);
+    }
+    if (box && !box.isEmpty()) {
+      const s = box.getSize(new THREE.Vector3()).length() * 3;
+      const fl = new THREE.Mesh(new THREE.PlaneGeometry(s, s), mat);
+      fl.position.copy(box.getCenter(new THREE.Vector3())); fl.position.z = box.min.z - 0.05;
+      aoScene.add(fl);
+    }
+    if (gtao) gtao.scene = aoScene;
+  }
+
+  function ensureComposer() {
+    const w = renderer.domElement.width, h = renderer.domElement.height;
+    if (!composer) {
+      composer = new EffectComposer(renderer);
+      composer.setPixelRatio(1);
+      composer.addPass(new RenderPass(scene, camera));
+      gtao = new GTAOPass(aoScene || scene, camera, w, h);
+      gtao.output = GTAOPass.OUTPUT.Default;
+      gtao.blendIntensity = 0.85;
+      composer.addPass(gtao);
+      composer.addPass(new OutputPass());
+    }
+    if (composer._w !== w || composer._h !== h) { composer.setSize(w, h); composer._w = w; composer._h = h; }
+    return composer;
+  }
+  function tuneAo() {
+    if (!gtao || !box) return;
+    const R = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 5);
+    gtao.updateGtaoMaterial({ radius: R * 0.06, distanceExponent: 1.5, thickness: R * 0.02, scale: 1.0, samples: 12, distanceFallOff: 1, screenSpaceRadius: false });
+    gtao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 6, rings: 2, samples: 12 });
+  }
+
+  return {
+    get on() { return on; },
+    status: () => ({ on, status, bakeMs }),
+    set(want) {
+      if (!want) {
+        on = false; status = "off";
+        if (shadowFloor) shadowFloor.visible = false;
+        if (envBefore !== undefined && envBefore !== null) { scene.environment = envBefore; scene.environmentIntensity = envIntBefore; }
+        else if (envBefore === null) { scene.environment = null; scene.environmentIntensity = envIntBefore; }
+        envBefore = undefined;
+        return this.status();
+      }
+      on = true; signature = ""; status = "on";
+      envBefore = scene.environment ?? null; envIntBefore = scene.environmentIntensity ?? 1;
+      try { const t = getEnv?.(); if (t) { scene.environment = t; scene.environmentIntensity = 0.75; } } catch { /* no studio room: the stage's own */ }
+      if (shadowFloor) shadowFloor.visible = true;
+      return this.status();
+    },
+    // drawn by the window's loop in place of renderer.render while on
+    frame() {
+      if (!on) return false;
+      const fp = fingerprint();
+      if (fp !== signature) {
+        signature = fp;
+        const list = solidMeshes();
+        if (list.length && bake(list)) { buildAoScene(list); tuneAo(); status = "on"; }
+        else status = "nothing on screen";
+      }
+      for (const [k, o] of proxies) { k.matrix.copy(o.matrixWorld); k.matrixWorld.copy(o.matrixWorld); }   // explode moves parts
+      try {
+        const cp = ensureComposer();
+        if (gtao.scene !== aoScene && aoScene) gtao.scene = aoScene;
+        cp.render();
+      } catch (e) {
+        console.warn("studio look:", e);
+        renderer.render(scene, camera);
+      }
+      return false;
+    },
+    debug() { const v = new THREE.Vector4(); renderer.getViewport(v); return { buf: [renderer.domElement.width, renderer.domElement.height], css: renderer.getSize(new THREE.Vector2()).toArray(), pr: renderer.getPixelRatio(), viewport: v.toArray(), comp: composer ? [composer._width, composer._height, composer._pixelRatio, composer.renderTarget1.width] : null, gtao: gtao ? [gtao.width, gtao.height] : null, aoKids: aoScene?.children.length }; },
+    dispose() { on = false; composer?.dispose?.(); gtao?.dispose?.(); shadowRT?.dispose(); shadowFloor?.removeFromParent(); },
+  };
+}
