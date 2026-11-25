@@ -208,7 +208,17 @@ export async function traceShot({ lib, renderer, shot, cam, width, height, sampl
       return dst;
     };
     const sm = blur(blur(ratio, true, 4), false, 4);
-    for (let p = 0; p < sm.length; p++) sm[p] = 1 - Math.max(0, Math.min(1, (1 - sm[p]) - 0.012) / 0.988);
+    // the shadow lives near the model: it fades out over a quarter of the picture beyond the model's outline, where
+    // the floor runs to the horizon and two noisy passes divided leave only a dotted line
+    let x0 = width, x1 = -1, y0 = height, y1 = -1;
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) if (M[(y * width + x) * 4] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    const reach = 0.25 * height, gain = studio.shadowGain ?? 1;
+    for (let p = 0; p < sm.length; p++) {
+      const x = p % width, y = (p / width) | 0;
+      const dx = Math.max(0, x0 - x, x - x1), dy = Math.max(0, y0 - y, y - y1), fade = Math.max(0, 1 - Math.hypot(dx, dy) / reach);
+      const shade = Math.max(0, Math.min(1, ((1 - sm[p]) - 0.012) / 0.988 * gain)) * fade;
+      sm[p] = 1 - shade;
+    }
     const out = document.createElement("canvas");
     out.width = width; out.height = height;
     const g = out.getContext("2d");

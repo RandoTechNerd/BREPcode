@@ -14,6 +14,8 @@
   ],
   "_lights": "soft boxes round the subject's centre, in units of the scene's diagonal: toCam toward the camera (level), side to its left, up. energy is Blender watts for a 0.6 m subject (x0.06 x (size/0.6)^2); the app turns it into the same radiance (energy x 0.06 / (0.36 x w x h x pi)) times radianceScale.",
   "radianceScale": 1.0,
+  "shadowGain": 2.5,
+  "_shadowGain": "the app's real engine only: how strongly the shadow it measures is laid on the backdrop, matched to Blender's shadow catcher by compare-colors.py on the floor in front of the subject",
   "finish": {
     "chrome":      { "metallic": 1, "roughness": 0.035, "color": [0.93, 0.94, 0.95] },
     "nickel":      { "metallic": 1, "roughness": 0.22, "color": [0.72, 0.68, 0.61] },
