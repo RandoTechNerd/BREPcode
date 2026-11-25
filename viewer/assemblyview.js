@@ -488,7 +488,7 @@ export function createAssemblyView(ctx) {
 
   async function render({
     preset = "studio", cutaway = false, width = 1600, height = 1200, background = "#ffffff", view = null, explode = null,
-    from = null, focus = null, zoom = 1, isolate = false, layers = true, backdrop = null, lens = null, hide = null, camera = null,
+    from = null, focus = null, zoom = 1, isolate = false, layers = true, backdrop = null, lens = null, hide = null, camera = null, glb = false,
   } = {}) {
     if (!modelGroup.children.length) throw new Error("nothing on screen to render — build a model first");
     if (!RENDER_PRESETS.includes(preset)) throw new Error(`preset must be one of ${RENDER_PRESETS.join(", ")}`);
@@ -622,8 +622,11 @@ export function createAssemblyView(ctx) {
       if (wanted) { const inst = partOf(m); if (!inst || !(wanted.has(inst.name) || (inst.spec?.kit && wanted.has(inst.spec.kit)) || (inst.spec?.group && wanted.has(inst.spec.group)))) continue; }
       const mat = shotMaterial(m, preset, planes, layers);
       made.push(mat);
+      const inst0 = partOf(m);
       const add = (material) => {
         const s = new THREE.Mesh(m.geometry, material);
+        s.name = inst0?.name || m.name || "part";
+        s.userData = { part: inst0?.name || "", finish: inst0?.spec?.finish || "", color: inst0?.spec?.color || "" };
         s.matrixAutoUpdate = false;
         s.matrix.copy(m.matrixWorld);
         s.castShadow = true; s.receiveShadow = true;
@@ -633,6 +636,21 @@ export function createAssemblyView(ctx) {
       if (cutaway) add(section(m));      // inside faces, seen only through the cut: reads as a solid section
     }
 
+    let glbOut = null;
+    if (glb) {
+      const { GLTFExporter } = await import("three/addons/exporters/GLTFExporter.js");
+      const grp = new THREE.Group();
+      for (const o of shot.children) if (o.isMesh && o.material?.side !== THREE.BackSide) {
+        const k = new THREE.Mesh(o.geometry, new THREE.MeshStandardMaterial({ color: o.material.color, metalness: o.material.metalness ?? 0, roughness: o.material.roughness ?? 0.5 }));
+        k.name = o.name; k.userData = o.userData; k.matrixAutoUpdate = false; k.matrix.copy(o.matrix);
+        k.matrix.decompose(k.position, k.quaternion, k.scale);
+        grp.add(k);
+      }
+      const buf = await new GLTFExporter().parseAsync(grp, { binary: true, onlyVisible: false });
+      let bin = ""; const u8 = new Uint8Array(buf);
+      for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
+      glbOut = { glb: btoa(bin), shotCamera: { position: cam.position.toArray(), target: c.toArray(), up: cam.up.toArray(), lens: 12 / Math.tan((cam.fov * Math.PI / 180) / 2), width, height } };
+    }
     // studio: a soft sky/floor fill, a key that casts the floor shadow, a rim
     shot.add(new THREE.HemisphereLight(0xffffff, 0xd9dde3, 0.75));
     const key = new THREE.DirectionalLight(0xffffff, 2.2);
@@ -676,7 +694,7 @@ export function createAssemblyView(ctx) {
       g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
       g.drawImage(renderer.domElement, 0, 0, width, height);
       const dataUrl = out.toDataURL("image/png");
-      return { ok: true, width, height, preset, cutaway: !!cutaway, ...(sweep ? { backdrop } : {}), png: dataUrl.slice(dataUrl.indexOf(",") + 1) };
+      return { ok: true, width, height, preset, cutaway: !!cutaway, ...(sweep ? { backdrop } : {}), png: dataUrl.slice(dataUrl.indexOf(",") + 1), ...(glbOut || {}) };
     } finally {
       for (const m of made) m.dispose();     // the section materials are in here too
       floor.geometry.dispose(); floor.material.dispose();

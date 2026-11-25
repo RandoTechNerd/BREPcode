@@ -325,6 +325,16 @@ const server = http.createServer(async (req, res) => {
           out.saved = file;
         } catch (e) { out.saveError = `could not write ${cmd.savePath}: ${e.message}`; }
       }
+      // render glb: the scene beside the picture, as <savePath>.glb plus the camera in <savePath>.camera.json
+      if (cmd.action === "render" && out?.glb) {
+        try {
+          const base = path.resolve(cmd.savePath || path.join(require("node:os").tmpdir(), "brepcode-shot.png")).replace(/\.png$/i, "");
+          fs.writeFileSync(base + ".glb", Buffer.from(out.glb, "base64"));
+          fs.writeFileSync(base + ".camera.json", JSON.stringify(out.shotCamera, null, 1));
+          out.glbSaved = base + ".glb";
+        } catch (e) { out.glbError = e.message; }
+        delete out.glb;
+      }
       return send(res, 200, out);
     }
     send(res, 404, { error: "not found" });

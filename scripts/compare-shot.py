@@ -39,7 +39,9 @@ def trimmed(path):
             if not (lo > 150 and hi - lo < 14) and not (lo > 236):
                 mp[xx, yy] = 255
     mask = mask.filter(ImageFilter.MedianFilter(5))
-    box = mask.getbbox() or (0, 0, flat.width, flat.height)
+    # --raw: the render was made from the photo's solved camera (render camera:), so its pixels already line up
+    # with the photo's: keep the whole frame, no trimming
+    box = (0, 0, flat.width, flat.height) if "--raw" in sys.argv else (mask.getbbox() or (0, 0, flat.width, flat.height))
     crop = flat.crop(box)
     m = mask.crop(box)
     s = H / crop.height
