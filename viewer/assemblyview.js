@@ -96,7 +96,7 @@ function withLayerLines(mat, turn, layer, depth = 0.22) {
 // The studio the reflections come from: a dim room with big soft light boxes (a
 // key above, strips each side, a low fill), the way products are lit. Chrome and
 // polished metal ARE their reflections: in an empty room they render grey.
-function softboxStudio() {
+export function softboxStudio() {
   const s = new THREE.Scene();
   // a photo studio's cyclorama: dark above, a bright floor below and a hard white horizon
   // between them, which is what makes chrome look like chrome (a clean light-dark edge

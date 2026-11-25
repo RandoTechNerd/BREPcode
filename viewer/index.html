@@ -5448,7 +5448,7 @@
     import { initDesignShell } from "./design-shell.js";
     import { createHandleDots } from "./handle-dots.js";
     import { boxCornerText, numberFieldsFor, writeNumbers } from "./design-edit.js";
-    import { createAssemblyView, FINISH_TABLE } from "./assemblyview.js";
+    import { createAssemblyView, FINISH_TABLE, softboxStudio } from "./assemblyview.js";
     import * as mgeom from "../src/measuregeom.js";
     import { fromOpenSCAD, looksLikeOpenSCAD, getWarnings, setPolygonOffsetter } from "../src/openscad.js";
     import { fromPython, looksLikePython } from "../src/py123d.js";
@@ -8063,6 +8063,13 @@
 
     // The reflection environment, loaded the FIRST time anything clear exists
     // — glass is rare, and a PMREM render at boot would tax every plain cube.
+    // The product studio (soft boxes, a horizon line): what a part with a product finish (chrome, powder-coat, gloss...)
+    // reflects in the window, the same room the render uses, so the window looks like the render and not like grey CAD
+    let studioTex = null;
+    function ensureStudioEnv() {
+      if (!studioTex) { const pmrem = new THREE.PMREMGenerator(renderer); studioTex = pmrem.fromScene(softboxStudio(), 0.03).texture; pmrem.dispose(); }
+      return studioTex;
+    }
     let envTex = null, envLoading = null;
     function ensureEnv() {
       if (envTex) return Promise.resolve(envTex);
@@ -8146,11 +8153,12 @@
         if (tf.sheenTint != null) m.sheenColor = m.color.clone().lerp(new THREE.Color(0xffffff), tf.sheenTint);
         m.transmission = tf.transmission || 0;
         if (tf.transmission) { m.thickness = tf.thickness || 1; m.ior = tf.ior || 1.5; }
-        // metal and gloss ARE their reflections: without the room they render near black
-        if (tf.metalness > 0.5 || tf.clearcoat || tf.transmission) {
-          m.envMapIntensity = tf.env ?? (tf.metalness > 0.5 ? 1.8 : 1);
-          ensureEnv().then((t) => { m.envMap = t; m.needsUpdate = true; }).catch(() => {});
-        }
+        // every product finish reflects the studio: metal and gloss ARE their reflections, and a painted or
+        // moulded part gets its soft highlights and fill from the same boxes, as in the render
+        try { m.envMap = ensureStudioEnv(); } catch { ensureEnv().then((t) => { m.envMap = t; m.needsUpdate = true; }).catch(() => {}); }
+        m.envMapIntensity = tf.env ?? (tf.metalness > 0.5 ? 1.25 : tf.clearcoat || tf.transmission ? 0.9 : 0.55);
+        m.emissive?.set?.(tf.emissive ? m.color : 0x000000);
+        m.emissiveIntensity = tf.emissive || 0;
         m.needsUpdate = true;
         return;
       }
@@ -8234,7 +8242,8 @@
       if (m.userData.codeClear == null && !m.userData.finish) {
         applyFilament(m, mat.filament || "opaque", m.color);
       }
-      if (m.userData.codeClear == null) {   // glass mats manage their own envMap
+      // glass mats manage their own envMap, and so does a product finish (the studio it reflects)
+      if (m.userData.codeClear == null && !FINISH_TABLE[String(m.userData.finish ?? "").trim().toLowerCase()]) {
         m.envMap = solidMaterial.envMap;
         m.envMapIntensity = solidMaterial.envMapIntensity ?? 1;
       }
