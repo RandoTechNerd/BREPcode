@@ -74,8 +74,9 @@ export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }
       k.matrixAutoUpdate = false; k.matrix.copy(o.matrixWorld); k.matrixWorld.copy(o.matrixWorld);
       k.castShadow = true; bs.add(k);
     }
-    const floorMat = new THREE.ShadowMaterial({ color: 0x000000, opacity: 1 / BAKE_N, transparent: true, depthWrite: false,
-      blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor,
+    // each pass adds its shadow / N to the texture (white weighted by how shadowed), so it ends as the average
+    const floorMat = new THREE.ShadowMaterial({ color: 0xffffff, opacity: 1 / BAKE_N, transparent: true, depthWrite: false,
+      blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor,
       blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(half * 2, half * 2), floorMat);
     floor.position.set(c.x, c.y, floorZ); floor.receiveShadow = true; bs.add(floor);
@@ -132,16 +133,17 @@ export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }
     }
     // what the window draws: the averaged shadow, under the model
     if (!shadowFloor) {
+      // MULTIPLIED onto what is behind it, not blended: 1 - shadow, so white (no shadow) changes nothing. Not a
+      // transparent object on purpose: the window's see-through passes treat those as glass, and drew it solid black.
       shadowFloor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
-        transparent: true, depthWrite: false, toneMapped: false,
+        depthWrite: false, toneMapped: false, blending: THREE.MultiplyBlending, premultipliedAlpha: true,
         uniforms: { uMap: { value: shadowRT.texture }, uK: { value: 0.62 } },
         vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
         fragmentShader: `varying vec2 vUv; uniform sampler2D uMap; uniform float uK;
           void main(){
-            float a = texture2D(uMap, vUv).a;
-            // fade out at the plane's edge so it never shows as a square
+            float a = clamp(texture2D(uMap, vUv).g, 0.0, 1.0);
             vec2 e = smoothstep(0.0, 0.18, vUv) * smoothstep(0.0, 0.18, 1.0 - vUv);
-            gl_FragColor = vec4(0.0, 0.0, 0.0, clamp(a, 0.0, 1.0) * uK * e.x * e.y);
+            gl_FragColor = vec4(vec3(1.0 - a * uK * e.x * e.y), 1.0);
           }`,
       }));
       shadowFloor.renderOrder = -1;
@@ -236,6 +238,9 @@ export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }
       }
       return false;
     },
+    debugShadow() { const N = 512, buf = new Uint16Array(N * N * 4); renderer.readRenderTargetPixels(shadowRT, 0, 0, N, N, buf); const f = THREE.DataUtils.fromHalfFloat; const at = (x, y) => f(buf[(y * N + x) * 4 + 3]); return { corner: at(5, 5), edge: at(256, 20), mid: at(256, 256), q: at(128, 128) }; },
+    debugMeshes() { return solidMeshes().map(({ o, clear }) => { const b = new THREE.Box3().setFromObject(o), z = b.getSize(new THREE.Vector3()); const m = Array.isArray(o.material) ? o.material[0] : o.material; return [o.name || o.parent?.name || "?", Math.round(z.x), Math.round(z.y), Math.round(z.z), m.type, m.transparent ? +(m.opacity ?? 1).toFixed(2) : 1, m.colorWrite, m.depthWrite, clear]; }).filter((r) => r[1] > 700 || r[2] > 700 || r[5] < 0.5 || r[6] === false); },
+    debugFloor(v) { if (shadowFloor) shadowFloor.visible = !!v; return { half: shadowFloor?.scale.x, z: shadowFloor?.position.z }; },
     debugAoParams(o) { gtao?.updateGtaoMaterial(o); return true; },
     debugAo(mode) { if (gtao) { gtao.output = mode === "ao" ? GTAOPass.OUTPUT.AO : mode === "denoise" ? GTAOPass.OUTPUT.Denoise : mode === "depth" ? GTAOPass.OUTPUT.Depth : mode === "normal" ? GTAOPass.OUTPUT.Normal : GTAOPass.OUTPUT.Default; } return gtao?.output; },
     debug() { const v = new THREE.Vector4(); renderer.getViewport(v); return { buf: [renderer.domElement.width, renderer.domElement.height], css: renderer.getSize(new THREE.Vector2()).toArray(), pr: renderer.getPixelRatio(), viewport: v.toArray(), comp: composer ? [composer._width, composer._height, composer._pixelRatio, composer.renderTarget1.width] : null, gtao: gtao ? [gtao.width, gtao.height] : null, aoKids: aoScene?.children.length, aoBox: aoScene ? new THREE.Box3().setFromObject(aoScene).min.toArray().concat(new THREE.Box3().setFromObject(aoScene).max.toArray()).map((v) => Math.round(v)) : null, same: gtao?.scene === aoScene, cam: [camera.near, camera.far, camera.position.toArray().map(Math.round)] }; },
