@@ -19,7 +19,7 @@
 
 import * as THREE from "three";
 import {
-  instanceSoups, instanceLabel, checkFit, printPose, soupBounds, soupVolume, partsCSV, soupToBinarySTL, fileStem,
+  instanceSoups, instanceLabel, checkFit, printPose, printMatrix, soupBounds, soupVolume, partsCSV, soupToBinarySTL, fileStem,
 } from "../src/assembly.js";
 
 const FINISHES = {
@@ -41,6 +41,76 @@ const FINISHES = {
   ptfe: { metalness: 0, roughness: 0.45, tint: 1, transmission: 0.55, thickness: 2, ior: 1.35 },
   clear: { metalness: 0, roughness: 0.08, tint: 1, transmission: 0.92, thickness: 2, ior: 1.5 },
   pcb: { metalness: 0.1, roughness: 0.6, tint: 1, clearcoat: 0.3 },
+  // the finishes a product shot is judged by
+  chrome: { color: 0xf4f6f8, metalness: 1, roughness: 0.04, tint: 0.08 },             // a mirror: needs something to reflect, the studio's softboxes
+  nickel: { color: 0xc8c4bc, metalness: 1, roughness: 0.22, tint: 0.1 },              // nickel plating: magnets, fasteners, warmer than chrome
+  brushed: { color: 0xc3c7cc, metalness: 1, roughness: 0.3, tint: 0.15, anisotropy: 0.85 }, // brushed stainless, streaked highlights
+  "powder-coat": { metalness: 0.05, roughness: 0.5, tint: 1, clearcoat: 0.25, clearcoatRoughness: 0.45 }, // a coloured machine body
+  enamel: { metalness: 0, roughness: 0.18, tint: 1, clearcoat: 1, clearcoatRoughness: 0.05 },  // glossy painted or glazed
+  // a 3D print: the part's own colour, its layer lines drawn across its print pose (0.2 mm, rounded beads)
+  printed: { metalness: 0, roughness: 0.48, tint: 1, sheen: 0.25, layers: 0.2 },
+  pla: { metalness: 0, roughness: 0.42, tint: 1, sheen: 0.25, layers: 0.2 },
+  petg: { metalness: 0, roughness: 0.25, tint: 1, clearcoat: 0.35, layers: 0.2 },
+  glass: { metalness: 0, roughness: 0.02, tint: 1, transmission: 0.97, thickness: 3, ior: 1.52 },
+};
+
+// Layer lines, drawn not modelled: the surface normal is bent across each 0.2 mm
+// bead in the direction the part prints (its print pose), so a printed part reads
+// as printed without a single extra triangle. They fade out where a layer is
+// smaller than a pixel instead of shimmering.
+function withLayerLines(mat, turn, layer) {
+  mat.onBeforeCompile = (sh) => {
+    sh.uniforms.uTurn = { value: turn };
+    sh.uniforms.uLayer = { value: layer };
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nuniform mat4 uTurn;\nvarying float vLayerZ;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\nvLayerZ = (uTurn * modelMatrix * vec4(transformed, 1.0)).z;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uLayer;\nvarying float vLayerZ;")
+      .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
+      {
+        float t = vLayerZ / uLayer;
+        float fade = clamp(1.6 - fwidth(t) * 3.0, 0.0, 1.0);
+        float x = fract(t) * 2.0 - 1.0;
+        float h = uLayer * 0.22 * sqrt(max(1.0 - x * x, 0.0)) * fade;
+        vec3 sp = -vViewPosition;
+        vec3 sx = dFdx(sp), sy = dFdy(sp);
+        float dhx = dFdx(h), dhy = dFdy(h);
+        vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
+        float det = dot(sx, r1);
+        vec3 grad = sign(det) * (dhx * r1 + dhy * r2);
+        normal = normalize(abs(det) * normal - grad);
+      }`);
+  };
+  mat.customProgramCacheKey = () => "brepcode-layers";
+  return mat;
+}
+
+// The studio the reflections come from: a dim room with big soft light boxes (a
+// key above, strips each side, a low fill), the way products are lit. Chrome and
+// polished metal ARE their reflections: in an empty room they render grey.
+function softboxStudio() {
+  const s = new THREE.Scene();
+  const room = new THREE.Mesh(new THREE.BoxGeometry(40, 40, 40), new THREE.MeshBasicMaterial({ color: 0x3a3e44, side: THREE.BackSide }));
+  s.add(room);
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshBasicMaterial({ color: 0x8c9096 }));
+  floor.position.z = -19.9; s.add(floor);
+  const box = (w, h, at, look, k) => {
+    const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(k, k, k * 1.02), side: THREE.DoubleSide }));
+    m.position.set(...at); m.lookAt(...look); s.add(m);
+  };
+  box(16, 16, [0, -2, 18], [0, 0, 0], 9);          // key, overhead
+  box(4, 22, [-17, -6, 4], [0, 0, 0], 6);          // strip, left
+  box(4, 22, [17, -4, 6], [0, 0, 0], 4.5);         // strip, right
+  box(22, 5, [0, -18, -6], [0, 0, 0], 1.6);        // low fill, front
+  box(10, 10, [6, 17, 10], [0, 0, 0], 2.5);        // kicker, behind
+  return s;
+}
+const BACKDROPS = {
+  white: null,
+  studio: ["#f7f8fa", "#d9dde3"],      // soft grey sweep, light in the middle
+  dark: ["#3b4048", "#14161a"],        // charcoal, for metal and chrome
+  blue: ["#e9eff7", "#b9c7da"],
 };
 export const FINISH_NAMES = Object.keys(FINISHES);
 export const RENDER_PRESETS = ["studio", "metal", "copper", "matte"];
@@ -348,18 +418,33 @@ export function createAssemblyView(ctx) {
   // ---- product shot ------------------------------------------------------
   function partOf(mesh) { const k = mesh.userData?.asm; return k === undefined ? null : instances[k]; }
 
-  function shotMaterial(mesh, preset, planes) {
+  function shotMaterial(mesh, preset, planes, layers = true) {
     const src = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
     const base = src?.color ? src.color.clone() : new THREE.Color(0x9fb4d6);
-    const want = preset === "studio" ? (partOf(mesh)?.spec?.finish || "matte") : preset;
+    const inst = partOf(mesh);
+    const want = preset === "studio" ? (inst?.spec?.finish || "matte") : preset;
     const f = FINISHES[want] || FINISHES.matte;
     const color = f.color != null ? new THREE.Color(f.color).lerp(base, f.tint ?? 0) : base;
-    return new THREE.MeshPhysicalMaterial({
-      color, metalness: f.metalness, roughness: f.roughness, clearcoat: f.clearcoat || 0,
-      sheen: f.sheen || 0, transmission: f.transmission || 0, thickness: f.thickness || 0, ior: f.ior || 1.5,
+    const mat = new THREE.MeshPhysicalMaterial({
+      color, metalness: f.metalness, roughness: f.roughness, clearcoat: f.clearcoat || 0, clearcoatRoughness: f.clearcoatRoughness ?? 0.1,
+      sheen: f.sheen || 0, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.6,
+      transmission: f.transmission || 0, thickness: f.thickness || 0, ior: f.ior || 1.5,
+      anisotropy: f.anisotropy || 0,
       transparent: !!f.transmission,
       clippingPlanes: planes, clipIntersection: true, side: THREE.FrontSide,
     });
+    if (f.layers && layers) {
+      // the print pose of this part: world -> the pose it prints in, so the lines run where the layers do
+      let turn = new THREE.Matrix4();
+      try {
+        if (inst?.world) {
+          const W = new THREE.Matrix4().fromArray(inst.world);
+          turn = printMatrix(inst.spec?.print ?? "asis", W).multiply(W.clone().invert());
+        }
+      } catch { turn = new THREE.Matrix4(); }
+      withLayerLines(mat, turn, f.layers);
+    }
+    return mat;
   }
 
   // The meshes a focus names: part names, kit names, or a list of either.
@@ -381,7 +466,7 @@ export function createAssemblyView(ctx) {
 
   async function render({
     preset = "studio", cutaway = false, width = 1600, height = 1200, background = "#ffffff", view = null, explode = null,
-    from = null, focus = null, zoom = 1, isolate = false,
+    from = null, focus = null, zoom = 1, isolate = false, layers = true, backdrop = null,
   } = {}) {
     if (!modelGroup.children.length) throw new Error("nothing on screen to render — build a model first");
     if (!RENDER_PRESETS.includes(preset)) throw new Error(`preset must be one of ${RENDER_PRESETS.join(", ")}`);
@@ -405,13 +490,17 @@ export function createAssemblyView(ctx) {
     // the WebGL context that built it, and the main view's left every metal
     // in the shot reflecting nothing, which reads as black.
     const { RoomEnvironment } = await import("three/addons/environments/RoomEnvironment.js");
-    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true, alpha: true });
     const pmrem = new THREE.PMREMGenerator(renderer);
-    const room = new RoomEnvironment();
-    const env = pmrem.fromScene(room, 0.04).texture;
+    // the reflections: the softbox studio for the studio preset, the plain room for the others
+    const room = preset === "studio" ? softboxStudio() : new RoomEnvironment();
+    const env = pmrem.fromScene(room, 0.03).texture;
+    // backdrop: a sweep behind the model, composited after (the shot itself has a clear background)
+    const sweep = backdrop && backdrop !== "white" ? (BACKDROPS[backdrop] || [backdrop, backdrop]) : null;
+    if (backdrop && !(backdrop in BACKDROPS) && !/^#[0-9a-f]{3,8}$/i.test(String(backdrop))) throw new Error(`backdrop is one of ${Object.keys(BACKDROPS).join(", ")} or a colour like "#20242a"`);
 
     const shot = new THREE.Scene();
-    shot.background = new THREE.Color(background);
+    shot.background = sweep ? null : new THREE.Color(background);
     shot.environment = env;
     const whole = new THREE.Box3().setFromObject(modelGroup);
     // focus: frame the shot on some of the parts (names, or kit names), the
@@ -490,7 +579,7 @@ export function createAssemblyView(ctx) {
     for (const m of modelGroup.children) {
       if (!m.isMesh || !m.visible || !m.geometry) continue;
       if (wanted) { const inst = partOf(m); if (!inst || !(wanted.has(inst.name) || (inst.spec?.kit && wanted.has(inst.spec.kit)) || (inst.spec?.group && wanted.has(inst.spec.group)))) continue; }
-      const mat = shotMaterial(m, preset, planes);
+      const mat = shotMaterial(m, preset, planes, layers);
       made.push(mat);
       const add = (material) => {
         const s = new THREE.Mesh(m.geometry, material);
@@ -523,7 +612,10 @@ export function createAssemblyView(ctx) {
     shot.add(floor);
 
     try {
-      renderer.setPixelRatio(1);
+      // drawn at twice the size and scaled down: fine edges, small text and layer
+      // lines stay crisp instead of stair-stepped
+      const SS = Math.min(2, Math.floor(8192 / Math.max(width, height)) || 1);
+      renderer.setPixelRatio(SS);
       renderer.setSize(width, height, false);
       renderer.localClippingEnabled = true;
       renderer.shadowMap.enabled = true;
@@ -532,8 +624,18 @@ export function createAssemblyView(ctx) {
       renderer.toneMappingExposure = 1.05;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.render(shot, cam);
-      const dataUrl = renderer.domElement.toDataURL("image/png");
-      return { ok: true, width, height, preset, cutaway: !!cutaway, png: dataUrl.slice(dataUrl.indexOf(",") + 1) };
+      const out = document.createElement("canvas");
+      out.width = width; out.height = height;
+      const g = out.getContext("2d");
+      if (sweep) {
+        const grad = g.createRadialGradient(width * 0.5, height * 0.42, 0, width * 0.5, height * 0.5, Math.hypot(width, height) * 0.62);
+        grad.addColorStop(0, sweep[0]); grad.addColorStop(1, sweep[1]);
+        g.fillStyle = grad; g.fillRect(0, 0, width, height);
+      }
+      g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+      g.drawImage(renderer.domElement, 0, 0, width, height);
+      const dataUrl = out.toDataURL("image/png");
+      return { ok: true, width, height, preset, cutaway: !!cutaway, ...(sweep ? { backdrop } : {}), png: dataUrl.slice(dataUrl.indexOf(",") + 1) };
     } finally {
       for (const m of made) m.dispose();     // the section materials are in here too
       floor.geometry.dispose(); floor.material.dispose();
