@@ -216,7 +216,8 @@ export async function traceShot({ lib, renderer, shot, cam, width, height, sampl
     for (let p = 0; p < sm.length; p++) {
       const x = p % width, y = (p / width) | 0;
       const dx = Math.max(0, x0 - x, x - x1), dy = Math.max(0, y0 - y, y - y1), fade = Math.max(0, 1 - Math.hypot(dx, dy) / reach);
-      const shade = Math.max(0, Math.min(1, ((1 - sm[p]) - 0.012) / 0.988 * gain)) * fade;
+      const thr = 0.012 + 0.05 * (1 - fade);     // farther out, more of a small difference is noise
+      const shade = Math.max(0, Math.min(1, ((1 - sm[p]) - thr) / (1 - thr) * gain)) * fade;
       sm[p] = 1 - shade;
     }
     const out = document.createElement("canvas");
