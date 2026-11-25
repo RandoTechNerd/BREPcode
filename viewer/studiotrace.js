@@ -33,6 +33,9 @@ export function studioLights(studio, box, camPos) {
     const l = new THREE.RectAreaLight(0xffffff, radiance, L.w * size, L.h * size);
     l.position.copy(c).addScaledVector(toCam, L.toCam * size).addScaledVector(side, L.side * size);
     l.position.z += L.up * size;
+    // up is Z here: aimed with three's default Y-up, a wide card turned on its end (tall and narrow), reached down
+    // into every chrome part's view and lit the bevels from the wrong shape
+    l.up.set(0, 0, 1);
     l.lookAt(c);
     l.name = L.name;
     g.add(l);

@@ -24,6 +24,7 @@ export function studioRig(box, camPos) {
   const box2 = (dir, w, h, power) => {
     const l = new THREE.RectAreaLight(0xffffff, power, w * size, h * size);
     l.position.copy(c).addScaledVector(dir, size);
+    l.up.set(0, 0, 1);      // Z is up: with Y-up aiming a wide box turns on its end
     l.lookAt(c);
     g.add(l);
   };
