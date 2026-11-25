@@ -488,7 +488,7 @@ export function createAssemblyView(ctx) {
 
   async function render({
     preset = "studio", cutaway = false, width = 1600, height = 1200, background = "#ffffff", view = null, explode = null,
-    from = null, focus = null, zoom = 1, isolate = false, layers = true, backdrop = null,
+    from = null, focus = null, zoom = 1, isolate = false, layers = true, backdrop = null, lens = null, hide = null,
   } = {}) {
     if (!modelGroup.children.length) throw new Error("nothing on screen to render — build a model first");
     if (!RENDER_PRESETS.includes(preset)) throw new Error(`preset must be one of ${RENDER_PRESETS.join(", ")}`);
@@ -543,6 +543,7 @@ export function createAssemblyView(ctx) {
     // the window's, so copying it left the motor small in one corner.
     const cam = ctx.camera.clone();
     cam.aspect = width / height;
+    if (lens != null) { const mm = Math.max(10, Math.min(1200, Number(lens) || 50)); cam.fov = 2 * Math.atan(12 / mm) * 180 / Math.PI; }
     const dir = fromDir ? fromDir.clone().normalize() : ctx.camera.getWorldDirection(new THREE.Vector3()).negate();
     if (fromDir) cam.up.set(0, Math.abs(dir.z) > 0.999 ? 1 : 0, Math.abs(dir.z) > 0.999 ? 0 : 1);
     let dist = r * 3;
@@ -598,8 +599,10 @@ export function createAssemblyView(ctx) {
     // isolate: only the parts in focus are in the shot (a head seen from the
     // side is behind the other head; framing alone gave a picture of its back)
     const wanted = isolate && focus != null && active() ? new Set((Array.isArray(focus) ? focus : [focus]).map(String)) : null;
+    const hidden = hide != null ? new Set((Array.isArray(hide) ? hide : [hide]).map(String)) : null;
     for (const m of modelGroup.children) {
       if (!m.isMesh || !m.visible || !m.geometry) continue;
+      if (hidden) { const inst = partOf(m); if (inst && (hidden.has(inst.name) || (inst.spec?.kit && hidden.has(inst.spec.kit)) || (inst.spec?.group && hidden.has(inst.spec.group)))) continue; }
       if (wanted) { const inst = partOf(m); if (!inst || !(wanted.has(inst.name) || (inst.spec?.kit && wanted.has(inst.spec.kit)) || (inst.spec?.group && wanted.has(inst.spec.group)))) continue; }
       const mat = shotMaterial(m, preset, planes, layers);
       made.push(mat);
