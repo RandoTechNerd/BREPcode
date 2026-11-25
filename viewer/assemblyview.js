@@ -53,7 +53,7 @@ const FINISHES = {
   petg: { metalness: 0, roughness: 0.25, tint: 1, clearcoat: 0.35, layers: 0.2 },
   // TPU: a printed rubber. Matte, with the soft bloom a rubbery surface has at grazing angles (sheen), a touch of
   // depth in the colour, and its layer lines softer than a rigid print's
-  tpu: { metalness: 0, roughness: 0.82, tint: 1, sheen: 0.85, sheenRoughness: 0.45, layers: 0.2, layerDepth: 0.12 },
+  tpu: { metalness: 0, roughness: 0.86, tint: 1, sheen: 0.45, sheenRoughness: 0.5, sheenTint: 0.35, layers: 0.2, layerDepth: 0.12 },
   glass: { metalness: 0, roughness: 0.02, tint: 1, transmission: 0.97, thickness: 3, ior: 1.52 },
 };
 
@@ -106,7 +106,8 @@ function softboxStudio() {
     const m = new THREE.Mesh(new THREE.CylinderGeometry(29, 29, h, 64, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(k, k, k * 1.02), side: THREE.BackSide }));
     m.rotation.x = Math.PI / 2; m.position.z = z; s.add(m);
   };
-  band(7, -3, 3.2);     // the horizon: a wide white line round every curve
+  band(4, -1.5, 2.8);   // the horizon: a white line round every curve...
+  band(3, -5, 0.04);    // ...with a black one under it: the hard light-dark edge chrome is recognised by
   band(1.5, 7, 1.4);    // a thin rim band higher up, for faces that look up and out
   band(2, -12, 1.1);    // a soft floor bounce, so a mirror seen from above is not one flat grey
   const box = (w, h, at, look, k) => {
@@ -445,7 +446,7 @@ export function createAssemblyView(ctx) {
     const color = f.color != null ? new THREE.Color(f.color).lerp(base, f.tint ?? 0) : base;
     const mat = new THREE.MeshPhysicalMaterial({
       color, metalness: f.metalness, roughness: f.roughness, clearcoat: f.clearcoat || 0, clearcoatRoughness: f.clearcoatRoughness ?? 0.1,
-      sheen: f.sheen || 0, sheenColor: new THREE.Color(0xffffff), sheenRoughness: f.sheenRoughness ?? 0.6,
+      sheen: f.sheen || 0, sheenColor: f.sheenTint != null ? color.clone().lerp(new THREE.Color(0xffffff), f.sheenTint) : new THREE.Color(0xffffff), sheenRoughness: f.sheenRoughness ?? 0.6,
       transmission: f.transmission || 0, thickness: f.thickness || 0, ior: f.ior || 1.5,
       // brushed streaks need surface directions (UVs) a CAD mesh does not carry: without them they render black
       anisotropy: f.anisotropy && mesh.geometry?.attributes?.uv ? f.anisotropy : 0,

@@ -8143,6 +8143,7 @@
         m.clearcoat = tf.clearcoat || 0;
         m.clearcoatRoughness = tf.clearcoatRoughness ?? 0.1;
         m.sheen = tf.sheen || 0;
+        if (tf.sheenTint != null) m.sheenColor = m.color.clone().lerp(new THREE.Color(0xffffff), tf.sheenTint);
         m.transmission = tf.transmission || 0;
         if (tf.transmission) { m.thickness = tf.thickness || 1; m.ior = tf.ior || 1.5; }
         // metal and gloss ARE their reflections: without the room they render near black
