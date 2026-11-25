@@ -710,7 +710,7 @@ const SHOTS = `PICTURES OF THE MODEL: studio renders, product shots, a hero imag
 
 WHAT THEY SAY, WHAT TO CALL
 - "studio renders", "product shots", "pictures of it": shots (default set studio: hero, front, side, back, top, low), engine quick first. Look at the contact sheet it returns, fix what is wrong (a finish, framing, a part floating), then the final set with engine real.
-- "a really good one", "photoreal", "hero shot", "for the website": shots { shots: "hero" or "product", engine: "real" } (path-traced in the app, about a minute a shot, no Blender). With Blender installed, engine: "cycles" is the best picture there is (Blender renders every shot of the scene in one run).
+- "a really good one", "photoreal", "hero shot", "for the website": shots { shots: "hero" or "product", engine: "real" } (path-traced in the app, about a minute a shot, no Blender). With Blender installed, engine: "cycles" is the best picture there is (Blender renders every shot of the scene in one run). The two path tracers share ONE studio, viewer/studio.json (soft boxes, room, exposure, finishes), and match within about 0.15 stops on the subject: change the light there, never in one renderer. Blender is still a little cleaner (its denoiser) and softer in the floor shadow at the corners.
 - "the GLB", "the 3D file with the cameras", "for Blender": shots { engine: "glb" }: scene.glb (every part named, its finish, colour and texture maps in it) and a <shot>.camera.json per shot, with quick previews.
 - "spin it round", "turntable": shots { shots: "turn" } (8 views round it).
 - "a close-up of the hinge": shots { shots: ["detail:hinge"] } (any part or kit name), or { name, focus, zoom, from, lens } objects.
