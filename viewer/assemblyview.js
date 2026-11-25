@@ -94,17 +94,22 @@ function softboxStudio() {
   // a photo studio's cyclorama: dark above, a bright floor below and a hard white horizon
   // between them, which is what makes chrome look like chrome (a clean light-dark edge
   // running round every curve) instead of a grey smear
-  const room = new THREE.Mesh(new THREE.SphereGeometry(30, 48, 24), new THREE.MeshBasicMaterial({ color: 0x24272c, side: THREE.BackSide }));
+  const room = new THREE.Mesh(new THREE.SphereGeometry(30, 48, 24), new THREE.MeshBasicMaterial({ color: 0x3c4047, side: THREE.BackSide }));
   s.add(room);
-  const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(1.15, 1.15, 1.17) }));
+  const floor = new THREE.Mesh(new THREE.CircleGeometry(30, 48), new THREE.MeshBasicMaterial({ color: new THREE.Color(0.3, 0.31, 0.33) }));
   floor.position.z = -6; s.add(floor);
-  const horizon = new THREE.Mesh(new THREE.CylinderGeometry(29, 29, 3, 64, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(2.4, 2.4, 2.45), side: THREE.BackSide }));
-  horizon.rotation.x = Math.PI / 2; horizon.position.z = -4; s.add(horizon);
+  const band = (h, z, k) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(29, 29, h, 64, 1, true), new THREE.MeshBasicMaterial({ color: new THREE.Color(k, k, k * 1.02), side: THREE.BackSide }));
+    m.rotation.x = Math.PI / 2; m.position.z = z; s.add(m);
+  };
+  band(7, -3, 3.2);     // the horizon: a wide white line round every curve
+  band(1.5, 7, 1.4);    // a thin rim band higher up, for faces that look up and out
+  band(2, -12, 1.1);    // a soft floor bounce, so a mirror seen from above is not one flat grey
   const box = (w, h, at, look, k) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(k, k, k * 1.02), side: THREE.DoubleSide }));
     m.position.set(...at); m.lookAt(...look); s.add(m);
   };
-  box(16, 16, [0, -2, 18], [0, 0, 0], 9);          // key, overhead
+  box(26, 26, [0, -2, 19], [0, 0, 0], 6.5);        // key, overhead (big: top faces of chrome reflect it)
   box(4, 22, [-17, -6, 4], [0, 0, 0], 6);          // strip, left
   box(4, 22, [17, -4, 6], [0, 0, 0], 4.5);         // strip, right
   box(22, 5, [0, -18, -6], [0, 0, 0], 1.6);        // low fill, front
