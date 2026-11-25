@@ -167,12 +167,7 @@ export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }
       k.matrixAutoUpdate = false;
       aoScene.add(k); proxies.push([k, o]);
     }
-    if (box && !box.isEmpty()) {
-      const s = box.getSize(new THREE.Vector3()).length() * 3;
-      const fl = new THREE.Mesh(new THREE.PlaneGeometry(s, s), mat);
-      fl.position.copy(box.getCenter(new THREE.Vector3())); fl.position.z = box.min.z - 0.05;
-      aoScene.add(fl);
-    }
+    // no floor here: the baked shadow darkens the floor, and a floor plane in the occlusion pass blacked the backdrop out
     if (gtao) gtao.scene = aoScene;
   }
 
