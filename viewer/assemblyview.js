@@ -43,8 +43,8 @@ const FINISHES = {
   pcb: { metalness: 0.1, roughness: 0.6, tint: 1, clearcoat: 0.3 },
   // the finishes a product shot is judged by
   chrome: { color: 0xf4f6f8, metalness: 1, roughness: 0.04, tint: 0.08 },             // a mirror: needs something to reflect, the studio's softboxes
-  nickel: { color: 0xc8c4bc, metalness: 1, roughness: 0.22, tint: 0.1 },              // nickel plating: magnets, fasteners, warmer than chrome
-  brushed: { color: 0xc3c7cc, metalness: 1, roughness: 0.3, tint: 0.15, anisotropy: 0.85 }, // brushed stainless, streaked highlights
+  nickel: { color: 0xd8d4cc, metalness: 1, roughness: 0.18, tint: 0.1 },              // nickel plating: magnets, fasteners, warmer than chrome
+  brushed: { color: 0xc3c7cc, metalness: 1, roughness: 0.34, tint: 0.15, anisotropy: 0.85 }, // brushed stainless (streaked where the mesh has UVs)
   "powder-coat": { metalness: 0.05, roughness: 0.5, tint: 1, clearcoat: 0.25, clearcoatRoughness: 0.45 }, // a coloured machine body
   enamel: { metalness: 0, roughness: 0.18, tint: 1, clearcoat: 1, clearcoatRoughness: 0.05 },  // glossy painted or glazed
   // a 3D print: the part's own colour, its layer lines drawn across its print pose (0.2 mm, rounded beads)
@@ -91,9 +91,9 @@ function withLayerLines(mat, turn, layer) {
 // polished metal ARE their reflections: in an empty room they render grey.
 function softboxStudio() {
   const s = new THREE.Scene();
-  const room = new THREE.Mesh(new THREE.BoxGeometry(40, 40, 40), new THREE.MeshBasicMaterial({ color: 0x3a3e44, side: THREE.BackSide }));
+  const room = new THREE.Mesh(new THREE.BoxGeometry(40, 40, 40), new THREE.MeshBasicMaterial({ color: 0x5c616a, side: THREE.BackSide }));
   s.add(room);
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshBasicMaterial({ color: 0x8c9096 }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshBasicMaterial({ color: 0xb4b8be }));
   floor.position.z = -19.9; s.add(floor);
   const box = (w, h, at, look, k) => {
     const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), new THREE.MeshBasicMaterial({ color: new THREE.Color(k, k, k * 1.02), side: THREE.DoubleSide }));
@@ -432,7 +432,8 @@ export function createAssemblyView(ctx) {
       color, metalness: f.metalness, roughness: f.roughness, clearcoat: f.clearcoat || 0, clearcoatRoughness: f.clearcoatRoughness ?? 0.1,
       sheen: f.sheen || 0, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.6,
       transmission: f.transmission || 0, thickness: f.thickness || 0, ior: f.ior || 1.5,
-      anisotropy: f.anisotropy || 0,
+      // brushed streaks need surface directions (UVs) a CAD mesh does not carry: without them they render black
+      anisotropy: f.anisotropy && mesh.geometry?.attributes?.uv ? f.anisotropy : 0,
       transparent: !!f.transmission,
       clippingPlanes: planes, clipIntersection: true, side: THREE.FrontSide,
     });
