@@ -488,7 +488,7 @@ export function createAssemblyView(ctx) {
 
   async function render({
     preset = "studio", cutaway = false, width = 1600, height = 1200, background = "#ffffff", view = null, explode = null,
-    from = null, focus = null, zoom = 1, isolate = false, layers = true, backdrop = null, lens = null, hide = null,
+    from = null, focus = null, zoom = 1, isolate = false, layers = true, backdrop = null, lens = null, hide = null, camera = null,
   } = {}) {
     if (!modelGroup.children.length) throw new Error("nothing on screen to render — build a model first");
     if (!RENDER_PRESETS.includes(preset)) throw new Error(`preset must be one of ${RENDER_PRESETS.join(", ")}`);
@@ -577,6 +577,22 @@ export function createAssemblyView(ctx) {
     cam.near = Math.max(dist - rw * 2, rw / 1000); cam.far = dist + rw * 4;
     cam.updateProjectionMatrix();
 
+    // camera: an exact camera (scripts/camera-match.py solves one from a reference photo), so the render can be
+    // laid over that photo: position, target, up, lens (35 mm equivalent) and shift (the photo's crop off the
+    // lens centre, fractions of width and height). Framing, from and zoom are ignored.
+    if (camera && camera.position && camera.target) {
+      const v3 = (a) => new THREE.Vector3(Number(a[0]), Number(a[1]), Number(a[2]));
+      cam.position.copy(v3(camera.position));
+      cam.up.copy(camera.up ? v3(camera.up) : new THREE.Vector3(0, 0, 1));
+      cam.lookAt(v3(camera.target));
+      if (camera.lens) cam.fov = 2 * Math.atan(12 / Math.max(5, Number(camera.lens))) * 180 / Math.PI;
+      const d = cam.position.distanceTo(v3(camera.target));
+      cam.near = Math.max(1, d - rw * 2); cam.far = d + rw * 4;
+      const sh = camera.shift || [0, 0];
+      if (sh[0] || sh[1]) cam.setViewOffset(width, height, -Number(sh[0]) * width, -Number(sh[1]) * height, width, height);
+      cam.updateProjectionMatrix();
+      c.copy(v3(camera.target));
+    }
     // the wedge faces the camera, so the cut is what you look into
     let planes = [];
     if (cutaway) {

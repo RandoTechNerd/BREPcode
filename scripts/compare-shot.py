@@ -28,8 +28,17 @@ def trimmed(path):
     bg = Image.new("RGBA", im.size, (255, 255, 255, 255))
     flat = Image.alpha_composite(bg, im).convert("RGB")
     # what is not (nearly) white is the object
-    diff = ImageChops.difference(flat, Image.new("RGB", flat.size, (255, 255, 255))).convert("L")
-    mask = diff.point(lambda v: 255 if v > 18 else 0).filter(ImageFilter.MedianFilter(5))
+    # what is not (nearly) white is the object; a soft floor shadow (light, colourless) is not the object either
+    px = flat.load()
+    mask = Image.new("L", flat.size, 0)
+    mp = mask.load()
+    for yy in range(flat.height):
+        for xx in range(flat.width):
+            r, g, b = px[xx, yy]
+            lo, hi = min(r, g, b), max(r, g, b)
+            if not (lo > 150 and hi - lo < 14) and not (lo > 236):
+                mp[xx, yy] = 255
+    mask = mask.filter(ImageFilter.MedianFilter(5))
     box = mask.getbbox() or (0, 0, flat.width, flat.height)
     crop = flat.crop(box)
     m = mask.crop(box)
