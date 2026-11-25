@@ -102,11 +102,17 @@ export async function traceShot({ lib, renderer, shot, cam, width, height, sampl
   // normals as Blender makes them: smooth, but split where faces meet at more than 35 deg. A CAD mesh shares a
   // normal across an edge, which tilts a whole flat face toward its neighbour: a flat chrome cap then mirrors the
   // reflector card above the camera instead of the dark room, and a painted face picks up a milky glare
-  const creased = new Map();
-  if (debug.crease !== false) for (const o of meshes) {
-    let g = creased.get(o.geometry.id);
-    if (!g) { try { g = toCreasedNormals(o.geometry, (debug.creaseDeg ?? 35) * Math.PI / 180); creased.set(o.geometry.id, g); madeGeo.push(g); } catch { g = o.geometry; } }
-    swapped.push([o, o.geometry]); o.geometry = g;
+  // Each part's placement is baked into its own copy of the geometry (and the mesh left at the origin): the tracer
+  // moved the points of a turned part but not its normals, so a chrome cap facing the camera faced the card above it
+  if (debug.bake !== false) for (const o of meshes) {
+    let g;
+    try {
+      g = o.geometry.clone().applyMatrix4(o.matrix);
+      if (debug.crease !== false) { const c2 = toCreasedNormals(g, (debug.creaseDeg ?? 35) * Math.PI / 180); g.dispose(); g = c2; }
+    } catch { continue; }
+    madeGeo.push(g);
+    swapped.push([o, o.geometry, o.matrix.clone()]);
+    o.geometry = g; o.matrix.identity(); o.matrixWorld.identity();
   }
   for (const o of meshes) {
     const m = studioMaterial(studio, o.material, o.userData.finish || "matte", o.userData.color);
@@ -223,7 +229,7 @@ export async function traceShot({ lib, renderer, shot, cam, width, height, sampl
     shot.remove(lights, floor);
     floor.geometry.dispose(); floorMat.dispose(); room.dispose();
     for (const m of made) m.dispose();
-    for (const [o, g] of swapped) o.geometry = g;
+    for (const [o, g, mx] of swapped) { o.geometry = g; o.matrix.copy(mx); o.matrixWorld.copy(mx); }
     for (const g of madeGeo) g.dispose();
   }
 }

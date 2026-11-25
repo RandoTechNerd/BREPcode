@@ -285,7 +285,9 @@ def render_shot(camFile, OUT):
         dict(name="key", toCam=0.5, side=-0.3, up=1.5, energy=700, w=1.8, h=1.2), dict(name="fill", toCam=1.2, side=0.9, up=0.9, energy=420, w=1.6, h=1.2),
         dict(name="strip", toCam=0.7, side=-1.3, up=0.7, energy=90, w=0.35, h=1.6), dict(name="card", toCam=1.6, side=0, up=1.0, energy=160, w=2.2, h=0.9),
         dict(name="rimL", toCam=-1.2, side=0.9, up=0.6, energy=300, w=0.4, h=1.4), dict(name="rimR", toCam=-1.2, side=-0.9, up=0.6, energy=260, w=0.4, h=1.4)]
+    only_ = [n for n in str(opt.get("lights", "")).split(",") if n]       # debug: --lights=key,card renders only those
     for L_ in RIG:
+        if only_ and L_["name"] not in only_: continue
         softbox(L_["name"], (camdir * L_["toCam"] + side * L_["side"] + Vector((0, 0, L_["up"])))[:], L_["energy"], (size * L_["w"], size * L_["h"]))
     world = bpy.data.worlds.new("w"); sc.world = world; world.use_nodes = True
     bg = next(n for n in world.node_tree.nodes if n.type == "BACKGROUND")
