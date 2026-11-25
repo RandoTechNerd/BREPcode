@@ -420,8 +420,11 @@ export function createAssemblyView(ctx) {
 
   function shotMaterial(mesh, preset, planes, layers = true) {
     const src = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-    const base = src?.color ? src.color.clone() : new THREE.Color(0x9fb4d6);
     const inst = partOf(mesh);
+    // the colour the code gave the part: the on-screen mesh can be repainted by a
+    // Material-panel preset of the same name as its finish ("petg", "pla")
+    let base = src?.color ? src.color.clone() : new THREE.Color(0x9fb4d6);
+    try { if (inst?.spec?.color != null) base = new THREE.Color(inst.spec.color); } catch { /* a colour three cannot read: keep the mesh's */ }
     const want = preset === "studio" ? (inst?.spec?.finish || "matte") : preset;
     const f = FINISHES[want] || FINISHES.matte;
     const color = f.color != null ? new THREE.Color(f.color).lerp(base, f.tint ?? 0) : base;
