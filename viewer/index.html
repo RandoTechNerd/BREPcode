@@ -19290,7 +19290,7 @@ ${joined}${SITE_TAIL}`), joined);
       left: { from: "left" }, back: { from: "iso-back" }, "back-right": { from: "iso-back-right" }, "back-left": { from: "iso-back" },
       top: { from: "top" }, low: { from: "low" }, exploded: { from: "iso", explode: 1 }, cutaway: { from: "iso", cutaway: true },
     };
-    async function makeShots({ shots = "studio", engine = "quick", width = 1600, height = 1200, backdrop = "studio", samples = 160,
+    async function makeShots({ shots = "studio", engine = "quick", width = 1600, height = 1200, backdrop = "studio", samples = 256,
       preset = "studio", layers = true } = {}) {
       if (!modelGroup.children.length) throw new Error("nothing on screen — build a model first");
       if (!["quick", "real", "glb"].includes(engine)) throw new Error("engine is quick, real or glb (cycles is the MCP shots tool)");

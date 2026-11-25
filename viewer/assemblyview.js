@@ -688,13 +688,13 @@ export function createAssemblyView(ctx) {
       shot.add(rig.group);
       const bgHex = sweep ? (backdrop === "dark" ? "#25282e" : backdrop === "blue" ? "#d3dcea" : backdrop === "studio" ? "#eceef1" : sweep[0]) : background;
       shot.background = new THREE.Color(bgHex);
+      // a studio floor in the backdrop's colour, big enough to run to the horizon (the soft shadow falls on it)
       const floorMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(bgHex), roughness: 1 });
-      floorMat.matte = true;          // the tracer's shadow catcher: the backdrop's colour, with the shadow on it
-      const fl = new THREE.Mesh(new THREE.PlaneGeometry(r * 30, r * 30), floorMat);
+      const fl = new THREE.Mesh(new THREE.PlaneGeometry(r * 200, r * 200), floorMat);
       fl.position.set(c.x, c.y, (wanted ? box.min.z : whole.min.z) - 0.02);
       shot.add(fl);
       const sky = new lib.GradientEquirectTexture();
-      sky.topColor.set(0xf2f3f5); sky.bottomColor.set(0x2a2c30); sky.exponent = 1.6; sky.update();
+      sky.topColor.set(0xf2f3f5); sky.bottomColor.set(new THREE.Color(bgHex).multiplyScalar(0.5)); sky.exponent = 1.6; sky.update();
       shot.environment = sky; shot.environmentIntensity = 0.6;
       let pt = null;
       try {
