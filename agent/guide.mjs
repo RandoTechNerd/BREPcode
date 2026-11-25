@@ -581,14 +581,19 @@ THE PARTS LIST comes from assembly() itself. Each part can say what it is:
 Name parts for what they are (extruder_motor, heat_sink, revo_nozzle, bowden_tube), one part per thing that has its own colour or material, and give every part of one bought item the same kit: name so the list reads as the shopping list it is. Hardware that comes many times is one part with count and place.
 
 HOW IT LOOKS is the finish, used by render's studio preset, and the colour:
-    aluminium, steel, metal, brass, copper     bare metals (the colour is the metal's own)
+    chrome, nickel                             mirror chrome (a funnel, a tap, a group head); nickel plating (magnets, fasteners)
+    aluminium, steel, metal, brass, copper     bare metals (the colour is the metal's own); brushed for brushed stainless
     anodised                                   coloured aluminium: black "#1c1d20", red "#b3261e", blue "#1f4fa8", gold "#b08d2e"
+    powder-coat, enamel                        a painted machine body in its colour (satin), or glossy paint and glaze
     black-oxide                                screws, shafts, hardened gears
-    plastic, matte, gloss                      moulded or printed parts in their colour
+    printed, pla, petg                         A 3D-PRINTED PART: its colour, with 0.2 mm layer lines drawn in the direction it prints
+    plastic, matte, gloss                      moulded parts in their colour (a fan, a switch, a handle)
     rubber, silicone                           belts, feet, a nozzle sock (often coloured)
-    ptfe                                       a milky translucent tube; clear for a window or a clear tube
+    ptfe, clear, glass                         a milky tube; a clear window; glass
     pcb                                        a circuit board, usually "#0d5a2b" or "#1a1a1a"
-A brass nozzle is brass, a heater block is aluminium or copper, a heat break is steel, a fan is black plastic with a rubbery hub label, a motor is black with a bare steel shaft and an aluminium flange, a linear rail is steel with a steel block and coloured end caps, an extrusion is clear or black anodised aluminium.`;
+A brass nozzle is brass, a heater block is aluminium or copper, a heat break is steel, a fan is black plastic with a rubbery hub label, a motor is black with a bare steel shaft and an aluminium flange, a linear rail is steel with a steel block and coloured end caps, an extrusion is clear or black anodised aluminium. Every part you print gets finish "printed" (or "pla", "petg"), so it reads as printed.
+
+PICTURES THAT SELL IT, even for a small part. The part alone on white says little; the part where it lives says everything. For the pictures (never in the file that is printed) put the part in a scene: what it fits or holds, drawn as context with its real finishes (the machine body in powder-coat, the chrome tool it holds, the bench under it), and show what the person cannot see in use: a section or an exploded shot, the magnets or inserts going in at the print pause, the underside. render takes backdrop: "studio" (a soft sweep) or "dark" (best for chrome and metal). A part that goes on sideways is posed with place, so its layer lines still run the way it prints. Keep the scene in a const SHOT switch at the bottom of a copy of the code, and hand over the print file without it.`;
 
 const SCREEN = `WHAT IS ON SCREEN decides how you change it. get_state tells you: read it before every request, because the user may have opened, dropped or typed something since you last looked.
 
