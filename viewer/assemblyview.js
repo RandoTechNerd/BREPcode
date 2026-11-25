@@ -56,6 +56,8 @@ const FINISHES = {
   tpu: { metalness: 0, roughness: 0.86, tint: 1, sheen: 0.45, sheenRoughness: 0.5, sheenTint: 0.35, layers: 0.2, layerDepth: 0.12 },
   glass: { metalness: 0, roughness: 0.02, tint: 1, transmission: 0.97, thickness: 3, ior: 1.52 },
   wood: { metalness: 0, roughness: 0.48, tint: 1, clearcoat: 0.3, clearcoatRoughness: 0.35, sheen: 0.25, sheenTint: 0.5 },   // oiled hardwood: a handle, a knob
+  // a lit indicator: its colour glows (a lamp under a switch that is on, an LED); give an unlit one gloss in a dark colour
+  lamp: { metalness: 0, roughness: 0.2, tint: 1, clearcoat: 0.6, emissive: 2.2 },
 };
 
 // Layer lines, drawn not modelled: the surface normal is bent across each 0.2 mm
@@ -453,6 +455,7 @@ export function createAssemblyView(ctx) {
       anisotropy: f.anisotropy && mesh.geometry?.attributes?.uv ? f.anisotropy : 0,
       envMapIntensity: f.env ?? 1,
       transparent: !!f.transmission,
+      emissive: f.emissive ? color : new THREE.Color(0), emissiveIntensity: f.emissive || 0,
       clippingPlanes: planes, clipIntersection: true, side: THREE.FrontSide,
     });
     if (f.layers && layers) {

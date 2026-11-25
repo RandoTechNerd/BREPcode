@@ -69,7 +69,7 @@ FINISH = {
     # clear parts: tinted by their colour, lightened so a dark "smoky" colour still lets the eye in
     "glass":       dict(transmission=1, roughness=0.02, ior=1.49, clear=True),
     "clear":       dict(transmission=1, roughness=0.03, ior=1.49, clear=True),
-    "lamp":        dict(roughness=0.2, emission=3.0),
+    "lamp":        dict(roughness=0.2, coat=0.6, coat_roughness=0.05, emission=6.0),
 }
 
 def srgb_to_linear(c):
