@@ -60,7 +60,7 @@ export function studioRoom(studio) {
 // a part's material as Blender makes it from its finish (keeping the surface texture maps the window gave it)
 export function studioMaterial(studio, src, finish, partColor) {
   const f = studio.finish?.[finish] || { roughness: 0.5 };
-  const m = new THREE.MeshPhysicalMaterial();
+  const m = new THREE.MeshPhysicalMaterial({ side: THREE.DoubleSide });   // Blender draws both sides: the inside of a basket is a wall, not a window
   let col = f.color ? new THREE.Color().setRGB(f.color[0], f.color[1], f.color[2]) : (partColor != null && partColor !== "" ? new THREE.Color(partColor) : src.color.clone());
   if (f.clear && Math.max(col.r, col.g, col.b) < 0.2) col = new THREE.Color().setRGB(...[col.r, col.g, col.b].map((v) => 0.25 + 0.75 * Math.sqrt(v)));
   m.color = col;
@@ -72,7 +72,9 @@ export function studioMaterial(studio, src, finish, partColor) {
   if (f.transmission) { m.transmission = f.transmission; m.ior = f.ior ?? 1.45; m.thickness = 2; m.transparent = true; }
   if (f.emission) { m.emissive = col.clone(); m.emissiveIntensity = f.emission; }
   // the finish's texture: the same maps as the window and the quick render
-  if (src.normalMap) { m.normalMap = src.normalMap; m.normalScale = src.normalScale.clone(); }
+  // (not under a clear coat: there the bump only sprinkles glints of the soft boxes over the paint, which Blender's
+  // fine coat does not)
+  if (src.normalMap && !f.coat) { m.normalMap = src.normalMap; m.normalScale = src.normalScale.clone(); }
   if (src.roughnessMap) { m.roughnessMap = src.roughnessMap; m.roughness = Math.min(1, m.roughness / 0.8); }
   if (src.map?.userData?.surfaceKind) m.map = src.map;
   return m;
@@ -176,8 +178,8 @@ export async function traceShot({ lib, renderer, shot, cam, width, height, sampl
       }
       return dst;
     };
-    const sm = blur(blur(ratio, true, 5), false, 5);
-    for (let p = 0; p < sm.length; p++) sm[p] = 1 - Math.max(0, Math.min(1, (1 - sm[p]) - 0.025) / 0.975);
+    const sm = blur(blur(ratio, true, 4), false, 4);
+    for (let p = 0; p < sm.length; p++) sm[p] = 1 - Math.max(0, Math.min(1, (1 - sm[p]) - 0.012) / 0.988);
     const out = document.createElement("canvas");
     out.width = width; out.height = height;
     const g = out.getContext("2d");
