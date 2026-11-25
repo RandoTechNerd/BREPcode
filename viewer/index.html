@@ -7022,6 +7022,9 @@
     let idleFrames = 0;
     window.brepscriptFrames = () => idleFrames;     // frames drawn so far (the idle check reads it)
 
+    // declared BEFORE the loop: the loop's first frame runs right here, and reading a let before its line
+    // stops the whole page script (the window then sat on "Warming up the geometry kernel" for ever)
+    let pathView = null;
     (function loop() {
       rawRAF(loop);
       if (camGlide && designUI?.sketching?.()) camGlide = null;   // a sketch squared the view on
@@ -7042,7 +7045,6 @@
     })();
 
     // Real light: the window path-traced (viewer/pathview.js), switched by the Real light box or live_view
-    let pathView = null;
     window.brepscriptPathView = async (want, opts = {}) => {
       if (!pathView) {
         const { createPathView } = await import("./pathview.js");
