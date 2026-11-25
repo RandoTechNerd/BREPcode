@@ -5448,7 +5448,7 @@
     import { initDesignShell } from "./design-shell.js";
     import { createHandleDots } from "./handle-dots.js";
     import { boxCornerText, numberFieldsFor, writeNumbers } from "./design-edit.js";
-    import { createAssemblyView } from "./assemblyview.js";
+    import { createAssemblyView, FINISH_TABLE } from "./assemblyview.js";
     import * as mgeom from "../src/measuregeom.js";
     import { fromOpenSCAD, looksLikeOpenSCAD, getWarnings, setPolygonOffsetter } from "../src/openscad.js";
     import { fromPython, looksLikePython } from "../src/py123d.js";
@@ -8130,6 +8130,29 @@
     // and it still travels into the exports and the parts list.
     function applyFinishTo(m, name) {
       if (!m?.userData?.fx) return;
+      // A product finish (chrome, nickel, powder-coat, printed...): the window
+      // shows it as the render will, in the part's own colour. Checked before
+      // the panel presets, whose "PETG" would repaint the part cyan.
+      const tf = FINISH_TABLE[String(name ?? "").trim().toLowerCase()];
+      if (tf) {
+        if (m.userData.codeColor == null) m.userData.codeColor = m.color.getHex();
+        const base = new THREE.Color(m.userData.codeColor);
+        m.color.copy(tf.color != null ? new THREE.Color(tf.color).lerp(base, tf.tint ?? 0) : base);
+        m.metalness = tf.metalness;
+        m.roughness = tf.roughness;
+        m.clearcoat = tf.clearcoat || 0;
+        m.clearcoatRoughness = tf.clearcoatRoughness ?? 0.1;
+        m.sheen = tf.sheen || 0;
+        m.transmission = tf.transmission || 0;
+        if (tf.transmission) { m.thickness = tf.thickness || 1; m.ior = tf.ior || 1.5; }
+        // metal and gloss ARE their reflections: without the room they render near black
+        if (tf.metalness > 0.5 || tf.clearcoat || tf.transmission) {
+          m.envMapIntensity = tf.env ?? (tf.metalness > 0.5 ? 1.8 : 1);
+          ensureEnv().then((t) => { m.envMap = t; m.needsUpdate = true; }).catch(() => {});
+        }
+        m.needsUpdate = true;
+        return;
+      }
       // A Material-panel preset is the other half of the answer: "the body is
       // balsa but the screws are titanium" names two presets, not two spools.
       // Presets are checked first because they are the plain-English words, and
