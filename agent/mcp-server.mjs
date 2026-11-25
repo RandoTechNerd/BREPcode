@@ -24,7 +24,7 @@ const NOT_RUNNING =
 // Builds are the slow part and they are the whole point, so the client-side
 // deadline has to be generous enough for a real one. It sits above the app's
 // own ceiling so the app's clearer message ("the app did not answer") wins.
-const LONG = new Set(["set_code", "edit_code", "build", "set_param", "save_stl", "catalog_find", "check_fit", "export_parts", "render", "drawing", "chat_wait", "import_file", "cancel"]);
+const LONG = new Set(["live_view", "set_code", "edit_code", "build", "set_param", "save_stl", "catalog_find", "check_fit", "export_parts", "render", "drawing", "chat_wait", "import_file", "cancel"]);
 
 function call(method, path, body) {
   return new Promise((resolve) => {
