@@ -4108,6 +4108,9 @@
         <label title="Draw measurement lines next to the model.">
           <input type="checkbox" id="dims" checked /> Dims
         </label>
+        <label title="Real light: the view path-traced, as the hero render is (soft shadows, true chrome). Uses the GPU while the picture refines, then rests; orbit restarts it.">
+          <input type="checkbox" id="traced" /> Real light
+        </label>
         <!-- Was a sentence: "off = auto-close brackets & quotes". It spent 96px
              of a crowded row explaining a checkbox that already has a tooltip.
              The glyph says the same thing to anyone who has met a code editor,
@@ -7033,9 +7036,25 @@
       sizeHandleDots?.();     // …and so do the selection's handle dots
       followDragPreview?.();  // edges and the selection outline track a dragged mesh
       ringRescale();          // so do the rotate gizmo's rings
+      // the path-traced view draws instead while it is on, and rests (draws nothing) once its picture is done
+      if (pathView?.on) { if (pathView.frame()) wake(120); return; }
       renderer.render(scene, camera);
     })();
 
+    // Real light: the window path-traced (viewer/pathview.js), switched by the Real light box or live_view
+    let pathView = null;
+    window.brepscriptPathView = async (want, opts = {}) => {
+      if (!pathView) {
+        const { createPathView } = await import("./pathview.js");
+        pathView = createPathView({ renderer, camera, modelGroup, getBackground: () => scene.background?.isColor ? scene.background.clone() : null });
+      }
+      const r = await pathView.set(!!want, opts);
+      wake(500);
+      const box = document.getElementById("traced"); if (box) box.checked = !!want;
+      return r;
+    };
+    document.getElementById("traced")?.addEventListener("change", (e) => { window.brepscriptPathView(e.target.checked).catch((err) => { e.target.checked = false; console.warn("path tracer:", err); }); });
+    window.brepscriptPathStatus = () => pathView ? pathView.status() : { on: false, status: "off", samples: 0 };
     let framedRadius = 0;
 
     // Distance at which a sphere of this radius fits, honouring whichever field of
@@ -33880,6 +33899,19 @@ ${SC.describeSelectionContext(anchor)}` : "");
         return { ok: true, name: safe, use: step ? `importedSolid(${JSON.stringify(safe)})` : `importedMesh(${JSON.stringify(safe)})`, ...(tris != null ? { triangles: tris } : {}),
           ...(safe !== asked ? { renamed: `${asked} was already imported with other contents, so this one is ${safe}: use that name in the code` } : {}),
           note: `On hand as ${safe}, in the file's own coordinates (not centred). Nothing is on screen until the code names it. ${step ? "importedSolid() is the file's exact solid: heavy for a file of many bodies, so for a bought part to look at and fit against, a mesh from inspect_file's export is lighter." : "Use it as a part's shape: move it with translate/rotate, give it a color and finish; it is cut and checked for fit like any other part."} It is held in memory only: after cancel or a restart of the app, import it again.` };
+      },
+      // the window's look: "real" path-traces it (the user sees what a hero render shows), "preview" is the normal view
+      async live_view({ mode = "real", samples = 600, wait = false } = {}) {
+        const r = await window.brepscriptPathView(mode === "real", { samples });
+        if (mode === "real" && wait) {
+          const t0 = performance.now();
+          while (performance.now() - t0 < 120000) {
+            const st = window.brepscriptPathStatus();
+            if (st.status === "done" || st.status === "nothing on screen") break;
+            await new Promise((res) => setTimeout(res, 250));
+          }
+        }
+        return { ok: true, ...window.brepscriptPathStatus(), note: mode === "real" ? "The window now shows real light. It refines for a few seconds, then rests; take a screenshot once status is done." : "Back to the normal view." };
       },
       async render(opts = {}) {
         const { action, savePath, ...o } = opts;

@@ -120,6 +120,7 @@ const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "c
   "params.js",
   // assembly() models: the Parts card, explode, check fit, export parts, product shot
   "assemblyview.js",
+  "pathview.js",
   // the Section view (lazy, from the Toolbox): the cut's lengths, angles and gaps
   "section.js",
   // click-a-strand shaving, loaded when the tool is first used
@@ -531,6 +532,9 @@ cpSync("node_modules/brep-io-kernel/LICENSE.md", join(OUT, "vendor/kernel/LICENS
 // The import map points "node:module" here. Without the file the map resolves
 // to a 404 and the kernel fails to load at all, so this is not optional.
 cpSync("viewer/vendor/kernel/node-module-shim.js", join(OUT, "vendor/kernel/node-module-shim.js"));
+// the path tracer for Real light (viewer/pathview.js), bundled with three-mesh-bvh, MIT
+mkdirSync(join(OUT, "vendor/pathtracer"), { recursive: true });
+for (const f of readdirSync("viewer/vendor/pathtracer")) cpSync(join("viewer/vendor/pathtracer", f), join(OUT, "vendor/pathtracer", f));
 
 // ---- the page's whole module graph, asked for in <head> ----------------
 // The main script's imports are a chain: the browser learns of a module's own
