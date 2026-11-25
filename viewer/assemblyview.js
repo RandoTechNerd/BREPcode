@@ -679,50 +679,28 @@ export function createAssemblyView(ctx) {
       glbOut = { glb: btoa(bin) };
     }
     if (engine === "real") {
-      // PATH-TRACED in the app (three-gpu-pathtracer, as the window's Real light): the studio's soft boxes, a floor
-      // that only catches the shadow, the sky in the chrome. A few seconds to a minute or two, by samples and size.
+      // PATH-TRACED in the app, made to match the Blender render: the same studio (viewer/studio.json), the same
+      // plain view, the shadow composited on the backdrop as Blender's shadow catcher does (viewer/studiotrace.js)
       const lib = await import("./vendor/pathtracer/pathtracer.js");
-      const { studioRig } = await import("./pathview.js");
-      const t0 = performance.now();
-      const rig = studioRig(wanted ? box : whole, cam.position);
-      shot.add(rig.group);
-      const bgHex = sweep ? (backdrop === "dark" ? "#25282e" : backdrop === "blue" ? "#d3dcea" : backdrop === "studio" ? "#eceef1" : sweep[0]) : background;
-      shot.background = new THREE.Color(bgHex);
-      // a studio floor in the backdrop's colour, big enough to run to the horizon (the soft shadow falls on it)
-      const floorMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(bgHex), roughness: 1 });
-      const fl = new THREE.Mesh(new THREE.PlaneGeometry(r * 200, r * 200), floorMat);
-      fl.position.set(c.x, c.y, (wanted ? box.min.z : whole.min.z) - 0.02);
-      shot.add(fl);
-      const sky = new lib.GradientEquirectTexture();
-      sky.topColor.set(0xf2f3f5); sky.bottomColor.set(new THREE.Color(bgHex).multiplyScalar(0.5)); sky.exponent = 1.6; sky.update();
-      shot.environment = sky; shot.environmentIntensity = 0.6;
-      let pt = null;
+      const { traceShot } = await import("./studiotrace.js");
+      // the backdrop behind, per pixel: white, or the sweep the quick render paints
+      const bc = document.createElement("canvas"); bc.width = width; bc.height = height;
+      const bg2 = bc.getContext("2d");
+      if (sweep) {
+        const grad = bg2.createRadialGradient(width * 0.5, height * 0.42, 0, width * 0.5, height * 0.5, Math.hypot(width, height) * 0.62);
+        grad.addColorStop(0, sweep[0]); grad.addColorStop(1, sweep[1]);
+        bg2.fillStyle = grad;
+      } else bg2.fillStyle = background;
+      bg2.fillRect(0, 0, width, height);
+      const BD = bg2.getImageData(0, 0, width, height).data;
       try {
-        renderer.setPixelRatio(1);
-        renderer.setSize(width, height, false);
-        renderer.toneMapping = THREE.ACESFilmicToneMapping;
-        renderer.toneMappingExposure = 1.0;
-        renderer.outputColorSpace = THREE.SRGBColorSpace;
-        pt = new lib.WebGLPathTracer(renderer);
-        pt.tiles.set(2, 2); pt.bounces = 8; pt.filterGlossyFactor = 0.5;
-        pt.dynamicLowRes = false; pt.minSamples = 0; pt.renderDelay = 0; pt.fadeDuration = 0; pt.renderToCanvas = true;
-        pt.setScene(shot, cam);
-        const want = Math.max(16, Math.min(4000, Number(samples) || 256));
-        while (pt.samples < want) {
-          pt.renderSample();
-          if (Math.floor(pt.samples) % 4 === 0) { onProgress?.(Math.floor(pt.samples), want); await new Promise((res) => setTimeout(res, 0)); }
-          if (performance.now() - t0 > 9 * 60 * 1000) break;      // the bridge waits 11 minutes: stop in time with what there is
-        }
-        const out = document.createElement("canvas");
-        out.width = width; out.height = height;
-        const g = out.getContext("2d");
-        g.drawImage(renderer.domElement, 0, 0, width, height);
-        const dataUrl = out.toDataURL("image/png");
-        return { ok: true, width, height, preset, engine: "real", samples: Math.floor(pt.samples), seconds: Math.round((performance.now() - t0) / 1000),
+        const t = await traceShot({ lib, renderer, shot, cam, width, height, samples, box: wanted ? box : whole,
+          floorZ: (wanted ? box.min.z : whole.min.z), backdrop: (x, y) => { const q = (y * width + x) * 4; return [BD[q], BD[q + 1], BD[q + 2]]; },
+          onProgress: (phase, n, of) => onProgress?.(n, of, phase) });
+        const dataUrl = t.canvas.toDataURL("image/png");
+        return { ok: true, width, height, preset, engine: "real", samples: t.samples, seconds: t.seconds,
           ...(sweep ? { backdrop } : {}), png: dataUrl.slice(dataUrl.indexOf(",") + 1), shotCamera, ...(glbOut || {}) };
       } finally {
-        pt?.dispose?.();
-        fl.geometry.dispose(); floorMat.dispose(); sky.dispose?.();
         for (const m of made) m.dispose();
         env.dispose(); pmrem.dispose(); room.dispose?.();
         renderer.dispose(); renderer.forceContextLoss();

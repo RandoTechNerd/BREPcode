@@ -139,6 +139,16 @@ def add_surface(m, b, finish, layer=None):
     # orange peel is IN the clear coat: the coat follows it
     if s and s[0] == "peel" and "Coat Normal" in b.inputs: L.new(bump.outputs["Normal"], b.inputs["Coat Normal"])
 
+# THE STUDIO, shared with the app's own path tracer: viewer/studio.json (lights, world, exposure, finishes). The
+# table above is the fallback for a copy of this script without the viewer folder beside it.
+STUDIO = {}
+try:
+    STUDIO = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "viewer", "studio.json"), encoding="utf8"))
+    for k_, v_ in STUDIO.get("finish", {}).items():
+        FINISH[k_] = {kk: (tuple(vv) if isinstance(vv, list) else vv) for kk, vv in v_.items()}
+except Exception as e_:
+    print("[blender-render] no viewer/studio.json, built-in studio:", e_)
+
 def srgb_to_linear(c):
     return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
 
@@ -271,14 +281,12 @@ def render_shot(camFile, OUT):
     # a product-photo rig (tuned against a studio product shot by compare-colors.py): a big overhead key a little in
     # front, a weak broad fill from the camera's side, a front-right strip, two rims behind; nothing low in front of the
     # subject, where a gloss black front would mirror it and go grey
-    softbox("key", (camdir * 0.5 - side * 0.3 + Vector((0, 0, 1.5)))[:], 700, (size * 1.8, size * 1.2))
-    softbox("fill", (camdir * 1.2 + side * 0.9 + Vector((0, 0, 0.9)))[:], 420, (size * 1.6, size * 1.2))
-    softbox("strip", (camdir * 0.7 - side * 1.3 + Vector((0, 0, 0.7)))[:], 90, (size * 0.35, size * 1.6))
-    # a reflector card above the camera: chrome mirrors it (a collar, a badge, an end cap read bright, as in a product
-    # shot); a vertical gloss-black face mirrors the camera's own height instead, so it stays dark
-    softbox("card", (camdir * 1.6 + Vector((0, 0, 1.0)))[:], 160, (size * 2.2, size * 0.9))
-    softbox("rimL", (-camdir * 1.2 + side * 0.9 + Vector((0, 0, 0.6)))[:], 300, (size * 0.4, size * 1.4))
-    softbox("rimR", (-camdir * 1.2 - side * 0.9 + Vector((0, 0, 0.6)))[:], 260, (size * 0.4, size * 1.4))
+    RIG = STUDIO.get("lights") or [
+        dict(name="key", toCam=0.5, side=-0.3, up=1.5, energy=700, w=1.8, h=1.2), dict(name="fill", toCam=1.2, side=0.9, up=0.9, energy=420, w=1.6, h=1.2),
+        dict(name="strip", toCam=0.7, side=-1.3, up=0.7, energy=90, w=0.35, h=1.6), dict(name="card", toCam=1.6, side=0, up=1.0, energy=160, w=2.2, h=0.9),
+        dict(name="rimL", toCam=-1.2, side=0.9, up=0.6, energy=300, w=0.4, h=1.4), dict(name="rimR", toCam=-1.2, side=-0.9, up=0.6, energy=260, w=0.4, h=1.4)]
+    for L_ in RIG:
+        softbox(L_["name"], (camdir * L_["toCam"] + side * L_["side"] + Vector((0, 0, L_["up"])))[:], L_["energy"], (size * L_["w"], size * L_["h"]))
     world = bpy.data.worlds.new("w"); sc.world = world; world.use_nodes = True
     bg = next(n for n in world.node_tree.nodes if n.type == "BACKGROUND")
     # a vertical gradient (darker below the horizon) so chrome reads as chrome, not as white
@@ -286,10 +294,11 @@ def render_shot(camFile, OUT):
     ramp = world.node_tree.nodes.new("ShaderNodeValToRGB")
     world.node_tree.links.new(tc.outputs["Generated"], sep.inputs[0])
     world.node_tree.links.new(sep.outputs["Z"], ramp.inputs["Fac"])
-    ramp.color_ramp.elements[0].position = 0.42; ramp.color_ramp.elements[0].color = (0.02, 0.02, 0.022, 1)
-    ramp.color_ramp.elements[1].position = 0.62; ramp.color_ramp.elements[1].color = (0.8, 0.81, 0.83, 1)
+    W_ = STUDIO.get("world", {})
+    ramp.color_ramp.elements[0].position = W_.get("from", 0.42); ramp.color_ramp.elements[0].color = (*W_.get("below", (0.02, 0.02, 0.022)), 1)
+    ramp.color_ramp.elements[1].position = W_.get("to", 0.62); ramp.color_ramp.elements[1].color = (*W_.get("above", (0.8, 0.81, 0.83)), 1)
     world.node_tree.links.new(ramp.outputs["Color"], bg.inputs["Color"])
-    bg.inputs["Strength"].default_value = float(opt.get("world", 0.3))
+    bg.inputs["Strength"].default_value = float(opt.get("world", STUDIO.get("world", {}).get("strength", 0.3)))
 
     # ---- render
     sc.render.engine = "CYCLES"
@@ -321,7 +330,7 @@ def render_shot(camFile, OUT):
     # Standard keeps a product's saturated colours (AgX rolls a bright red off to salmon); --view=agx for scenes with
     # hot highlights
     vs.view_transform = "Standard" if str(opt.get("view", "standard")).lower() == "standard" or "AgX" not in looks else "AgX"
-    vs.exposure = float(opt.get("exposure", -2.6))
+    vs.exposure = float(opt.get("exposure", STUDIO.get("exposure", -2.6)))
     sc.render.image_settings.file_format = "PNG"
     sc.render.image_settings.color_mode = "RGBA"
     tmp = OUT[:-4] + "-alpha.png"
