@@ -51,6 +51,9 @@ const FINISHES = {
   printed: { metalness: 0, roughness: 0.48, tint: 1, sheen: 0.25, layers: 0.2 },
   pla: { metalness: 0, roughness: 0.42, tint: 1, sheen: 0.25, layers: 0.2 },
   petg: { metalness: 0, roughness: 0.25, tint: 1, clearcoat: 0.35, layers: 0.2 },
+  // TPU: a printed rubber. Matte, with the soft bloom a rubbery surface has at grazing angles (sheen), a touch of
+  // depth in the colour, and its layer lines softer than a rigid print's
+  tpu: { metalness: 0, roughness: 0.82, tint: 1, sheen: 0.85, sheenRoughness: 0.45, layers: 0.2, layerDepth: 0.12 },
   glass: { metalness: 0, roughness: 0.02, tint: 1, transmission: 0.97, thickness: 3, ior: 1.52 },
 };
 
@@ -58,21 +61,22 @@ const FINISHES = {
 // bead in the direction the part prints (its print pose), so a printed part reads
 // as printed without a single extra triangle. They fade out where a layer is
 // smaller than a pixel instead of shimmering.
-function withLayerLines(mat, turn, layer) {
+function withLayerLines(mat, turn, layer, depth = 0.22) {
   mat.onBeforeCompile = (sh) => {
     sh.uniforms.uTurn = { value: turn };
     sh.uniforms.uLayer = { value: layer };
+    sh.uniforms.uDepth = { value: depth };
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nuniform mat4 uTurn;\nvarying float vLayerZ;")
       .replace("#include <project_vertex>", "#include <project_vertex>\nvLayerZ = (uTurn * modelMatrix * vec4(transformed, 1.0)).z;");
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform float uLayer;\nvarying float vLayerZ;")
+      .replace("#include <common>", "#include <common>\nuniform float uLayer;\nuniform float uDepth;\nvarying float vLayerZ;")
       .replace("#include <normal_fragment_maps>", `#include <normal_fragment_maps>
       {
         float t = vLayerZ / uLayer;
         float fade = clamp(1.6 - fwidth(t) * 3.0, 0.0, 1.0);
         float x = fract(t) * 2.0 - 1.0;
-        float h = uLayer * 0.22 * sqrt(max(1.0 - x * x, 0.0)) * fade;
+        float h = uLayer * uDepth * sqrt(max(1.0 - x * x, 0.0)) * fade;
         vec3 sp = -vViewPosition;
         vec3 sx = dFdx(sp), sy = dFdy(sp);
         float dhx = dFdx(h), dhy = dFdy(h);
@@ -441,7 +445,7 @@ export function createAssemblyView(ctx) {
     const color = f.color != null ? new THREE.Color(f.color).lerp(base, f.tint ?? 0) : base;
     const mat = new THREE.MeshPhysicalMaterial({
       color, metalness: f.metalness, roughness: f.roughness, clearcoat: f.clearcoat || 0, clearcoatRoughness: f.clearcoatRoughness ?? 0.1,
-      sheen: f.sheen || 0, sheenColor: new THREE.Color(0xffffff), sheenRoughness: 0.6,
+      sheen: f.sheen || 0, sheenColor: new THREE.Color(0xffffff), sheenRoughness: f.sheenRoughness ?? 0.6,
       transmission: f.transmission || 0, thickness: f.thickness || 0, ior: f.ior || 1.5,
       // brushed streaks need surface directions (UVs) a CAD mesh does not carry: without them they render black
       anisotropy: f.anisotropy && mesh.geometry?.attributes?.uv ? f.anisotropy : 0,
@@ -458,7 +462,7 @@ export function createAssemblyView(ctx) {
           turn = printMatrix(inst.spec?.print ?? "asis", W).multiply(W.clone().invert());
         }
       } catch { turn = new THREE.Matrix4(); }
-      withLayerLines(mat, turn, f.layers);
+      withLayerLines(mat, turn, f.layers, f.layerDepth ?? 0.22);
     }
     return mat;
   }

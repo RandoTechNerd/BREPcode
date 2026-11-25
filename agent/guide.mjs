@@ -586,7 +586,7 @@ HOW IT LOOKS is the finish, used by render's studio preset, and the colour:
     anodised                                   coloured aluminium: black "#1c1d20", red "#b3261e", blue "#1f4fa8", gold "#b08d2e"
     powder-coat, enamel                        a painted machine body in its colour (satin), or glossy paint and glaze
     black-oxide                                screws, shafts, hardened gears
-    printed, pla, petg                         A 3D-PRINTED PART: its colour, with 0.2 mm layer lines drawn in the direction it prints
+    printed, pla, petg, tpu                    A 3D-PRINTED PART: its colour, with 0.2 mm layer lines drawn in the direction it prints (tpu: printed rubber, matte with a soft sheen)
     plastic, matte, gloss                      moulded parts in their colour (a fan, a switch, a handle)
     rubber, silicone                           belts, feet, a nozzle sock (often coloured)
     ptfe, clear, glass                         a milky tube; a clear window; glass
