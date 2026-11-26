@@ -107,7 +107,7 @@ FINISH = {
 FOOD = {
     "roast":   dict(cvar=(0.03, 0.7), cvar2=(0.12, 0.35), up=0.5, ao=0.75, bump=[(0.22, 10, 0.55), (0.06, 4, 1.2), (1.4, 5, 0.08)], blister=(0.35, 0.35),
                     rvar=(0.14, 0.62), coatvar=(0.15, 0.85),
-                    speck=[(0.22, 0.09, (0.012, 0.008, 0.005)), (0.16, 0.085, (0.028, 0.03, 0.008)), (0.11, 0.07, (0.05, 0.04, 0.01)), (0.06, 0.08, (0.09, 0.03, 0.006))]),
+                    speck=[(0.3, 0.05, (0.02, 0.012, 0.006)), (0.22, 0.045, (0.04, 0.035, 0.01)), (0.15, 0.04, (0.07, 0.035, 0.01))], speck_keep=0.62, speck_alpha=0.55),
     "oak":     dict(cvar=(0.004, 0.25), up=0.0, ao=0.0, grain=True, bump=[(1.2, 3, 0.02)], rvar=(0.35, 0.6)),
     "pastry":  dict(cvar=(0.05, 0.45), up=0.35, ao=0.4, bump=[(0.35, 8, 0.25), (0.08, 2, 0.3)], rvar=(0.45, 0.75)),
     "custard": dict(cvar=(0.02, 0.18), up=0.0, ao=0.25, bump=[(0.4, 4, 0.02)], rvar=(0.26, 0.42), speck=(0.6, 0.06, (0.08, 0.03, 0.01))),
@@ -189,14 +189,14 @@ def add_food(m, b, kind):
         rc = N.new("ShaderNodeSeparateColor"); L.new(v.outputs["Color"], rc.inputs[0])
         size_ = math_("MULTIPLY", math_("MULTIPLY_ADD", rc.outputs[1], 1.4, 0.3), sz)
         mask = math_("LESS_THAN", v.outputs["Distance"], size_)
-        mask = math_("MULTIPLY", mask, math_("GREATER_THAN", rc.outputs[0], 0.45))
+        mask = math_("MULTIPLY", mask, math_("GREATER_THAN", rc.outputs[0], F.get("speck_keep", 0.45)))
         # and they gather in drifts, more where the seasoning was rubbed on top
         mask = math_("MULTIPLY", mask, math_("GREATER_THAN", noise(0.015, 3), 0.42))
         if F.get("up"):
             sepu = N.new("ShaderNodeSeparateXYZ"); L.new(geo.outputs["Normal"], sepu.inputs[0])
             mask = math_("MULTIPLY", mask, math_("GREATER_THAN", sepu.outputs["Z"], -0.2))
         mix = N.new("ShaderNodeMix"); mix.data_type = "RGBA"
-        L.new(mask, mix.inputs["Factor"]); L.new(col, mix.inputs["A"]); mix.inputs["B"].default_value = (*sc_col, 1)
+        L.new(math_("MULTIPLY", mask, F.get("speck_alpha", 1.0)), mix.inputs["Factor"]); L.new(col, mix.inputs["A"]); mix.inputs["B"].default_value = (*sc_col, 1)
         col = mix.outputs["Result"]
     L.new(col, b.inputs["Base Color"])
     if "Subsurface Color" in b.inputs: L.new(col, b.inputs["Subsurface Color"])
@@ -366,6 +366,9 @@ def make_material(name, finish, color, layer=None):
 bpy.ops.wm.read_factory_settings(use_empty=True)
 sc = bpy.context.scene
 bpy.ops.import_scene.gltf(filepath=GLB)
+# --extra=a.glb,b.glb: more parts exported from the same model frame (a variant's extra pieces), rendered with it
+for x_ in [x_ for x_ in str(opt.get("extra", "")).split(",") if x_]:
+    bpy.ops.import_scene.gltf(filepath=os.path.abspath(x_))
 # the GLB is millimetres, Z up; the importer turned it Y-up -> Z-up: undo that and scale to metres
 root = bpy.data.objects.new("brepcode", None)
 sc.collection.objects.link(root)

@@ -331,7 +331,9 @@ if (CENTERPIECE) {
   parts["sign letters"] = { shape: group(
     at([0, CY - 1, TOP + 160], rotate([90, 0, 0], text({ text: "RandoTechNerd", size: 50, height: 6 }))),
     at([0, CY - 1, TOP + 85], rotate([90, 0, 0], text({ text: "ThanksGiving", size: 58, height: 6 })))), color: "#d8b25a", finish: "brass" };
-  parts["sign pumpkins"] = { shape: group(...[[-250, 22], [-150, 18], [150, 20], [255, 24]].map(([x, r]) => at([x, CY - 70, TOP - r * 0.06], pumpkin(r)))), color: "#d9772b", finish: "rind" };
+  const SIGN_PUMPKINS = [[-372, CY - 30, 46], [378, CY - 24, 40]];
+  parts["sign pumpkins"] = { shape: group(...SIGN_PUMPKINS.map(([x, y, r]) => at([x, y, TOP - r * 0.06], turnZ(17, pumpkin(r))))), color: "#d46d24", finish: "rind" };
+  parts["sign pumpkin stems"] = { shape: group(...SIGN_PUMPKINS.map(([x, y, r]) => at([x, y, TOP + r * 1.02], tube([[0, 0, -6], [1, 1, 8], [6, 4, 16]], { r: [r * 0.12, r * 0.09, r * 0.07] })))), color: "#6b5a3a", finish: "papery" };
 }
 pumpkinBodies.forEach((p, i) => { parts[`pumpkin ${i + 1}`] = { shape: p.s, color: p.c, finish: "rind" }; });
 planks.forEach((p, i) => { parts[`oak plank ${i + 1}`] = { shape: p.s, color: p.c, finish: "oak" }; });
