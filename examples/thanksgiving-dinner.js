@@ -170,7 +170,7 @@ for (let i = 0; i < 9; i++) mashBalls.push([72 * Math.cos(i * 40 * deg), 72 * Ma
 for (let i = 0; i < 7; i++) mashBalls.push([52 * Math.cos((i * 51 + 20) * deg), 52 * Math.sin((i * 51 + 20) * deg), 82, 38]);
 for (let t = 0; t < 1; t += 0.06) { const a = t * 720 * deg, r = 58 * (1 - t); mashBalls.push([r * Math.cos(a), r * Math.sin(a), 98 + 26 * t, 26 - 16 * t]); }
 for (let i = 0; i < 14; i++) { const a = R(0, 360) * deg, r = R(70, 98); mashBalls.push([r * Math.cos(a), r * Math.sin(a), R(82, 92), R(10, 16)]); }
-const mash = at([MASH[0], MASH[1], TOP], blob(mashBalls, { k: 14 }));
+const mash = at([MASH[0], MASH[1], TOP], blob(mashBalls, { k: 14, res: 120 }));
 const mashZ = (r) => TOP + 134 - 0.0035 * r * r;
 const butter = at([MASH[0] - 8, MASH[1] + 6, mashZ(0) + 1], rotate([7, -5, 24], fillet(2.5, cube([32, 32, 10], { center: true }))));
 const chives = [];
@@ -300,7 +300,7 @@ const parts = {
   "beans 3": { shape: beansAt(beanShades[2]), color: "#376c25", finish: "veg" },
   almonds: { shape: beansAt(almonds), color: "#d9b47e", finish: "nut" },
   "cranberry bowl": { shape: cranBowl, color: "#f4f0e8", finish: "ceramic" },
-  "cranberry sauce": { shape: cranSauce, color: "#6a0a17", finish: "jelly" },
+  "cranberry sauce": { shape: cranSauce, color: "#a3142a", finish: "berry" },
   cranberries: { shape: group(...berries), color: "#8e1024", finish: "berry" },
   napkin: { shape: napkin, color: "#5a2b48", finish: "linen" },
   "knife blade": { shape: knifeAt(group(blade, bolster)), color: "#c9ccd0", finish: "steel" },
