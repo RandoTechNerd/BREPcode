@@ -326,11 +326,13 @@ const parts = {
 if (CENTERPIECE) {
   // a walnut plaque standing at the back of the table, brass letters, a bed of mini pumpkins and leaves at its foot
   const CY = 860;
-  parts["sign plaque"] = { shape: at([-300, CY, TOP + 20], fillet(6, cube([600, 26, 190]))), color: "#4a2c1a", finish: "wood" };
+  const LIFT = 150;   // the plaque stands on two posts, so its letters clear the wine glasses
+  parts["sign plaque"] = { shape: at([-300, CY, TOP + LIFT], fillet(6, cube([600, 26, 190]))), color: "#4a2c1a", finish: "wood" };
+  parts["sign posts"] = { shape: group(...[-230, 230].map((x) => at([x - 14, CY + 2, TOP + 15], fillet(4, cube([28, 22, LIFT + 20]))))), color: "#3b2314", finish: "wood" };
   parts["sign base"] = { shape: at([-330, CY - 30, TOP], fillet(5, cube([660, 86, 22]))), color: "#3b2314", finish: "wood" };
   parts["sign letters"] = { shape: group(
-    at([0, CY - 1, TOP + 160], rotate([90, 0, 0], text({ text: "RandoTechNerd", size: 50, height: 6 }))),
-    at([0, CY - 1, TOP + 85], rotate([90, 0, 0], text({ text: "ThanksGiving", size: 58, height: 6 })))), color: "#d8b25a", finish: "brass" };
+    at([0, CY - 1, TOP + LIFT + 140], rotate([90, 0, 0], text({ text: "RandoTechNerd", size: 50, height: 6 }))),
+    at([0, CY - 1, TOP + LIFT + 65], rotate([90, 0, 0], text({ text: "ThanksGiving", size: 58, height: 6 })))), color: "#d8b25a", finish: "brass" };
   const SIGN_PUMPKINS = [[-372, CY - 30, 46], [378, CY - 24, 40]];
   parts["sign pumpkins"] = { shape: group(...SIGN_PUMPKINS.map(([x, y, r]) => at([x, y, TOP - r * 0.06], turnZ(17, pumpkin(r))))), color: "#d46d24", finish: "rind" };
   parts["sign pumpkin stems"] = { shape: group(...SIGN_PUMPKINS.map(([x, y, r]) => at([x, y, TOP + r * 1.02], tube([[0, 0, -6], [1, 1, 8], [6, 4, 16]], { r: [r * 0.12, r * 0.09, r * 0.07] })))), color: "#6b5a3a", finish: "papery" };
