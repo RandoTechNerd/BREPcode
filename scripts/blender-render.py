@@ -71,7 +71,168 @@ FINISH = {
     "glass":       dict(transmission=1, roughness=0.02, ior=1.49, clear=True),
     "clear":       dict(transmission=1, roughness=0.03, ior=1.49, clear=True),
     "lamp":        dict(roughness=0.2, coat=0.6, coat_roughness=0.05, emission=6.0),
+    # ---- food and the table it sits on: light goes INTO food (subsurface), and its colour is never one flat value.
+    # ss = subsurface weight, ss_radius = how far each of r, g, b travels (relative), ss_scale = that distance in metres.
+    # food = the procedural look in FOOD below (colour variation, browning, bump, specks)
+    "roast":       dict(roughness=0.34, coat=0.55, coat_roughness=0.18, ss=0.22, ss_radius=(1.0, 0.42, 0.18), ss_scale=0.004, food="roast"),
+    "pastry":      dict(roughness=0.62, ss=0.18, ss_radius=(1.0, 0.6, 0.3), ss_scale=0.002, food="pastry"),
+    "custard":     dict(roughness=0.32, coat=0.25, coat_roughness=0.3, ss=0.45, ss_radius=(1.0, 0.45, 0.2), ss_scale=0.004, food="custard"),
+    "mash":        dict(roughness=0.48, ss=0.55, ss_radius=(1.0, 0.85, 0.55), ss_scale=0.005, food="mash"),
+    "cream":       dict(roughness=0.42, ss=0.7, ss_radius=(1.0, 0.95, 0.85), ss_scale=0.005, food="cream"),
+    "butter":      dict(roughness=0.16, coat=0.4, coat_roughness=0.1, ss=0.6, ss_radius=(1.0, 0.85, 0.4), ss_scale=0.004, food="smooth"),
+    "gravy":       dict(roughness=0.07, coat=0.6, coat_roughness=0.04, ss=0.15, ss_radius=(1.0, 0.5, 0.25), ss_scale=0.002, food="gravy"),
+    "veg":         dict(roughness=0.24, coat=0.45, coat_roughness=0.12, ss=0.3, ss_radius=(0.5, 1.0, 0.3), ss_scale=0.003, food="veg"),
+    "herb":        dict(roughness=0.42, sheen=0.3, ss=0.25, ss_radius=(0.5, 1.0, 0.3), ss_scale=0.001, food="herb"),
+    "berry":       dict(roughness=0.08, coat=0.8, coat_roughness=0.04, ss=0.6, ss_radius=(1.0, 0.2, 0.15), ss_scale=0.004, food="smooth"),
+    "jelly":       dict(roughness=0.06, coat=0.6, coat_roughness=0.03, transmission=0.35, ior=1.36, ss=0.5, ss_radius=(1.0, 0.15, 0.12), ss_scale=0.006, food="gravy"),
+    "papery":      dict(roughness=0.55, sheen=0.4, ss=0.45, ss_radius=(1.0, 0.9, 0.7), ss_scale=0.002, food="papery"),
+    "rind":        dict(roughness=0.3, coat=0.4, coat_roughness=0.2, ss=0.3, ss_radius=(1.0, 0.8, 0.3), ss_scale=0.002, food="rind"),
+    "nut":         dict(roughness=0.5, ss=0.2, ss_radius=(1.0, 0.7, 0.4), ss_scale=0.002, food="pastry"),
+    "ceramic":     dict(roughness=0.07, coat=1.0, coat_roughness=0.03, ss=0.08, ss_radius=(1.0, 1.0, 1.0), ss_scale=0.002, food="glaze"),
+    "linen":       dict(roughness=0.88, sheen=0.7, food="linen"),
+    "wine":        dict(transmission=1, roughness=0.02, ior=1.34, clear=True),
+    "oak":         dict(roughness=0.45, coat=0.35, coat_roughness=0.25, food="oak"),
+    # a grape's skin: deep colour, the light glowing red through it, and the dusty bloom over it
+    "grape":       dict(roughness=0.38, sheen=0.5, coat=0.3, coat_roughness=0.35, ss=0.5, ss_radius=(1.0, 0.25, 0.3), ss_scale=0.005, food="smooth"),
 }
+
+# ---- the food looks: every number in millimetres of the model
+#   cvar  (noise scale /mm, amount): the colour wanders lighter/darker across the surface
+#   up    how much darker faces that look UP get (the oven browns the top first)
+#   ao    how much darker the creases get (fat and juice pool there; the oven's heat does not reach)
+#   bump  [(noise scale /mm, detail, height mm)]: added together
+#   blister (voronoi scale /mm, height mm): the little pits and blisters of a roasted skin
+#   rvar  (lo, hi): roughness wanders between these with the colour noise (glistening and dry patches)
+#   speck (voronoi scale /mm, size 0..1, (r, g, b) linear): spice, pepper, toasted flecks
+FOOD = {
+    "roast":   dict(cvar=(0.03, 0.7), cvar2=(0.12, 0.35), up=0.5, ao=0.75, bump=[(0.22, 10, 0.55), (0.06, 4, 1.2), (1.4, 5, 0.08)], blister=(0.35, 0.35),
+                    rvar=(0.14, 0.62), coatvar=(0.15, 0.85),
+                    speck=[(0.14, 0.1, (0.02, 0.01, 0.004)), (0.075, 0.14, (0.035, 0.05, 0.012)), (0.05, 0.1, (0.1, 0.035, 0.008))]),
+    "oak":     dict(cvar=(0.004, 0.25), up=0.0, ao=0.0, grain=True, bump=[(1.2, 3, 0.02)], rvar=(0.35, 0.6)),
+    "pastry":  dict(cvar=(0.05, 0.45), up=0.35, ao=0.4, bump=[(0.35, 8, 0.25), (0.08, 2, 0.3)], rvar=(0.45, 0.75)),
+    "custard": dict(cvar=(0.02, 0.18), up=0.0, ao=0.25, bump=[(0.4, 4, 0.02)], rvar=(0.26, 0.42), speck=(0.6, 0.06, (0.08, 0.03, 0.01))),
+    "mash":    dict(cvar=(0.04, 0.12), up=0.0, ao=0.35, bump=[(0.35, 7, 0.12), (1.5, 3, 0.03)], rvar=(0.35, 0.6)),
+    "cream":   dict(cvar=(0.05, 0.04), up=0.0, ao=0.25, bump=[(0.8, 4, 0.02)], rvar=(0.35, 0.5)),
+    "smooth":  dict(cvar=(0.05, 0.08), up=0.0, ao=0.2, bump=[(0.5, 3, 0.01)], rvar=None),
+    "gravy":   dict(cvar=(0.03, 0.15), up=0.0, ao=0.3, bump=[(0.06, 2, 0.04)], rvar=None, speck=(0.4, 0.04, (0.03, 0.012, 0.004))),
+    "veg":     dict(cvar=(0.06, 0.3), up=0.0, ao=0.45, bump=[(0.6, 5, 0.03)], rvar=(0.16, 0.38)),
+    "herb":    dict(cvar=(0.15, 0.3), up=0.0, ao=0.3, bump=[(1.5, 4, 0.02)], rvar=(0.35, 0.55)),
+    "papery":  dict(cvar=(0.15, 0.25), up=0.0, ao=0.3, bump=[(2.0, 6, 0.03), (0.3, 3, 0.05)], rvar=(0.45, 0.7)),
+    "rind":    dict(cvar=(0.1, 0.12), up=0.0, ao=0.2, bump=[(1.4, 3, 0.04)], blister=(1.2, 0.03), rvar=(0.22, 0.4)),
+    "glaze":   dict(cvar=(0.02, 0.02), up=0.0, ao=0.0, bump=[(0.05, 2, 0.02)], rvar=None),
+    "linen":   dict(cvar=(0.08, 0.12), up=0.0, ao=0.0, bump=[(0.6, 4, 0.03)], weave=1.4, rvar=None),
+}
+
+def add_food(m, b, kind):
+    """A food or fabric look, as Cycles nodes on world-millimetre coordinates"""
+    F = FOOD[kind]; nt = m.node_tree; N = nt.nodes; L = nt.links
+    geo = N.new("ShaderNodeNewGeometry")
+    mm = N.new("ShaderNodeVectorMath"); mm.operation = "SCALE"; mm.inputs["Scale"].default_value = 1000.0
+    L.new(geo.outputs["Position"], mm.inputs[0])
+    def noise(scale, detail, rough=0.55):
+        t = N.new("ShaderNodeTexNoise"); t.inputs["Scale"].default_value = scale; t.inputs["Detail"].default_value = detail
+        if "Roughness" in t.inputs: t.inputs["Roughness"].default_value = rough
+        L.new(mm.outputs[0], t.inputs["Vector"]); return t.outputs["Fac"]
+    def math_(op, a, bv=None, c=None):
+        n = N.new("ShaderNodeMath"); n.operation = op
+        for i, v in enumerate((a, bv, c)):
+            if v is None: continue
+            if isinstance(v, (int, float)): n.inputs[i].default_value = v
+            else: L.new(v, n.inputs[i])
+        return n.outputs[0]
+    base = tuple(b.inputs["Base Color"].default_value[:3])
+    # colour: a light/dark wander, darker on the tops, darker in the creases
+    cs, ca = F["cvar"]
+    cn = noise(cs, 4)
+    shade = math_("MULTIPLY_ADD", math_("SUBTRACT", cn, 0.5), ca * 2, 1.0)          # 1 +- amount
+    if F.get("cvar2"):
+        cs2, ca2 = F["cvar2"]
+        shade = math_("MULTIPLY", shade, math_("MULTIPLY_ADD", math_("SUBTRACT", noise(cs2, 6), 0.5), ca2 * 2, 1.0))
+    if F.get("grain"):
+        # wood along X: growth rings (distorted bands) and fine pores streaked along the grain
+        st = N.new("ShaderNodeVectorMath"); st.operation = "MULTIPLY"; st.inputs[1].default_value = (0.08, 1.0, 1.0)
+        L.new(mm.outputs[0], st.inputs[0])
+        w = N.new("ShaderNodeTexWave"); w.wave_type = "BANDS"; w.bands_direction = "Y"
+        w.inputs["Scale"].default_value = 0.03; w.inputs["Distortion"].default_value = 9.0; w.inputs["Detail"].default_value = 5
+        if "Detail Scale" in w.inputs: w.inputs["Detail Scale"].default_value = 1.5
+        L.new(st.outputs[0], w.inputs["Vector"])
+        rings = math_("POWER", w.outputs["Fac"], 2.5)
+        shade = math_("MULTIPLY", shade, math_("MULTIPLY_ADD", rings, -0.45, 1.15))
+        pst = N.new("ShaderNodeVectorMath"); pst.operation = "MULTIPLY"; pst.inputs[1].default_value = (0.04, 2.2, 2.2)
+        L.new(mm.outputs[0], pst.inputs[0])
+        pn = N.new("ShaderNodeTexNoise"); pn.inputs["Scale"].default_value = 1.0; pn.inputs["Detail"].default_value = 6
+        L.new(pst.outputs[0], pn.inputs["Vector"])
+        pores = math_("GREATER_THAN", pn.outputs["Fac"], 0.62)
+        shade = math_("MULTIPLY", shade, math_("MULTIPLY_ADD", pores, -0.25, 1.0))
+        F = dict(F); F["_grainh"] = (rings, pores)
+    if F.get("up"):
+        sep = N.new("ShaderNodeSeparateXYZ"); L.new(geo.outputs["Normal"], sep.inputs[0])
+        upf = math_("MAXIMUM", sep.outputs["Z"], 0.0)
+        shade = math_("MULTIPLY", shade, math_("MULTIPLY_ADD", upf, -F["up"], 1.0))
+    if F.get("ao"):
+        ao = N.new("ShaderNodeAmbientOcclusion"); ao.inputs["Distance"].default_value = 0.025; ao.samples = 8
+        shade = math_("MULTIPLY", shade, math_("MULTIPLY_ADD", ao.outputs["AO"], F["ao"], 1 - F["ao"]))
+    # darker is also more saturated in food (caramel, not grey): raise the colour to a power instead of scaling it
+    pw = math_("DIVIDE", 1.0, math_("MAXIMUM", shade, 0.05))
+    comb = N.new("ShaderNodeCombineXYZ")
+    for i, ch in enumerate(("X", "Y", "Z")):
+        L.new(math_("POWER", max(base[i], 1e-4), pw), comb.inputs[ch])
+    col = comb.outputs[0]
+    specks = F.get("speck") or []
+    if specks and not isinstance(specks, list): specks = [specks]
+    for j, (sc_, sz, sc_col) in enumerate(specks):
+        v = N.new("ShaderNodeTexVoronoi"); v.inputs["Scale"].default_value = sc_
+        if "Randomness" in v.inputs: v.inputs["Randomness"].default_value = 1.0
+        off = N.new("ShaderNodeVectorMath"); off.operation = "ADD"; off.inputs[1].default_value = (17.3 * j, 5.1 * j, 9.7 * j)
+        L.new(mm.outputs[0], off.inputs[0]); L.new(off.outputs[0], v.inputs["Vector"])
+        # not every cell gets a fleck, and each one its own size: seasoning, not polka dots
+        rc = N.new("ShaderNodeSeparateColor"); L.new(v.outputs["Color"], rc.inputs[0])
+        size_ = math_("MULTIPLY", math_("MULTIPLY_ADD", rc.outputs[1], 1.4, 0.3), sz)
+        mask = math_("LESS_THAN", v.outputs["Distance"], size_)
+        mask = math_("MULTIPLY", mask, math_("GREATER_THAN", rc.outputs[0], 0.45))
+        # and they gather in drifts, more where the seasoning was rubbed on top
+        mask = math_("MULTIPLY", mask, math_("GREATER_THAN", noise(0.015, 3), 0.42))
+        if F.get("up"):
+            sepu = N.new("ShaderNodeSeparateXYZ"); L.new(geo.outputs["Normal"], sepu.inputs[0])
+            mask = math_("MULTIPLY", mask, math_("GREATER_THAN", sepu.outputs["Z"], -0.2))
+        mix = N.new("ShaderNodeMix"); mix.data_type = "RGBA"
+        L.new(mask, mix.inputs["Factor"]); L.new(col, mix.inputs["A"]); mix.inputs["B"].default_value = (*sc_col, 1)
+        col = mix.outputs["Result"]
+    L.new(col, b.inputs["Base Color"])
+    if "Subsurface Color" in b.inputs: L.new(col, b.inputs["Subsurface Color"])
+    if F.get("rvar"):
+        lo_, hi_ = F["rvar"]
+        mr = N.new("ShaderNodeMapRange"); mr.inputs["To Min"].default_value = lo_; mr.inputs["To Max"].default_value = hi_
+        L.new(noise(cs * 2.3, 3), mr.inputs["Value"]); L.new(mr.outputs["Result"], b.inputs["Roughness"])
+    if F.get("coatvar") and "Coat Weight" in b.inputs:
+        lo_, hi_ = F["coatvar"]
+        mc = N.new("ShaderNodeMapRange"); mc.inputs["To Min"].default_value = lo_; mc.inputs["To Max"].default_value = hi_
+        L.new(noise(cs * 1.7, 4), mc.inputs["Value"]); L.new(mc.outputs["Result"], b.inputs["Coat Weight"])
+    # relief, in mm, then to metres for the bump node
+    h = None
+    if F.get("_grainh"):
+        rings, pores = F["_grainh"]
+        h = math_("ADD", math_("MULTIPLY", rings, 0.04), math_("MULTIPLY", pores, -0.05))
+    for (s, d, amp) in F.get("bump", []):
+        t = math_("MULTIPLY", noise(s, d), amp)
+        h = t if h is None else math_("ADD", h, t)
+    if F.get("blister"):
+        s, amp = F["blister"]
+        v = N.new("ShaderNodeTexVoronoi"); v.inputs["Scale"].default_value = s; L.new(mm.outputs[0], v.inputs["Vector"])
+        t = math_("MULTIPLY", math_("POWER", v.outputs["Distance"], 0.5), amp)
+        h = t if h is None else math_("ADD", h, t)
+    if F.get("weave"):
+        k = F["weave"]
+        for axis in ("X", "Y"):
+            w = N.new("ShaderNodeTexWave"); w.wave_type = "BANDS"; w.bands_direction = axis
+            w.inputs["Scale"].default_value = k; w.inputs["Distortion"].default_value = 0.4
+            L.new(mm.outputs[0], w.inputs["Vector"])
+            t = math_("MULTIPLY", w.outputs["Fac"], 0.06)
+            h = t if h is None else math_("ADD", h, t)
+    if h is not None:
+        bump = N.new("ShaderNodeBump"); bump.inputs["Strength"].default_value = 1.0; bump.inputs["Distance"].default_value = 0.001
+        L.new(h, bump.inputs["Height"]); L.new(bump.outputs["Normal"], b.inputs["Normal"])
+        if "Coat Normal" in b.inputs and F is not FOOD.get("glaze"): L.new(bump.outputs["Normal"], b.inputs["Coat Normal"])
 
 # ---- the surfaces: the fine texture of each finish, the same kinds and sizes as viewer/surface.js (SURFACE there).
 # kind, the size of one feature in mm, and the bump height in metres for depth 0.3 (scaled by the finish's depth)
@@ -188,6 +349,14 @@ def make_material(name, finish, color, layer=None):
     if "emission" in f:
         set_in(b, ["Emission Color", "Emission"], (*col, 1))
         set_in(b, ["Emission Strength"], f["emission"])
+    if "ss" in f:
+        set_in(b, ["Subsurface Weight", "Subsurface"], f["ss"])
+        set_in(b, ["Subsurface Radius"], f.get("ss_radius", (1.0, 0.5, 0.25)))
+        set_in(b, ["Subsurface Scale"], f.get("ss_scale", 0.003))
+    if f.get("food") and "nosurface" not in opt:
+        try: add_food(m, b, f["food"])
+        except Exception as e: print("[blender-render] food look skipped:", finish, e)
+        return m
     if "nosurface" not in opt:
         try: add_surface(m, b, finish, layer)
         except Exception as e: print("[blender-render] surface skipped:", finish, e)
@@ -285,10 +454,25 @@ def render_shot(camFile, OUT):
         dict(name="key", toCam=0.5, side=-0.3, up=1.5, energy=700, w=1.8, h=1.2), dict(name="fill", toCam=1.2, side=0.9, up=0.9, energy=420, w=1.6, h=1.2),
         dict(name="strip", toCam=0.7, side=-1.3, up=0.7, energy=90, w=0.35, h=1.6), dict(name="card", toCam=1.6, side=0, up=1.0, energy=160, w=2.2, h=0.9),
         dict(name="rimL", toCam=-1.2, side=0.9, up=0.6, energy=300, w=0.4, h=1.4), dict(name="rimR", toCam=-1.2, side=-0.9, up=0.6, energy=260, w=0.4, h=1.4)]
+    if opt.get("rig") == "food":
+        # food photography: a big warm window BEHIND and to one side (it rakes across the food, so every glaze,
+        # crust and drop of fat catches a highlight and throws a soft shadow toward the camera), a weak cool fill
+        # from the front so the shadows keep their colour, a warm kicker on the other side, a soft lift from above
+        RIG = [dict(name="window", toCam=-0.75, side=0.85, up=0.95, energy=1100, w=1.4, h=1.0, color=(1.0, 0.88, 0.74)),
+               dict(name="fill", toCam=1.3, side=-0.5, up=0.7, energy=160, w=1.6, h=1.2, color=(0.92, 0.95, 1.0)),
+               dict(name="kicker", toCam=-0.9, side=-0.9, up=0.45, energy=260, w=0.5, h=1.0, color=(1.0, 0.8, 0.6)),
+               dict(name="top", toCam=0.1, side=0.2, up=1.6, energy=260, w=1.2, h=1.2, color=(1.0, 0.95, 0.9))]
     only_ = [n for n in str(opt.get("lights", "")).split(",") if n]       # debug: --lights=key,card renders only those
     for L_ in RIG:
         if only_ and L_["name"] not in only_: continue
-        softbox(L_["name"], (camdir * L_["toCam"] + side * L_["side"] + Vector((0, 0, L_["up"])))[:], L_["energy"], (size * L_["w"], size * L_["h"]))
+        softbox(L_["name"], (camdir * L_["toCam"] + side * L_["side"] + Vector((0, 0, L_["up"])))[:], L_["energy"], (size * L_["w"], size * L_["h"]),
+                tuple(L_.get("color", (1, 1, 1))))
+    if "dof" in opt:
+        # depth of field, focused on the camera's target (or --focus=x,y,z in model mm)
+        camd.dof.use_dof = True
+        fp = Vector([float(v) for v in str(opt["focus"]).split(",")]) * 0.001 if "focus" in opt else t
+        camd.dof.focus_distance = (fp - p).length
+        camd.dof.aperture_fstop = float(opt["dof"]) if opt["dof"] is not True else 2.8
     world = bpy.data.worlds.new("w"); sc.world = world; world.use_nodes = True
     bg = next(n for n in world.node_tree.nodes if n.type == "BACKGROUND")
     # a vertical gradient (darker below the horizon) so chrome reads as chrome, not as white

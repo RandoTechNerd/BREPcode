@@ -59,6 +59,27 @@ const FINISHES = {
   wood: { metalness: 0, roughness: 0.48, tint: 1, clearcoat: 0.3, clearcoatRoughness: 0.35, sheen: 0.25, sheenTint: 0.5 },   // oiled hardwood: a handle, a knob
   // a lit indicator: its colour glows (a lamp under a switch that is on, an LED); give an unlit one gloss in a dark colour
   lamp: { metalness: 0, roughness: 0.2, tint: 1, clearcoat: 0.6, emissive: 2.2 },
+  // food and the table it sits on (Blender Cycles gives these subsurface light, browning and relief: FOOD in
+  // scripts/blender-render.py); here, the nearest plain look
+  roast: { metalness: 0, roughness: 0.35, tint: 1, clearcoat: 0.55, clearcoatRoughness: 0.2, sheen: 0.2, sheenTint: 0.6 },
+  pastry: { metalness: 0, roughness: 0.65, tint: 1, sheen: 0.2, sheenTint: 0.6 },
+  custard: { metalness: 0, roughness: 0.35, tint: 1, clearcoat: 0.25, clearcoatRoughness: 0.3 },
+  mash: { metalness: 0, roughness: 0.5, tint: 1, sheen: 0.3, sheenTint: 0.8 },
+  cream: { metalness: 0, roughness: 0.45, tint: 1, sheen: 0.3, sheenTint: 0.9 },
+  butter: { metalness: 0, roughness: 0.18, tint: 1, clearcoat: 0.4 },
+  gravy: { metalness: 0, roughness: 0.08, tint: 1, clearcoat: 0.6, clearcoatRoughness: 0.04 },
+  veg: { metalness: 0, roughness: 0.26, tint: 1, clearcoat: 0.45, clearcoatRoughness: 0.12 },
+  herb: { metalness: 0, roughness: 0.45, tint: 1, sheen: 0.3 },
+  berry: { metalness: 0, roughness: 0.08, tint: 1, clearcoat: 0.8 },
+  jelly: { metalness: 0, roughness: 0.06, tint: 1, clearcoat: 0.6, transmission: 0.3, thickness: 6, ior: 1.36 },
+  papery: { metalness: 0, roughness: 0.55, tint: 1, sheen: 0.4 },
+  rind: { metalness: 0, roughness: 0.3, tint: 1, clearcoat: 0.4, clearcoatRoughness: 0.2 },
+  nut: { metalness: 0, roughness: 0.5, tint: 1 },
+  ceramic: { metalness: 0, roughness: 0.08, tint: 1, clearcoat: 1, clearcoatRoughness: 0.03 },
+  linen: { metalness: 0, roughness: 0.9, tint: 1, sheen: 0.7, sheenRoughness: 0.6, sheenTint: 0.4 },
+  wine: { metalness: 0, roughness: 0.02, tint: 1, transmission: 0.9, thickness: 20, ior: 1.34 },
+  oak: { metalness: 0, roughness: 0.45, tint: 1, clearcoat: 0.35, clearcoatRoughness: 0.25, sheen: 0.2, sheenTint: 0.5 },
+  grape: { metalness: 0, roughness: 0.38, tint: 1, sheen: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.35 },
 };
 
 // Layer lines, drawn not modelled: the surface normal is bent across each 0.2 mm
