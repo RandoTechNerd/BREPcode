@@ -324,18 +324,78 @@ const parts = {
   "plaid cream": { shape: plaidCream, color: "#efe6d2", finish: "linen" },
 };
 if (CENTERPIECE) {
-  // a walnut plaque standing at the back of the table, brass letters, a bed of mini pumpkins and leaves at its foot
-  const CY = 860;
-  const LIFT = 150;   // the plaque stands on two posts, so its letters clear the wine glasses
-  parts["sign plaque"] = { shape: at([-300, CY, TOP + LIFT], fillet(6, cube([600, 26, 190]))), color: "#4a2c1a", finish: "wood" };
-  parts["sign posts"] = { shape: group(...[-230, 230].map((x) => at([x - 14, CY + 2, TOP + 15], fillet(4, cube([28, 22, LIFT + 20]))))), color: "#3b2314", finish: "wood" };
-  parts["sign base"] = { shape: at([-330, CY - 30, TOP], fillet(5, cube([660, 86, 22]))), color: "#3b2314", finish: "wood" };
-  parts["sign letters"] = { shape: group(
-    at([0, CY - 1, TOP + LIFT + 140], rotate([90, 0, 0], text({ text: "RandoTechNerd", size: 50, height: 6 }))),
-    at([0, CY - 1, TOP + LIFT + 65], rotate([90, 0, 0], text({ text: "ThanksGiving", size: 58, height: 6 })))), color: "#d8b25a", finish: "brass" };
-  const SIGN_PUMPKINS = [[-372, CY - 30, 46], [378, CY - 24, 40]];
-  parts["sign pumpkins"] = { shape: group(...SIGN_PUMPKINS.map(([x, y, r]) => at([x, y, TOP - r * 0.06], turnZ(17, pumpkin(r))))), color: "#d46d24", finish: "rind" };
-  parts["sign pumpkin stems"] = { shape: group(...SIGN_PUMPKINS.map(([x, y, r]) => at([x, y, TOP + r * 1.02], tube([[0, 0, -6], [1, 1, 8], [6, 4, 16]], { r: [r * 0.12, r * 0.09, r * 0.07] })))), color: "#6b5a3a", finish: "papery" };
+  // a rustic plank crate at the back of the table, the RandoTechNerd logo and name painted on its front,
+  // spilling over with orange ranunculus, white pumpkins, eucalyptus, broad leaves, dried leaves and pale berries.
+  // Every part is named "cp ..." so ONLY = "cp " builds the centerpiece alone (the render adds it to the spread).
+  const CX = -10, CY = 880, CW = 560, CD = 180, CH = 150, WT = 14, PH = 48, GAP = 3;
+  const y0 = CY - CD / 2, ZT = TOP + CH;   // the crate's front face, the top of its walls
+  const rows = [0, 1, 2].map((i) => TOP + i * (PH + GAP));
+  parts["cp crate"] = { shape: group(
+    ...rows.flatMap((z) => [
+      at([CX - CW / 2, y0, z], fillet(2.5, cube([CW, WT, PH]))),
+      at([CX - CW / 2, y0 + CD - WT, z], fillet(2.5, cube([CW, WT, PH]))),
+      at([CX - CW / 2, y0 + WT, z], fillet(2.5, cube([WT, CD - 2 * WT, PH]))),
+      at([CX + CW / 2 - WT, y0 + WT, z], fillet(2.5, cube([WT, CD - 2 * WT, PH])))]),
+    at([CX - CW / 2 + 4, y0 + 4, TOP], cube([CW - 8, CD - 8, 10])),
+    at([CX - CW / 2 + 6, y0 + WT - 2, TOP], cube([CW - 12, CD - 2 * WT + 4, CH - 4]))), color: "#7a4c2c", finish: "wood" };
+  parts["cp moss"] = { shape: at([CX - CW / 2 + WT, y0 + WT, ZT - 6], cube([CW - 2 * WT, CD - 2 * WT, 8])), color: "#3d4a2a", finish: "herb" };
+
+  // ---- the painted front: logo disc on the left, the name and a small "ThanksGiving" with leaf sprigs on the right
+  const LR = 56, LX = CX - CW / 2 + 34 + LR, LZ = TOP + CH / 2;
+  const front = (x, z, s) => at([x, y0 + 0.4, z], rotate([90, 0, 0], s));
+  parts["cp logo"] = { shape: front(LX, LZ, cylinder({ r: LR, h: 1.6 })), color: "#1d4a5c", finish: "matte" };
+  const TX = (LX + LR + 18 + CX + CW / 2 - 22) / 2;
+  const paintLeaf = (x, z, a, l = 9) => at([x, y0 - 0.1, z], rotate([0, a, 0], ellipsoid(l, 0.9, l * 0.38)));
+  const sprigPaint = (x, z, dir) => group(at([x, y0 - 0.1, z], rotate([0, 0, 0], scale([dir, 1, 1], at([0, 0, -0.9], cube([46, 1.4, 1.8]))))),
+    ...[0, 1, 2, 3].flatMap((i) => [paintLeaf(x + dir * (10 + i * 10), z + 5, dir * -35, 7 - i * 0.6), paintLeaf(x + dir * (10 + i * 10), z - 5, dir * 35, 7 - i * 0.6)]));
+  parts["cp paint"] = { shape: group(
+    front(LX, LZ, difference(cylinder({ r: LR + 5.5, h: 1.2 }), at([0, 0, -1], cylinder({ r: LR + 2, h: 4 })))),
+    front(TX, TOP + 80, text({ text: "RandoTechNerd", size: 38, height: 1.2 })),
+    front(TX, TOP + 36, text({ text: "ThanksGiving", size: 22, height: 1.2 })),
+    sprigPaint(TX - 92, TOP + 44, -1), sprigPaint(TX + 92, TOP + 44, 1)), color: "#f3ecdf", finish: "matte" };
+
+  // ---- ranunculus: rings of cupped petals, tight in the middle, opening outward
+  const flower = (r) => group(ellipsoid(r * 0.16, r * 0.16, r * 0.2), ...[0, 1, 2, 3].flatMap((k) => {
+    const n = 6 + 3 * k, rr = r * (0.08 + 0.18 * k), tilt = 10 + 19 * k, a = r * (0.24 + 0.07 * k), b = r * (0.2 + 0.08 * k);
+    return Array.from({ length: n }, (_, i) => turnZ(i * 360 / n + k * 17, at([rr, 0, r * (0.12 - 0.07 * k)], rotate([0, tilt, 0], at([0, 0, a * 0.75], ellipsoid(1.5, b, a))))));
+  }));
+  const FLOWERS = [[-175, -18, 30, 46, 0], [45, -32, 34, 48, 40], [208, 8, 38, 42, 80], [-62, 42, 48, 40, 20], [128, 50, 52, 36, 60]];
+  parts["cp flowers"] = { shape: group(...FLOWERS.map(([x, y, z, r, a]) => at([CX + x, CY + y, ZT + z], rotate([26, 0, a], flower(r))))), color: "#e5642c", finish: "papery" };
+  parts["cp flower hearts"] = { shape: group(...FLOWERS.map(([x, y, z, r]) => at([CX + x, CY + y - r * 0.08, ZT + z + r * 0.18], ellipsoid(r * 0.09, r * 0.09, r * 0.06)))), color: "#7a8a3a", finish: "herb" };
+
+  // ---- pumpkins in the arrangement: two white, one small orange
+  const CP_PUMPKINS = [[-58, -22, 52, "#eee6d0"], [118, -44, 42, "#ebe2c8"], [-246, 22, 36, "#d8752b"], [262, 30, 30, "#c9a24a"]];
+  CP_PUMPKINS.forEach(([x, y, r, c], i) => { parts[`cp pumpkin ${i + 1}`] = { shape: at([CX + x, CY + y, ZT - r * 0.32], turnZ(R(0, 36), pumpkin(r))), color: c, finish: "rind" }; });
+  parts["cp pumpkin stems"] = { shape: group(...CP_PUMPKINS.map(([x, y, r]) => at([CX + x, CY + y, ZT + r * 0.7], tube([[0, 0, -6], [1, 1, 8], [6, 4, 16]], { r: [r * 0.12, r * 0.09, r * 0.07] })))), color: "#6b5a3a", finish: "papery" };
+
+  // ---- leaves: broad green ones and dried ones drooping over the rim, eucalyptus sprays standing up out of it
+  const leafAt = (x, y, z, dir, droop, l, w) => at([CX + x, CY + y, z], turnZ(dir, rotate([0, droop, 0], at([l * 0.85, 0, 0], ellipsoid(l, w, 1.6)))));
+  const rim = [];
+  for (let x = -250; x <= 250; x += 46) { rim.push([x + R(-10, 10), -CD / 2 + 10, -90 + R(-30, 30)]); rim.push([x + R(-10, 10), CD / 2 - 10, 90 + R(-30, 30)]); }
+  for (const s of [-1, 1]) for (const y of [-50, 0, 50]) rim.push([s * (CW / 2 - 12), y + R(-10, 10), (s > 0 ? 0 : 180) + R(-30, 30)]);
+  // over the front and sides the leaves lean out and only just tip down; along the back they stand up as a green backdrop
+  const rimLeaf = ([x, y, d]) => y > 0 ? leafAt(x, y, ZT + R(4, 14), d, R(-62, -38), R(32, 44), R(13, 17)) : leafAt(x, y, ZT + R(4, 12), d, R(8, 26), R(22, 30), R(10, 13));
+  // filler: leaves tucked between the flowers so no bare floor shows
+  const fill = Array.from({ length: 46 }, () => leafAt(R(-250, 250), R(-70, 70), ZT + R(2, 26), R(0, 360), R(-55, 10), R(18, 30), R(9, 13)));
+  parts["cp leaves"] = { shape: group(...rim.map(rimLeaf), ...fill.slice(0, 23)), color: "#4b6a39", finish: "herb" };
+  parts["cp leaves light"] = { shape: group(...fill.slice(23)), color: "#6f8a4a", finish: "herb" };
+  const dried = [[-120, -CD / 2 + 8], [10, -CD / 2 + 6], [170, -CD / 2 + 8], [250, -40], [-262, -30], [-20, CD / 2 - 8]];
+  parts["cp dried leaves"] = { shape: group(...dried.map(([x, y]) => leafAt(x, y, ZT + 4, Math.atan2(y, x) / deg + R(-20, 20), R(40, 62), R(24, 30), R(13, 17)))), color: "#b47c34", finish: "papery" };
+  const euc = [];
+  for (let i = 0; i < 11; i++) {
+    const x = R(-240, 240), y = R(-60, 60), dir = Math.atan2(y, x) / deg + R(-25, 25), up = R(35, 70), len = R(90, 140);
+    const sp = (t) => [CX + x + Math.cos(dir * deg) * Math.cos(up * deg) * len * t, CY + y + Math.sin(dir * deg) * Math.cos(up * deg) * len * t, ZT + 4 + Math.sin(up * deg) * len * t - 30 * t * t];
+    euc.push({ stem: tube([sp(0), sp(0.5), sp(1)], { r: [1.4, 1.1, 0.8] }), discs: [0.3, 0.45, 0.6, 0.72, 0.84, 0.95].map((t, j) => at(sp(t), rotate([R(-50, 50), R(-50, 50), j * 70], ellipsoid(13 - t * 5, 13 - t * 5, 1.1)))) });
+  }
+  parts["cp eucalyptus"] = { shape: group(...euc.flatMap((e) => e.discs)), color: "#8ba491", finish: "herb" };
+  parts["cp twigs"] = { shape: group(...euc.map((e) => e.stem)), color: "#4a3626", finish: "papery" };
+  const berryClusters = [[-120, 30, 34], [15, 45, 40], [180, -30, 30], [-225, -40, 22], [255, 40, 34]];
+  parts["cp berries"] = { shape: group(...berryClusters.flatMap(([x, y, z]) => Array.from({ length: 11 }, () => at([CX + x + R(-16, 16), CY + y + R(-14, 14), ZT + z + R(-10, 14)], sphere({ r: R(4.2, 6.2) }))))), color: "#ddd5c4", finish: "rind" };
+
+  // the wine glasses move out to the sides so the crate's front reads (the render hides the spread's own glasses)
+  const CP_GLASSES = [[-430, 640], [560, 470]];
+  parts["cp glasses"] = { shape: group(...CP_GLASSES.map(([x, y]) => at([x, y, TOP], glassShape))), color: "#ffffff", finish: "glass" };
+  parts["cp wine"] = { shape: group(...CP_GLASSES.map(([x, y]) => at([x, y, TOP], wineShape))), color: "#5c0a16", finish: "wine" };
 }
 pumpkinBodies.forEach((p, i) => { parts[`pumpkin ${i + 1}`] = { shape: p.s, color: p.c, finish: "rind" }; });
 planks.forEach((p, i) => { parts[`oak plank ${i + 1}`] = { shape: p.s, color: p.c, finish: "oak" }; });

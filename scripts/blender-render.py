@@ -403,6 +403,36 @@ for o in sc.objects:
     for c in o.bound_box:
         w = o.matrix_world @ Vector(c)
         lo = Vector(map(min, lo, w)); hi = Vector(map(max, hi, w))
+# --hide=a,b: leave out the parts with these names (a variant that moves them supplies its own through --extra)
+hide_ = [n for n in str(opt.get("hide", "")).split(",") if n]
+for o in [o for o in sc.objects if o.type == "MESH" and str(o.get("part", "")) in hide_]:
+    bpy.data.objects.remove(o, do_unlink=True)
+# --decal=part:image.png[;part2:image2.png]: print the picture across the part's front (it faces -Y in the model),
+# stretched over the part's width (X) and height (Z): a painted logo on a crate, a label on a jar
+for spec in [s for s in str(opt.get("decal", "")).split(";") if ":" in s]:
+    pname, ipath = spec.split(":", 1)
+    objs = [o for o in sc.objects if o.type == "MESH" and str(o.get("part", "")) == pname]
+    if not objs: print("[blender-render] decal: no part", pname); continue
+    dlo = Vector((1e9, 1e9, 1e9)); dhi = Vector((-1e9, -1e9, -1e9))
+    for o in objs:
+        for c in o.bound_box:
+            w = o.matrix_world @ Vector(c); dlo = Vector(map(min, dlo, w)); dhi = Vector(map(max, dhi, w))
+    m = bpy.data.materials.new(f"decal:{pname}"); m.use_nodes = True
+    nt = m.node_tree; b = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    set_in(b, ["Roughness"], 0.55)
+    geo = nt.nodes.new("ShaderNodeNewGeometry"); sep = nt.nodes.new("ShaderNodeSeparateXYZ")
+    nt.links.new(geo.outputs["Position"], sep.inputs[0])
+    def span(out, a, b_):
+        sub = nt.nodes.new("ShaderNodeMath"); sub.operation = "SUBTRACT"; sub.inputs[1].default_value = a
+        nt.links.new(out, sub.inputs[0])
+        div = nt.nodes.new("ShaderNodeMath"); div.operation = "DIVIDE"; div.inputs[1].default_value = max(b_ - a, 1e-6)
+        nt.links.new(sub.outputs[0], div.inputs[0]); return div.outputs[0]
+    comb = nt.nodes.new("ShaderNodeCombineXYZ")
+    nt.links.new(span(sep.outputs["X"], dlo.x, dhi.x), comb.inputs[0])
+    nt.links.new(span(sep.outputs["Z"], dlo.z, dhi.z), comb.inputs[1])
+    tex = nt.nodes.new("ShaderNodeTexImage"); tex.image = bpy.data.images.load(os.path.abspath(ipath)); tex.extension = "EXTEND"
+    nt.links.new(comb.outputs[0], tex.inputs["Vector"]); nt.links.new(tex.outputs["Color"], b.inputs["Base Color"])
+    for o in objs: o.data.materials.clear(); o.data.materials.append(m)
 centre = (lo + hi) / 2
 size = max((hi - lo).length, 0.05)
 print(f"[blender-render] {len(cache)} materials, scene {tuple(round(v, 3) for v in (hi - lo))} m")
