@@ -392,6 +392,11 @@ for o in sc.objects:
     # a printed part's layer lines: which way is up in its print pose (the render tool's GLB extras)
     lu = o.get("layerUp") or o.data.get("layerUp")
     layer = (tuple(float(v) for v in lu), float(o.get("layerOff", 0) or 0), float(o.get("layerH", 0.2) or 0.2)) if lu else None
+    # a part with a decal (assembly decal:) came with its picture and UVs: keep the imported textured material
+    if (o.get("decal") or o.data.get("decal")) and o.data.materials and o.data.materials[0] and o.data.materials[0].node_tree \
+            and any(n.type == "TEX_IMAGE" for n in o.data.materials[0].node_tree.nodes):
+        for p in o.data.polygons: p.use_smooth = True
+        continue
     key = (finish, tuple(round(c, 4) for c in color), layer)
     if key not in cache: cache[key] = make_material(o.name, finish, color, layer)
     o.data.materials.clear(); o.data.materials.append(cache[key])

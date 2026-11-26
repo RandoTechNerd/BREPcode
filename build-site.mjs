@@ -438,6 +438,7 @@ cpSync("viewer/fonts", join(OUT, "fonts"), { recursive: true });
 cpSync("viewer/breppy", join(OUT, "breppy"), { recursive: true });
 cpSync("viewer/shelf", join(OUT, "shelf"), { recursive: true });
 cpSync("viewer/fit", join(OUT, "fit"), { recursive: true });          // the fit card the Fit chip offers (.3mf)      // the shelves' line drawings (tools/shelf-art.mjs)
+cpSync("viewer/decals", join(OUT, "decals"), { recursive: true });   // pictures parts can wear: assembly({ part: { decal: "rtn-logo.jpg" } })
 for (const f of ["favicon.svg", "favicon.png", "apple-touch-icon.png"]) {
   cpSync(`viewer/${f}`, join(OUT, f));
 }

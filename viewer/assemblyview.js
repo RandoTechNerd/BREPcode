@@ -214,7 +214,41 @@ export function createAssemblyView(ctx) {
     }
     centres = boxes.map((b) => (b.isEmpty() ? null : b.getCenter(new THREE.Vector3())));
     mid = all.isEmpty() ? new THREE.Vector3() : all.getCenter(new THREE.Vector3());
+    applyDecals();
     applyExplode();
+  }
+
+  // ---- decals: a part's picture, printed across its front (-Y face), stretched over its X width and Z height
+  const decalTex = new Map();
+  function decalTexture(src) {
+    let t = decalTex.get(src);
+    if (!t) {
+      const url = /^(data:|https?:|blob:|app:|file:)/.test(src) || src.startsWith("/") ? src : `decals/${src.replace(/^\.?\/?(decals\/)?/, "")}`;
+      t = new THREE.TextureLoader().load(url, () => ctx.onChange?.(), undefined, () => console.warn("decal: cannot load", url));
+      t.colorSpace = THREE.SRGBColorSpace;
+      t.anisotropy = 8;
+      decalTex.set(src, t);
+    }
+    return t;
+  }
+  function decalMaterial(mesh, src) {
+    const g = mesh.geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    const b = g.boundingBox, pos = g.attributes.position;
+    const w = Math.max(b.max.x - b.min.x, 1e-6), h = Math.max(b.max.z - b.min.z, 1e-6);
+    const uv = new Float32Array(pos.count * 2);
+    for (let i = 0; i < pos.count; i++) { uv[2 * i] = (pos.getX(i) - b.min.x) / w; uv[2 * i + 1] = (pos.getZ(i) - b.min.z) / h; }
+    g.setAttribute("uv", new THREE.BufferAttribute(uv, 2));
+    const mat = new THREE.MeshStandardMaterial({ map: decalTexture(src), roughness: 0.6, metalness: 0 });
+    mat.userData.decal = src;
+    return mat;
+  }
+  function applyDecals() {
+    for (const m of modelGroup.children) {
+      const src = m.isMesh && m.geometry ? partOf(m)?.spec?.decal : null;
+      if (!src || m.material?.userData?.decal === src) continue;
+      m.material = decalMaterial(m, src);
+    }
   }
 
   function explodeOffset(k, t) {
@@ -469,6 +503,11 @@ export function createAssemblyView(ctx) {
     const want = preset === "studio" ? (inst?.spec?.finish || "matte") : preset;
     const f = FINISHES[want] || FINISHES.matte;
     const color = f.color != null ? new THREE.Color(f.color).lerp(base, f.tint ?? 0) : base;
+    if (inst?.spec?.decal && mesh.geometry?.attributes?.uv) {
+      const dm = new THREE.MeshPhysicalMaterial({ map: decalTexture(inst.spec.decal), roughness: 0.6, clippingPlanes: planes, clipIntersection: true });
+      dm.userData.decal = inst.spec.decal;
+      return dm;
+    }
     const mat = new THREE.MeshPhysicalMaterial({
       color, metalness: f.metalness, roughness: f.roughness, clearcoat: f.clearcoat || 0, clearcoatRoughness: f.clearcoatRoughness ?? 0.1,
       sheen: f.sheen || 0, sheenColor: f.sheenTint != null ? color.clone().lerp(new THREE.Color(0xffffff), f.sheenTint) : new THREE.Color(0xffffff), sheenRoughness: f.sheenRoughness ?? 0.6,
@@ -659,7 +698,7 @@ export function createAssemblyView(ctx) {
       const add = (material) => {
         const s = new THREE.Mesh(m.geometry, material);
         s.name = inst0?.name || m.name || "part";
-        s.userData = { part: inst0?.name || "", finish: inst0?.spec?.finish || "", color: inst0?.spec?.color || "" };
+        s.userData = { part: inst0?.name || "", finish: inst0?.spec?.finish || "", color: inst0?.spec?.color || "", ...(inst0?.spec?.decal ? { decal: inst0.spec.decal } : {}) };
         s.matrixAutoUpdate = false;
         s.matrix.copy(m.matrixWorld);
         s.castShadow = true; s.receiveShadow = true;

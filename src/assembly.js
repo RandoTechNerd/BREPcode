@@ -114,7 +114,10 @@ export function assembly(parts, opts = {}) {
       // group: which SUBSYSTEM of the machine it belongs to ("X gantry",
       // "Z axis and bed"). Only grouping: bought and printed parts mix in
       // one, each keeps its own buy:, and the set gets a page per group.
-      group: spec.group ? String(spec.group) : null };
+      group: spec.group ? String(spec.group) : null,
+      // decal: a picture printed across the part's front (the face toward -Y), stretched over its width and
+      // height: a logo painted on a crate, a label on a jar. A URL, a data: URL, or a file in the app's decals/
+      decal: spec.decal ? String(typeof spec.decal === "object" ? spec.decal.image : spec.decal) : null };
     for (let i = 0; i < count; i++) {
       const matrix = placeMatrix(spec.place, shape, i, name);
       children.push({

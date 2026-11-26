@@ -343,7 +343,7 @@ if (CENTERPIECE) {
   // ---- the painted front: logo disc on the left, the name and a small "ThanksGiving" with leaf sprigs on the right
   const LR = 56, LX = CX - CW / 2 + 34 + LR, LZ = TOP + CH / 2;
   const front = (x, z, s) => at([x, y0 + 0.4, z], rotate([90, 0, 0], s));
-  parts["cp logo"] = { shape: front(LX, LZ, cylinder({ r: LR, h: 1.6 })), color: "#1d4a5c", finish: "matte" };
+  parts["cp logo"] = { shape: front(LX, LZ, cylinder({ r: LR, h: 1.6 })), color: "#1d4a5c", finish: "matte", decal: "rtn-logo.jpg" };
   const TX = (LX + LR + 18 + CX + CW / 2 - 22) / 2;
   const paintLeaf = (x, z, a, l = 9) => at([x, y0 - 0.1, z], rotate([0, a, 0], ellipsoid(l, 0.9, l * 0.38)));
   const sprigPaint = (x, z, dir) => group(at([x, y0 - 0.1, z], rotate([0, 0, 0], scale([dir, 1, 1], at([0, 0, -0.9], cube([46, 1.4, 1.8]))))),
