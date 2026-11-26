@@ -745,6 +745,13 @@
     #app-settings .set-adv { display: grid; gap: 7px; padding: 4px 0 2px; }
     #app-settings .set-btns { display: flex; flex-wrap: wrap; gap: 6px; }
     #app-settings .set-btns .hist-btn { border: 1px solid var(--border); }
+    /* Developer mode (viewer/devmode.js): lab features hidden in the regular app, marked when shown */
+    html:not(.dev) [data-lab]:not(option) { display: none !important; }
+    html.dev [data-lab]:not(option) { outline: 1px dashed #b48cf2; outline-offset: 1px; }
+    #app-settings #set-dev-list { margin: 2px 0 0 24px; padding: 0; list-style: none; display: grid; gap: 3px; font-size: 12px; color: var(--muted); }
+    #app-settings #set-dev-list[hidden] { display: none; }
+    #app-settings #set-dev-list b { color: var(--text); font-weight: 600; }
+    #app-settings .lab-tag { font-size: 9.5px; font-weight: 700; letter-spacing: .04em; color: #b48cf2; border: 1px solid #b48cf2; border-radius: 4px; padding: 0 3px; margin-left: 4px; }
     /* every press shows it landed: a small push-in */
     .hist-btn:active:not(:disabled), .dz-ui button:active:not(:disabled) { transform: translateY(1px) scale(0.97); }
     #update-bar { position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 200001; display: flex; align-items: center; gap: 10px;
@@ -3294,7 +3301,7 @@
             <span>Light</span>
             <select id="shots-engine">
               <option value="quick">Quick (seconds)</option>
-              <option value="real">Real light (path-traced, a minute or more)</option>
+              <option value="real" data-lab>Real light (path-traced, a minute or more)</option>
               <option value="glb">3D scene: GLB + a camera per shot (for Blender)</option>
             </select>
             <span>Shots</span>
@@ -4137,7 +4144,7 @@
         </label>
         <label title="Look. Fast: the working view. Studio: a soft baked shadow, contact shading where parts meet and the studio reflected in every part, for little GPU (it draws only when the view changes). Real light: path-traced like the hero render (true chrome, light bouncing between parts); the GPU works about a minute while it refines, then rests.">
           <select id="look" style="font:inherit;background:transparent;color:inherit;border:1px solid rgba(127,127,127,.35);border-radius:4px;padding:0 2px">
-            <option value="preview">Fast</option><option value="studio">Studio</option><option value="real">Real light</option>
+            <option value="preview">Fast</option><option value="studio">Studio</option><option value="real" data-lab>Real light</option>
           </select>
         </label>
         <!-- Was a sentence: "off = auto-close brackets & quotes". It spent 96px
@@ -4159,7 +4166,7 @@
           </svg>
         </button>
         <!-- Fit: the user's printer fit for hinged models (viewer/fitchip.js, src/fit.js) -->
-        <button id="fit-btn" title="Fit: your printer's hinge fit">
+        <button id="fit-btn" data-lab title="Fit: your printer's hinge fit (lab: Developer mode)">
           <svg viewBox="0 0 16 16" width="14" height="14" fill="none"
                stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
             <rect x="1.8" y="3" width="5" height="10" rx="1" /><rect x="9.2" y="3" width="5" height="10" rx="1" />
@@ -4610,6 +4617,10 @@
             <span>Start with the sample cube</span></label>
           <label class="set-row set-check"><input type="checkbox" id="set-snap" />
             <span>Snap windows to edges and corners while dragging</span></label>
+          <!-- viewer/devmode.js: the unfinished features, off in the regular app -->
+          <label class="set-row set-check" title="Shows the features that are still being worked out, marked with a dashed outline. Off keeps BREPcode short and fast. A link with ?dev=1 turns it on too."><input type="checkbox" id="set-dev" />
+            <span>Developer mode<span class="lab-tag">LAB</span> (features still being worked out)</span></label>
+          <ul id="set-dev-list" hidden></ul>
           <!-- The less-used settings, folded away so the list stays short. -->
           <details class="i-sec" id="set-advanced" data-sec="settings-advanced">
             <summary>Advanced</summary>
@@ -4859,7 +4870,7 @@
     <section id="params" class="card" aria-label="Model parameters">
       <header>
         <div><strong>Parameters</strong><span class="sub" id="params-sub">the model's own dimensions</span></div>
-        <button id="fit-chip-params" class="hist-btn" hidden
+        <button id="fit-chip-params" class="hist-btn" data-lab hidden
                 title="Your printer's hinge fit (H, V, C codes from the fit card)">Fit</button>
         <button id="params-reset" class="hist-btn"
                 title="Put every parameter back to the value it had when this model was opened">Reset</button>
@@ -5482,6 +5493,21 @@
     import { boxCornerText, numberFieldsFor, writeNumbers } from "./design-edit.js";
     import { createAssemblyView, FINISH_TABLE, softboxStudio } from "./assemblyview.js";
     import { applySurface, clearSurface, surfaceUVs } from "./surface.js";
+    import { initDev, isDev, setDev, LAB } from "./devmode.js";   // a lab <option> left selected goes back to the first regular one (its change event turns Real light off)
+    initDev();
+    {
+      const box = document.getElementById("set-dev"), list = document.getElementById("set-dev-list");
+      const show = () => {
+        if (!list) return;
+        list.hidden = !isDev();
+        list.innerHTML = LAB.map((f) => `<li><b>${f.name}</b>: ${f.what}</li>`).join("");
+      };
+      if (box) { box.checked = isDev(); box.addEventListener("change", () => { setDev(box.checked); show(); }); }
+      show();
+      window.brepscriptDev = (on) => { if (on != null) { setDev(on); show(); } return { dev: isDev(), lab: LAB.map((f) => f.id) }; };
+    }
+    // what an AI is told when it asks for a lab feature with Developer mode off
+    const labNote = (what, instead) => `${what} is a lab feature, on only in Developer mode (Settings > Developer mode). ${instead} If the user wants it, tell them to turn Developer mode on; do not turn it on yourself.`;
     import * as mgeom from "../src/measuregeom.js";
     import { fromOpenSCAD, looksLikeOpenSCAD, getWarnings, setPolygonOffsetter } from "../src/openscad.js";
     import { fromPython, looksLikePython } from "../src/py123d.js";
@@ -7103,13 +7129,15 @@
     }
     // the one switch for the window's look: "preview" (Fast), "studio" or "real"
     window.brepscriptLook = async (mode, opts = {}) => {
-      const want = mode === "real" || mode === "studio" ? mode : "preview";
+      let want = mode === "real" || mode === "studio" ? mode : "preview";
+      let lab = null;
+      if (want === "real" && !isDev()) { want = "studio"; lab = labNote("Real light", "The window shows the Studio look instead."); }
       if (want !== "real" && pathView?.on) await window.brepscriptPathView(false);
       if (want === "studio") await setStudioLook(true);
       else if (studioLook?.on) await setStudioLook(false);
       if (want === "real") await window.brepscriptPathView(true, opts);
       const sel = document.getElementById("look"); if (sel) sel.value = want;
-      return { mode: want, ...(want === "real" ? window.brepscriptPathStatus() : want === "studio" ? studioLook.status() : {}) };
+      return { mode: want, ...(want === "real" ? window.brepscriptPathStatus() : want === "studio" ? studioLook.status() : {}), ...(lab ? { lab } : {}) };
     };
     document.getElementById("look")?.addEventListener("change", (e) => {
       const v = e.target.value;
@@ -33663,6 +33691,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
           ok: true,
           code: code.value,
           name: modelName || "",
+          devMode: isDev(),                           // Settings > Developer mode: the lab features (viewer/devmode.js LAB) on or off
           status: { kind: status.className || "", text: statusText.textContent || "" },
           built: !!lastSolids.length,
           size: modelSizeNow(),                       // [x,y,z] mm, or null
@@ -34045,7 +34074,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
       // the window's look: "real" path-traces it (the user sees what a hero render shows), "preview" is the normal view
       async live_view({ mode = "real", samples = 600, wait = false } = {}) {
         const r = await window.brepscriptLook(mode, { samples });
-        if (mode === "real" && wait) {
+        if (r.mode === "real" && wait) {
           const t0 = performance.now();
           while (performance.now() - t0 < 120000) {
             const st = window.brepscriptPathStatus();
@@ -34054,18 +34083,25 @@ ${SC.describeSelectionContext(anchor)}` : "");
           }
         }
         if (mode === "studio") { wake(800); await new Promise((res) => setTimeout(res, 600)); }
-        const st = mode === "real" ? window.brepscriptPathStatus() : r;
+        const st = r.mode === "real" ? window.brepscriptPathStatus() : r;
+        if (r.lab) return { ok: true, ...st, mode: r.mode, lab: r.lab, note: r.lab };
         return { ok: true, ...st, mode: r.mode, note: mode === "real" ? "The window now shows real light. It refines for a few seconds, then rests; take a screenshot once status is done."
           : mode === "studio" ? "The window now shows the Studio look: soft baked shadow, contact shading, studio reflections. It costs little GPU and draws only when the view changes." : "Back to the normal view." };
       },
       async render(opts = {}) {
-        const { action, savePath, ...o } = opts;
-        return { ...(await asm.render(o)), name: safeModelName() };
+        const { action, savePath, wantCycles, ...o } = opts;
+        const lab = [];
+        if (!isDev() && o.engine === "real") { o.engine = "quick"; lab.push(labNote("The real engine", "This shot used the quick engine.")); }
+        if (!isDev() && wantCycles) lab.push(labNote("Blender (Cycles)", "This is the quick render; Blender was not run."));
+        return { ...(await asm.render(o)), name: safeModelName(), ...(lab.length ? { lab: lab.join(" "), ...(wantCycles && !isDev() ? { labOff: "cycles" } : {}) } : {}) };
       },
       // A whole set of pictures in one call (the bridge writes them to a folder): see makeShots
       async shots(opts = {}) {
-        const { action, folder, drawings, ...o } = opts;
-        return { ...(await makeShots(o)), name: safeModelName() };
+        const { action, folder, drawings, wantCycles, ...o } = opts;
+        const lab = [];
+        if (!isDev() && o.engine === "real") { o.engine = "quick"; lab.push(labNote("The real engine", "These shots used the quick engine.")); }
+        if (!isDev() && wantCycles) lab.push(labNote("Blender (Cycles)", "These are the quick previews and the GLB scene; Blender was not run."));
+        return { ...(await makeShots(o)), name: safeModelName(), ...(lab.length ? { lab: lab.join(" "), ...(wantCycles && !isDev() ? { labOff: "cycles" } : {}) } : {}) };
       },
       // The drawing sheet the Export menu makes, for an assistant: three
       // views, the isometric and, for a model in parts, the exploded view

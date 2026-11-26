@@ -34,7 +34,13 @@ const K_FOUND = "breppy-found";        // the controls found on the discovery to
 const K_TOUR = "breppy-tour";          // "done" once the tour is finished or skipped: it never comes back
 const K_PAL = "breppy-palette";        // the triple-click easter egg's colour
 const K_SEEN = "breppy-tips-seen";     // { spotId: times shown }
+const K_PRES = "breppy-presence";      // Settings > Breppy: "close" (default) | "corner" | "off"
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+// How much of him there is. close (the default): he says hello, and closing him puts him away in the Assistant (no
+// corner head). corner: as before, he can shrink to a head in the top right and stays there. off: no hello, no
+// corner, no Assistant button; Settings is the one place to bring him back.
+export const PRESENCE = ["close", "corner", "off"];
+export const presence = () => (PRESENCE.includes(lsGet(K_PRES)) ? lsGet(K_PRES) : "close");
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private window */ } };
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const mm = (q) => { try { return matchMedia(q).matches; } catch { return false; } };
@@ -396,6 +402,8 @@ function style() {
   #bp-about .bp-search { margin: 0; }
   #bp-about label { display: flex; gap: 6px; align-items: center; font-size: 12.5px; color: #c9d4ea; cursor: pointer; }
   #bp-about .bp-answer { margin-top: 0; }
+  #bp-about .bp-pres select { margin-left: auto; font: inherit; color: inherit; background: rgba(20,26,40,.9); border: 1px solid rgba(120,140,180,.35); border-radius: 6px; padding: 2px 4px; }
+  html.theme-light #bp-about .bp-pres select { background: #fff; color: #0f1626; border-color: #b9c5da; }
   @media (max-width: 639px) {
     .bp-mini { left: 10px; right: 10px; top: auto; bottom: calc(64px + env(safe-area-inset-bottom)); width: auto;
       transform: translateY(16px); display: grid; grid-template-columns: 74px 1fr; column-gap: 8px; align-items: end; }
@@ -827,7 +835,7 @@ function liveHereNote(minimised) {
 // back. The Assistant's header has a "Breppy" button that does the same.
 let hooksRef = null;
 function showDock(force = false) {
-  if (!hooksRef || $("bp-dock") || (introOpen && !force) || lsGet(K_SHOW) === "off") return;
+  if (!hooksRef || $("bp-dock") || (introOpen && !force) || lsGet(K_SHOW) === "off" || presence() !== "corner") return;
   style();
   const d = document.createElement("button");
   d.id = "bp-dock";
@@ -860,7 +868,7 @@ async function putAway() {
 // hidden homes (the Assistant and settings headers) show his outline while he
 // is out or in the corner, and his face when he is put away in them.
 function syncHomes() {
-  const away = lsGet(K_SHOW) === "off" && !introOpen;
+  const away = (lsGet(K_SHOW) === "off" || presence() !== "corner") && !introOpen;
   for (const b of document.querySelectorAll("#bp-out, #bp-home-about")) b.classList.toggle("bp-ghost", !away);
 }
 const hideDock = () => $("bp-dock")?.remove();
@@ -872,7 +880,7 @@ export function bringOut() {
 }
 function chatButton() {
   const head = $("gear-btn")?.parentElement;
-  if (!head || $("bp-out")) return;
+  if (!head || $("bp-out") || presence() === "off") return;
   style();   // his picture is sized by the stylesheet: without it (a first visit, before he has ever been shown) it comes in at full size
   const b = document.createElement("button");
   b.id = "bp-out";
@@ -1231,6 +1239,7 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
       el.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: "forwards" });
     }
     boat.classList.remove("bob", "hop", "sail");
+    if (how === "min" && presence() !== "corner") how = "away";
     if (how === "min") {
       // shrink up into the tiny head at the top
       showDock(true);
@@ -1280,7 +1289,9 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
   const key = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); leave(); } };
   document.addEventListener("keydown", key, true);
   box.querySelector(".bp-close:not(.bp-min)").addEventListener("click", () => leave());
-  box.querySelector(".bp-min").addEventListener("click", () => leave(null, 0, "min"));
+  // only in Settings > Breppy "Stay in the corner": by default closing puts him away
+  if (presence() === "corner") box.querySelector(".bp-min").addEventListener("click", () => leave(null, 0, "min"));
+  else box.querySelector(".bp-min").remove();
   box.querySelector("form").addEventListener("submit", (e) => {
     e.preventDefault();
     const q = input.value.trim();
@@ -1301,7 +1312,10 @@ function aboutBlock(hooks) {
     <div class="bp-row" style="justify-content:space-between;flex-wrap:wrap">
       <span class="bp-row"><img src="${img("hello")}" alt=""><b>Breppy</b></span>
       <button class="bp-link" data-a="out">Bring Breppy out</button></div>
-    <label><input type="checkbox" data-k="show" ${lsGet(K_SHOW) === "off" ? "" : "checked"}> Keep Breppy in the top right corner (off: he waits in the Assistant)</label>
+    <label class="bp-pres" title="Says hello, then goes when closed: on a first visit he says hello; close him and he is put away in the Assistant (bring him back from there or here). Stays in the corner: closing can shrink him to a head in the top right that is always there. Off: no hello and no buttons; only this setting brings him back.">Breppy <select data-k="presence">
+      <option value="close">Says hello, then goes when closed</option>
+      <option value="corner">Stays in the top right corner</option>
+      <option value="off">Off</option></select></label>
     <label><input type="checkbox" data-k="tips" ${lsGet(K_TIPS) === "on" ? "checked" : ""}> Point things out as I move the mouse</label>
     <button class="bp-link" data-a="tour" style="align-self:flex-start">Start the discovery tour again</button>`;
   body.prepend(el);
@@ -1309,11 +1323,9 @@ function aboutBlock(hooks) {
     lsSet(K_TIPS, e.target.checked ? "on" : "off");
     if (e.target.checked) startGuide(); else stopGuide();
   });
-  el.querySelector("[data-k=show]").addEventListener("change", (e) => {
-    lsSet(K_SHOW, e.target.checked ? "on" : "off");
-    if (e.target.checked) showDock(); else hideDock();
-    syncHomes();
-  });
+  const pres = el.querySelector("[data-k=presence]");
+  pres.value = presence();
+  pres.addEventListener("change", () => setPresence(pres.value));
   el.querySelector("[data-a=tour]").addEventListener("click", () => {
     lsSet(K_TOUR, ""); lsSet(K_FOUND, "[]");
     if ($("about")?.classList.contains("open")) $("about-btn")?.click();
@@ -1323,6 +1335,20 @@ function aboutBlock(hooks) {
     if ($("about")?.classList.contains("open")) $("about-btn")?.click();
     setTimeout(bringOut, 150);
   });
+}
+
+/** Settings > Breppy (also window.brepscriptBreppy). */
+export function setPresence(v) {
+  if (!PRESENCE.includes(v)) return presence();
+  lsSet(K_PRES, v);
+  if (v === "corner") { lsSet(K_SHOW, "on"); showDock(); }
+  else { lsSet(K_SHOW, "off"); hideDock(); }
+  if (v === "off") { $("bp-out")?.remove(); stopGuide(); }
+  else if ($("chat")?.classList.contains("open")) chatButton();
+  const sel = document.querySelector("#bp-about [data-k=presence]");
+  if (sel) sel.value = v;
+  syncHomes();
+  return v;
 }
 
 // --------------------------------------------- the guide: where is it heading?

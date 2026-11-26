@@ -2,6 +2,8 @@
 
 PICTURES OF THE MODEL: studio renders, product shots, a hero image, pictures for a listing or a page, a turntable, the 3D scene for Blender, drawings. One tool does the set: shots.
 
+DEVELOPER MODE: Real light (engine real, live_view real) and Blender (cycles) are lab features. With Developer mode off (get_state.devMode false, the default) the app quietly uses quick (or the Studio look) and the reply carries a lab note: pass it on in plain words ('real light is in Developer mode, Settings'). Never switch Developer mode on yourself; it is the person's choice. Hinge fit (the Fit button) is in the lab too.
+
 WHAT THEY SAY, WHAT TO CALL
 - "studio renders", "product shots", "pictures of it": shots (default set studio: hero, front, side, back, top, low), engine quick first. Look at the contact sheet it returns, fix what is wrong (a finish, framing, a part floating), then the final set with engine real.
 - "a really good one", "photoreal", "hero shot", "for the website": shots { shots: "hero" or "product", engine: "real" } (path-traced in the app, about a minute a shot, no Blender). With Blender installed, engine: "cycles" is the best picture there is (Blender renders every shot of the scene in one run). The two path tracers share ONE studio, viewer/studio.json (soft boxes, room, exposure, finishes), and match within about 0.15 stops on the subject: change the light there, never in one renderer. Blender is still a little cleaner (its denoiser) and softer in the floor shadow at the corners.

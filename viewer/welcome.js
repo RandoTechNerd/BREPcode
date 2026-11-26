@@ -388,6 +388,7 @@ const breppyHooks = (hooks) => ({
 export async function showWelcome(hooks) {
   try {
     const B = await import("./breppy.js");
+    if (B.presence?.() === "off") { lsSet(WELCOMED_KEY, "1"); return; }     // Settings > Breppy: Off
     B.showIntro(breppyHooks(hooks), { onDone: () => { lsSet(WELCOMED_KEY, "1"); B.startGuide(); } });
     return;
   } catch { /* the plain card */ }
