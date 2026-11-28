@@ -6087,6 +6087,7 @@ export { KUGGIS, KUGGIS_SIZES, kuggisEstimate, kuggisFit, kuggisKit } from "./ku
 // builder (/mados) writes; the joints are the official MADOS CAD tool shapes,
 // shipped as viewer/mados/*.stl and registered as imports before a build.
 export { MADOS, madosBlock, madosPart, madosAssets, madosKit, madosKitAssets } from "./mados.js";
+export { madosHinge, madosMagnetPocket } from "./madoshinges.js";
 
 // Assemblies: named parts, each with a colour, where its copies sit in the
 // finished thing and how it prints. A group() underneath, so the per-part

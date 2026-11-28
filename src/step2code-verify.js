@@ -292,8 +292,10 @@ function classify(rk, json, pts) {
 }
 // a repeatable spread of points through the box (a little past it)
 function probePoints(b, n) {
+  // (mulberry32, in whole 32-bit steps: a plain seed * 1103515245 runs past
+  // what a double holds exactly, and came round again after a few thousand)
   let seed = 12345;
-  const rnd = () => ((seed = (seed * 1103515245 + 12345) >>> 0) / 4294967296);
+  const rnd = () => { seed = (seed + 0x6D2B79F5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
   const lo = b.lo, hi = b.hi, pad = (k) => (hi[k] - lo[k]) * 0.02 + 1e-3;
   const out = [];
   for (let i = 0; i < n; i++) out.push([0, 1, 2].map((k) => lo[k] - pad(k) + rnd() * (hi[k] - lo[k] + 2 * pad(k))));
@@ -312,7 +314,8 @@ export function coverage(rk, file, cand, b, dense = false, rkCand = rk) {
   const n = meshy ? (dense ? 4096 : 2048) : dense ? 60000 : 12000;
   // in batches, against a clock: a freeform file body answers a point test
   // a thousand times slower than a box, and the numbers settle long before
-  const all = probePoints(b, n), budget = dense ? 8000 : 3000, t0 = Date.now();
+  const all = probePoints(b, n), budget = dense ? 8000 : 3000;
+  let t0 = Date.now();
   const pts = [], ca = [], cb = [];
   let side = grids.has(file.handle) ? { grid: grids.get(file.handle) } : file;
   for (let i = 0, step = 250; i < all.length; i += step, step = 2000) {
@@ -322,7 +325,11 @@ export function coverage(rk, file, cand, b, dense = false, rkCand = rk) {
     // a file body that answers slowly (B-spline faces, point by point) is
     // asked of its own fine tessellation from then on, a chord off the face
     if (side === file && file.handle != null && Date.now() - t1 > chunk.length * 0.5) {
+      // (the clock starts again once the grid is made: the slow first batch
+      // and the grid, seconds on a big body, would otherwise stop the first
+      // candidate measured against a body on 250 points, and not the next)
       try { const m = rk.tessellate_handle(file.handle, MESH_TOL); side = { grid: meshGrid(m.take_positions(), m.take_indices()) }; grids.set(file.handle, side.grid); } catch { /* keep asking the kernel */ }
+      t0 = Date.now();
     }
     if (!x || !y) return null;
     pts.push(...chunk); ca.push(...x); cb.push(...y);

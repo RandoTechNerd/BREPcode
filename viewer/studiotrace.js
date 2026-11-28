@@ -81,6 +81,9 @@ export function studioMaterial(studio, src, finish, partColor) {
   if (src.normalMap && !f.coat) { m.normalMap = src.normalMap; m.normalScale = src.normalScale.clone(); }
   if (src.roughnessMap) { m.roughnessMap = src.roughnessMap; m.roughness = Math.min(1, m.roughness / 0.8); }
   if (src.map?.userData?.surfaceKind) m.map = src.map;
+  // an assembly decal (a part's picture) is the whole colour of that face, as in the window and Cycles: keep the
+  // picture and let it show at its own colours, not tinted by the part's colour
+  if (src.userData?.decal && src.map) { m.map = src.map; m.color = new THREE.Color(1, 1, 1); }
   return m;
 }
 

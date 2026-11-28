@@ -36,7 +36,7 @@
 //
 // The joints are triangles, so a block builds in the MESH lane (manifold).
 
-import { cube, translate, rotate, scale, difference, union, intersection, group, colorize, importedMesh, polygon, linearExtrude } from "./dsl.js";
+import { cube, cylinder, translate, rotate, scale, difference, union, intersection, group, colorize, importedMesh, polygon, linearExtrude } from "./dsl.js";
 
 export const MADOS = Object.freeze({
   cell: 10,          // the grid
@@ -51,11 +51,22 @@ export const MADOS = Object.freeze({
 
 // One letter per cell in a face pattern. "s" socket, "." plain, and the males.
 export const MADOS_JOINTS = Object.freeze({
-  s: "socket", ".": "plain", n: "snap", h: "halfsnap", t: "twist", d: "diagonal",
+  s: "socket", ".": "plain", n: "snap", h: "halfsnap", t: "twist", d: "diagonal", m: "magnet",
 });
 export const MADOS_JOINT_LETTER = Object.freeze({
-  socket: "s", plain: ".", snap: "n", halfsnap: "h", twist: "t", diagonal: "d",
+  socket: "s", plain: ".", snap: "n", halfsnap: "h", twist: "t", diagonal: "d", magnet: "m",
 });
+
+// Disc magnets a plain cell can hold. A plain cell keeps 5.4 mm of solid under
+// it (10 x 10), so a pocket up to 8 mm across and 3.2 mm deep fits with walls
+// to spare. Pocket = magnet + 0.2 mm across and deep (a snug press fit in PLA;
+// a drop of glue if it's loose). Poles: alternate them across a join, or set
+// every magnet the same way up and flip the mating part.
+export const MADOS_MAGNETS = Object.freeze([
+  { id: "5x2", d: 5, h: 2 }, { id: "6x2", d: 6, h: 2 }, { id: "6x3", d: 6, h: 3 },
+  { id: "8x2", d: 8, h: 2 }, { id: "8x3", d: 8, h: 3 },
+]);
+export const madosMagnet = (id) => MADOS_MAGNETS.find((m) => m.id === id) || MADOS_MAGNETS[1];
 export const MADOS_MALES = ["snap", "halfsnap", "twist", "diagonal"];
 
 // The six faces: their world axis and side, and which world axes the face's
@@ -142,9 +153,9 @@ function faceMatrix(face) {
 
 // Does the canonical asset need a quarter turn about its own z first, so that
 // on this face, at cell (i, j), its footprint runs the way the rule says?
-export function madosQuarterTurn(face, i, j) {
+export function madosQuarterTurn(face, i, j, odd = [0, 0, 0]) {
   const f = MADOS_FACES[face];
-  const want = (i + j) % 2 === 0 ? -1 : 1;
+  const want = (i + j + (odd[f.ia] || 0) + (odd[f.ja] || 0)) % 2 === 0 ? -1 : 1;
   const M = faceMatrix(face);
   const w = app3(M, [1, -1, 0]);
   return Math.sign(w[f.ia] * w[f.ja]) === want ? 0 : 1;
@@ -166,17 +177,17 @@ export const madosAssetName = (joint, strength) =>
 // Where one canonical asset goes on a face's cell, as a matrix: point p of the
 // asset lands at m * p + t (what placeAsset() does, for a page that draws the
 // joint meshes itself, like the builder's preview).
-export function madosAssetMatrix(size, face, i, j) {
-  const m = mul3(faceMatrix(face), rz(90 * madosQuarterTurn(face, i, j)));
+export function madosAssetMatrix(size, face, i, j, odd) {
+  const m = mul3(faceMatrix(face), rz(90 * madosQuarterTurn(face, i, j, odd)));
   return { m, t: madosCellPoint(size, face, i, j) };
 }
 
 // Put one canonical asset on a face's cell.
-function placeAsset(name, size, face, i, j) {
-  return placeShape(importedMesh(name), size, face, i, j);
+function placeAsset(name, size, face, i, j, odd) {
+  return placeShape(importedMesh(name), size, face, i, j, odd);
 }
-function placeShape(shape, size, face, i, j) {
-  let s = rotate([0, 0, 90 * madosQuarterTurn(face, i, j)], shape);
+function placeShape(shape, size, face, i, j, odd) {
+  let s = rotate([0, 0, 90 * madosQuarterTurn(face, i, j, odd)], shape);
   for (const t of FACE_TURNS[face]) s = rotate(t, s);
   return translate(madosCellPoint(size, face, i, j), s);
 }
@@ -195,6 +206,11 @@ export function madosSpec(o = {}) {
     core: o.core === "solid" ? "solid" : "light",
     edge: o.edge === false ? 0 : (Number.isFinite(+o.edge) ? Math.max(0, +o.edge) : MADOS.edge),
     copies: Math.max(1, Math.min(24, Math.round(+o.copies || 1))),
+    // which way the part's min corner falls on the world's 10 mm grid: 1 where
+    // it starts on an odd cell. Parts that join must agree on the joints'
+    // "\" / "/" checkerboard, so it counts from the world, not the part.
+    odd: [0, 1, 2].map((a) => (Array.isArray(o.odd) && Math.abs(Math.round(+o.odd[a] || 0)) % 2) || 0),
+    magnet: madosMagnet(o.magnet).id,
     print: o.print === "asis" ? "asis" : "auto",
     // engraved code: "auto" (20 + joint + strength), your own text, or "" for none
     label: o.label === undefined || o.label === null || o.label === "auto" ? "auto" : String(o.label).toUpperCase().replace(/[^0-9A-Z-]/g, "").slice(0, 6),
@@ -217,7 +233,7 @@ export function madosJoints(spec) {
 export function madosAssets(spec) {
   const s = madosSpec(spec);
   const names = new Set();
-  for (const j of madosJoints(s)) if (j.joint !== "plain") names.add(madosAssetName(j.joint, s.strength));
+  for (const j of madosJoints(s)) if (j.joint !== "plain" && j.joint !== "magnet") names.add(madosAssetName(j.joint, s.strength));
   if (madosModules(s).length) names.add("mados-core.stl");
   return [...names].sort();
 }
@@ -228,15 +244,17 @@ export function madosAssets(spec) {
 export function madosModules(spec) {
   const s = madosSpec(spec);
   if (s.core !== "light") return [];
-  const m = MADOS.module, steps = s.size.map((n) => Math.floor(n / m));
+  // modules sit on the world's even cells (so their sockets run the same way
+  // as every other part's): a part starting on an odd cell skips its first layer
+  const m = MADOS.module, st = s.odd, steps = s.size.map((n, a) => Math.floor((n - st[a]) / m));
   const out = [];
-  for (let a = 0; a < steps[0]; a++) for (let b = 0; b < steps[1]; b++) for (let c = 0; c < steps[2]; c++) out.push([a * m, b * m, c * m]);
+  for (let a = 0; a < steps[0]; a++) for (let b = 0; b < steps[1]; b++) for (let c = 0; c < steps[2]; c++) out.push([st[0] + a * m, st[1] + b * m, st[2] + c * m]);
   return out;
 }
 
 // Count what a block carries, for the builder's read-out.
 export function madosTally(spec) {
-  const t = { socket: 0, plain: 0, snap: 0, halfsnap: 0, twist: 0, diagonal: 0 };
+  const t = { socket: 0, plain: 0, snap: 0, halfsnap: 0, twist: 0, diagonal: 0, magnet: 0 };
   for (const j of madosJoints(spec)) t[j.joint]++;
   return t;
 }
@@ -347,8 +365,8 @@ export function madosLabelFace(spec) {
   const s = madosSpec(spec);
   const males = new Set(madosJoints(s).filter((j) => MADOS_MALES.includes(j.joint)).map((j) => j.face));
   for (const f of ["front", "right", "back", "left", "top"]) {
-    const [a, b] = madosFaceCells(s.size, f);
-    if (a >= 2 && b >= 2 && !males.has(f)) return f;
+    const F = MADOS_FACES[f], [a, b] = madosFaceCells(s.size, f);
+    if (a - s.odd[F.ia] >= 2 && b - s.odd[F.ja] >= 2 && !males.has(f)) return f;
   }
   return null;
 }
@@ -395,12 +413,14 @@ function letterCuts(s) {
   // the lettering uses the square at the min corner, whichever way the face
   // is read: u0 is where that square starts across the face as seen.
   const W = { front: X, right: Y, back: X, left: Y, top: X }[face];
-  const u0 = face === "back" || face === "left" ? W - 2 * MADOS.cell : 0;
+  // a part on an odd cell has its first even junction 10 mm in
+  const F = MADOS_FACES[face], du = s.odd[F.ia] * MADOS.cell, v0 = s.odd[F.ja] * MADOS.cell;
+  const u0 = face === "back" || face === "left" ? W - 2 * MADOS.cell - du : du;
   // each group tucked into its corner of the square: box start (u, v)
   const m = LETTER.inset, S = 2 * MADOS.cell, h = LETTER.height;
   const at = (g, k) => {
     const w = letterWidth(g.length), right = k === 1 || k === 3, high = k < 2;
-    return [u0 + (right ? S - m - w : m), high ? S - m - h : m];
+    return [u0 + (right ? S - m - w : m), v0 + (high ? S - m - h : m)];
   };
   const polys = groups.flatMap((g, k) => letterPolys(g, ...at(g, k)));
   const hh = LETTER.depth + 1;
@@ -432,17 +452,23 @@ export function madosPart(spec) {
   const inModule = (j) => {
     const F = MADOS_FACES[j.face], cell = [0, 0, 0];
     cell[F.ia] = j.i; cell[F.ja] = j.j; cell[F.axis] = F.sign > 0 ? s.size[F.axis] - 1 : 0;
-    return modAt.has(cell.map((v) => Math.floor(v / m) * m).join(","));
+    return modAt.has(cell.map((v, a) => Math.floor((v - s.odd[a]) / m) * m + s.odd[a]).join(","));
   };
   const malePlugs = [];
   for (const j of madosJoints(s)) {
     if (j.joint === "plain") continue;
+    if (j.joint === "magnet") {
+      // a round pocket in the middle of a plain cell, opening on the face
+      const mg = madosMagnet(s.magnet), dep = mg.h + 0.2;
+      cuts.push(placeShape(translate([0, 0, -dep], cylinder({ r: (mg.d + 0.2) / 2, h: dep + 1, segments: 48 })), s.size, j.face, j.i, j.j, s.odd));
+      continue;
+    }
     const here = mods.length && inModule(j);
-    if (j.joint === "socket") { if (!here) cuts.push(placeAsset("mados-socket.stl", s.size, j.face, j.i, j.j)); continue; }
-    adds.push(placeAsset(madosAssetName(j.joint, s.strength), s.size, j.face, j.i, j.j));
+    if (j.joint === "socket") { if (!here) cuts.push(placeAsset("mados-socket.stl", s.size, j.face, j.i, j.j, s.odd)); continue; }
+    adds.push(placeAsset(madosAssetName(j.joint, s.strength), s.size, j.face, j.i, j.j, s.odd));
     // a male joint in a module: keep the core out of that cell's socket, with
     // a socket shape 2% bigger (so it never shares a wall with the core)
-    if (here) malePlugs.push(placeShape(scale(1.02, { about: [0, 0, -1.8] }, importedMesh("mados-socket.stl")), s.size, j.face, j.i, j.j));
+    if (here) malePlugs.push(placeShape(scale(1.02, { about: [0, 0, -1.8] }, importedMesh("mados-socket.stl")), s.size, j.face, j.i, j.j, s.odd));
   }
   if (mods.length) {
     const h = (m * c) / 2, w = MADOS.wall / 2;
@@ -464,7 +490,7 @@ export function madosPart(spec) {
     // a plain cell stays closed: the core keeps out of a box under it
     const plugs = [];
     for (const j of madosJoints(s)) {
-      if (j.joint !== "plain") continue;
+      if (j.joint !== "plain" && j.joint !== "magnet") continue;
       const f = MADOS_FACES[j.face], at = [0, 0, 0], dims = [0, 0, 0];
       at[f.ia] = j.i * c; at[f.ja] = j.j * c; dims[f.ia] = c; dims[f.ja] = c;
       dims[f.axis] = MADOS.plug;
@@ -533,7 +559,7 @@ export function madosKitParts(o = {}) {
   const parts = Array.isArray(o.parts) ? o.parts : [];
   return parts.map((p, k) => ({
     name: String(p.name || `part ${k + 1}`),
-    spec: madosSpec({ strength: o.strength, core: o.core, ...p, copies: 1 }),
+    spec: madosSpec({ strength: o.strength, core: o.core, ...p, copies: 1, odd: p.odd ?? (Array.isArray(p.at?.[0]) ? p.at[0] : undefined) }),
     at: (Array.isArray(p.at) && p.at.length ? p.at : [[0, 0, 0]]).map((v) => [0, 1, 2].map((a) => Math.round(+v?.[a] || 0))),
     color: p.color || MADOS_KIT_COLORS[k % MADOS_KIT_COLORS.length],
   }));

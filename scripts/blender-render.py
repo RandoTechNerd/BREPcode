@@ -557,6 +557,22 @@ def render_shot(camFile, OUT):
     vs.exposure = float(opt.get("exposure", STUDIO.get("exposure", -2.6)))
     sc.render.image_settings.file_format = "PNG"
     sc.render.image_settings.color_mode = "RGBA"
+    # --engine=eevee: Blender's real-time renderer (minutes, not hours, for an animation; no GPU path tracing needed)
+    if str(opt.get("engine", "")).lower() == "eevee":
+        for e_ in ("BLENDER_EEVEE_NEXT", "BLENDER_EEVEE"):
+            try:
+                sc.render.engine = e_; break
+            except TypeError:
+                pass
+        ee = sc.eevee
+        for k_, v_ in (("taa_render_samples", SAMPLES), ("use_raytracing", True), ("use_shadows", True),
+                       ("shadow_ray_count", 2), ("shadow_step_count", 8), ("use_gtao", True)):
+            try: setattr(ee, k_, v_)
+            except Exception: pass
+        print("[blender-render] engine", sc.render.engine)
+    # a --setup script that renders frames itself (an animation) takes over here, with the camera and lights in place
+    if globals().get("ANIM_HOOK"):
+        ANIM_HOOK(cam, camd, OUT); return
     tmp = OUT[:-4] + "-alpha.png"
     sc.render.filepath = tmp
     bpy.ops.render.render(write_still=True)
@@ -576,9 +592,17 @@ def render_shot(camFile, OUT):
     out.filepath_raw = OUT; out.file_format = "PNG"; out.save()
     print(f"[blender-render] saved {OUT}")
 
+# --setup=file.py runs a script here, with this file's names (sc, root, opt, render_shot ...): a construction
+# animation that hides, moves and keyframes parts, or adds helper shapes. It may set DONE = True when it renders itself.
+DONE = False
+if "setup" in opt:
+    exec(compile(open(opt["setup"], encoding="utf8").read(), opt["setup"], "exec"), globals())
+
 # --shots=a,b,c renders several shots of the one scene in one run (Blender starts and imports once): each
 # <name>.camera.json beside the GLB to <name>.png there (the MCP shots tool, engine cycles, writes them so)
-if "shots" in opt:
+if DONE:
+    pass
+elif "shots" in opt:
     d_ = os.path.dirname(GLB)
     for n_ in str(opt["shots"]).split(","):
         if n_: render_shot(os.path.join(d_, n_ + ".camera.json"), os.path.join(d_, n_ + ".png"))

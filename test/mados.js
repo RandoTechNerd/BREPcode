@@ -231,5 +231,43 @@ console.log("\nassembly page: layout and order form\n");
   }
 }
 
+console.log("\n10 mm grid, odd cells, magnets\n");
+{
+  const { madosMagnet, MADOS_MAGNETS } = await import("../src/mados.js");
+  const { stampsFor, stampCells } = await import("../src/madoskits.js");
+  // a part starting on an odd cell turns its joints as the world's cell would
+  let same = true;
+  for (const f of MADOS_FACE_NAMES) for (let i = 0; i < 3; i++) for (let j = 0; j < 3; j++) {
+    const F = { top: [0, 1], bottom: [0, 1], front: [0, 2], back: [0, 2], left: [1, 2], right: [1, 2] }[f];
+    const odd = [0, 0, 0]; odd[F[0]] = 1;
+    if (madosQuarterTurn(f, i, j, odd) !== madosQuarterTurn(f, i + 1, j)) same = false;
+  }
+  check("odd parity: cell i of a part on an odd cell = cell i+1 of one on an even cell", same);
+  check("odd parity: light-core modules start on the world's even cells", madosModules({ size: [5, 2, 2], odd: [1, 0, 0] }).map((m) => m[0]).join() === "1,3");
+  check("stamps: 10 mm minis only on the 10 mm grid", !stampsFor(20).some((x) => x.id === "mini") && stampsFor(10).some((x) => x.id === "mini") && stampCells(stampsFor(20)[0], 20).join() === "1,1,1");
+  // a 10 mm-grid shelf with a post on an odd cell: parts carry odd and joints still pair up
+  const cubes = groupCubes([{ lo: [1, 0, 0], size: [2, 2, 6] }, { lo: [3, 0, 4], size: [6, 2, 2] }]);
+  const P10 = madosAutoPieces(cubes, { unit: 10, bed: [256, 256] });
+  const K10 = madosPiecesKit(P10, { unit: 10, strength: 1 });
+  check("10 mm grid: a post on an odd cell keeps its odd x", K10.parts.some((p) => p.odd?.[0] === 1), JSON.stringify(K10.parts.map((p) => [p.size, p.at, p.odd])));
+  check("10 mm grid: the post carries twist males into the beam", K10.parts.some((p) => /t/.test(Object.values(p.faces).join(""))));
+  const KM = madosPiecesKit(madosAutoPieces(groupCubes([{ lo: [0, 0, 0], size: [2, 2, 1] }]), {}), { magnets: "feet", magnet: "8x3" });
+  check("magnets in the feet: bottom face is magnet pockets", KM.parts[0].faces.bottom === "m" && KM.parts[0].magnet === "8x3", JSON.stringify(KM.parts[0]));
+  check("magnet sizes: 6x2 default, all fit a 10 mm cell's 5.4 mm plug", madosMagnet("nope").id === "6x2" && MADOS_MAGNETS.every((m) => m.d + 0.2 <= 8.4 && m.h + 0.2 <= 3.4));
+  const code = kitCode({ label: "t", parts: [{ name: "p", size: [2, 2, 2], faces: { bottom: "m" }, odd: [1, 0, 0], magnet: "8x2", at: [[0, 0, 0]] }] }, { strength: 1 });
+  check("kit code keeps odd and magnet", /odd: \[1, 0, 0\]/.test(code) && /magnet: "8x2"/.test(code));
+  // real builds
+  const plainS = { size: [2, 2, 2], faces: { bottom: "." }, core: "solid" };
+  const magS = { size: [2, 2, 2], faces: { bottom: "m" }, magnet: "6x3", core: "solid" };
+  register(plainS); register(magS);
+  const a = await measure(madosBlock(plainS)), b = await measure(madosBlock(magS));
+  const want = 4 * Math.PI * 3.1 * 3.1 * 3.2;
+  check("magnet block builds: 4 pockets take ~4 x pi 3.1^2 x 3.2 mm3", near(a.vol - b.vol, want, want * 0.08), `${(a.vol - b.vol).toFixed(1)} vs ${want.toFixed(1)}`);
+  const oddS = { size: [3, 2, 2], odd: [1, 0, 0], faces: { top: "t" }, strength: 1 };
+  register(oddS);
+  const o = await measure(madosBlock(oddS));
+  check("odd-cell block builds with a light core", o.vol > 3000 && o.vol < 3 * 2 * 2 * 1000, `${o.vol.toFixed(0)} mm3`);
+}
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

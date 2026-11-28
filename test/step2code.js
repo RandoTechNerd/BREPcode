@@ -343,7 +343,7 @@ const box = (o, id0) => {
   const m2 = rk.tessellate_handle(plate2.solids[0].handle, 0.01);
   const cylinders = [{ o: [20, 10, 0], z: [0, 0, 1], r: 4 }, { o: [8, 10, 3], z: [0, 0, -1], r: 3 }, { o: [50, 50, 0], z: [0, 0, 1], r: 3 }, { o: [8, 10, 0], z: [1, 0, 0], r: 3 }];
   const d = meshSliced({ P: m2.take_positions(), I: m2.take_indices() }, null, { cylinders });
-  check("close slices: holes that are the body's cylinders are circles on dials", d.pieces.length === 1 && JSON.stringify(d.dials) === JSON.stringify([{ name: "holeD1", value: 6 }, { name: "holeD2", value: 8 }])
+  check("close slices: holes that are the body's cylinders are circles on dials", d.pieces.length === 1 && JSON.stringify(d.dials) === JSON.stringify([{ name: "holeD1", value: 6, note: "hole diameter" }, { name: "holeD2", value: 8, note: "hole diameter" }])
     && /region2d\(polygon\(\[[^)]*\]\), circle2d\(\{ r: holeD1 \/ 2, center: \[8, 10\] \}\), circle2d\(\{ r: holeD2 \/ 2, center: \[20, 10\] \}\)\)/.test(d.pieces[0][0]) && d.pieces[0].length > 1 && !/holeD/.test(d.pieces[0][1]),
     `${JSON.stringify(d.dials)} ${d.pieces[0][0].slice(0, 300)}`);
   const round = await build(runEditorCode(`const holeD1 = 6;\nconst holeD2 = 8;\nreturn ${d.pieces[0][0]};`).shape, { engine: "split" });

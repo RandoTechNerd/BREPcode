@@ -33,22 +33,46 @@ export const SAMPLER_KIT = Object.freeze({
 
 // ------------------------------------------------------------ build your own
 
-// What the part picker places, in 20 mm cubes along x, y, z (before turning).
+// The grids "build your own" stacks on: the official 20 mm module, or the
+// 10 mm cell (the MADOS mini blocks, 10 mm plates and covers, odd sizes).
+export const MADOS_UNITS = Object.freeze([20, 10]);
+
+// What the part picker places, in mm along x, y, z (before turning): every
+// size the official range comes in (mados3d.com: 20AA-20AI twist blocks
+// 20-200 mm, 20BA-20BE plain 20-100, 20JA/20JB 10 mm minis, 20EA-20EN open
+// plates, covers 10-100). `group` sorts them in the picker. A stamp shows on
+// a grid only when its sizes are whole steps of it (a 10 mm mini needs the
+// 10 mm grid).
 export const STAMPS = Object.freeze([
-  { id: "cube", label: "20 mm block", size: [1, 1, 1], color: "#3d8bfd" },
-  { id: "beam2", label: "40 mm beam", size: [2, 1, 1], color: "#22b8cf" },
-  { id: "beam5", label: "100 mm beam", size: [5, 1, 1], color: "#20c997" },
-  { id: "post3", label: "60 mm post", size: [1, 1, 3], color: "#f59f00" },
-  { id: "plate2", label: "40 x 40 plate", size: [2, 2, 1], color: "#9775fa" },
-  { id: "plate5", label: "100 x 100 plate", size: [5, 5, 1], color: "#e64980" },
+  { id: "cube", label: "20 mm block", mm: [20, 20, 20], color: "#3d8bfd", group: "Blocks" },
+  { id: "beam2", label: "40 mm beam", mm: [40, 20, 20], color: "#22b8cf", group: "Blocks" },
+  { id: "post3", label: "60 mm post", mm: [20, 20, 60], color: "#f59f00", group: "Blocks" },
+  { id: "beam4", label: "80 mm beam", mm: [80, 20, 20], color: "#4dabf7", group: "Blocks" },
+  { id: "beam5", label: "100 mm beam", mm: [100, 20, 20], color: "#20c997", group: "Blocks" },
+  { id: "beam10", label: "200 mm beam", mm: [200, 20, 20], color: "#38d9a9", group: "Blocks" },
+  { id: "cube40", label: "40 mm cube", mm: [40, 40, 40], color: "#748ffc", group: "Blocks" },
+  { id: "plate2", label: "40 x 40 plate", mm: [40, 40, 20], color: "#9775fa", group: "Plates" },
+  { id: "plate5x1", label: "100 x 20 plate", mm: [100, 20, 20], color: "#da77f2", group: "Plates" },
+  { id: "plate5", label: "100 x 100 plate", mm: [100, 100, 20], color: "#e64980", group: "Plates" },
+  { id: "mini", label: "10 mm mini", mm: [10, 10, 10], color: "#ffa94d", group: "10 mm" },
+  { id: "mini2", label: "20 x 10 mini", mm: [20, 10, 10], color: "#ff922b", group: "10 mm" },
+  { id: "tile2", label: "20 x 20 x 10 tile", mm: [20, 20, 10], color: "#ffd43b", group: "10 mm" },
+  { id: "slab5", label: "100 x 100 x 10 slab", mm: [100, 100, 10], color: "#f783ac", group: "10 mm" },
+  { id: "rail5", label: "100 x 10 x 10 rail", mm: [100, 10, 10], color: "#ff8787", group: "10 mm" },
 ]);
+// a stamp's size in grid steps, or null when it is not whole steps of the grid
+export function stampCells(st, unit = 20) {
+  const n = st.mm.map((v) => v / unit);
+  return n.every((v) => Number.isInteger(v) && v >= 1) ? n : null;
+}
+export const stampsFor = (unit = 20) => STAMPS.filter((st) => stampCells(st, unit));
 
 // Which stamp made a group (its own record, else the one its size matches in
 // any turn), for its colour before Auto pick.
-export function stampOf(group) {
+export function stampOf(group, unit = 20) {
   if (group.stamp) { const s = STAMPS.find((x) => x.id === group.stamp); if (s) return s; }
-  const key = [...group.size].sort().join();
-  return STAMPS.find((x) => [...x.size].sort().join() === key) || STAMPS[0];
+  const key = group.size.map((v) => v * unit).sort((a, b) => a - b).join();
+  return STAMPS.find((x) => [...x.mm].sort((a, b) => a - b).join() === key) || STAMPS[0];
 }
 
 // A stamp's size turned: 0 as drawn, 1 a quarter turn (x <-> y), 2 stood up
@@ -96,11 +120,12 @@ export function groupCubes(groups) {
 //   groups: stamps the user placed, { lo, size }: a stamp still whole stays one piece
 //   single: cube keys ("x,y,z") the user split off: each stays its own 20 mm block
 //   bed:    [w, d] mm: no piece longer than the bed's short side less 10 mm
+//   unit:   mm per cube (20, or 10 on the fine grid)
 // The rest are joined greedily, biggest box first, so a slab comes out as one
 // plate and the posts under it as posts, not the other way round.
-export function madosAutoPieces(cubes, { groups = [], single = [], bed = [256, 256] } = {}) {
+export function madosAutoPieces(cubes, { groups = [], single = [], bed = [256, 256], unit = 20 } = {}) {
   const left = new Map(cubes.map((c) => [K(...c), c]));
-  const lim = Math.max(1, Math.min(15, Math.floor((Math.min(...bed) - 10) / 20)));
+  const lim = Math.max(1, Math.min(300 / unit, Math.floor((Math.min(...bed) - 10) / unit)));
   const pieces = [];
   const take = (lo, size, from) => {
     for (let x = 0; x < size[0]; x++) for (let y = 0; y < size[1]; y++) for (let z = 0; z < size[2]; z++) left.delete(K(lo[0] + x, lo[1] + y, lo[2] + z));
@@ -161,16 +186,19 @@ function carriesMale(A, B, sign) {
 // share one part (with several `at`). Each piece keeps the index of its part.
 //   pieces: from madosAutoPieces, plus optional joint ("twist"...) and role
 //   o: { strength, joint } the defaults
-export function madosPiecesKit(pieces, { strength = 1, joint = "twist", label = "Your build" } = {}) {
+//   magnets: "off", "feet" (a pocket in every free cell of a bottom face) or
+//   "free" (every free cell of every face), with magnet the size ("6x2"...)
+export function madosPiecesKit(pieces, { strength = 1, joint = "twist", label = "Your build", unit = 20, magnets = "off", magnet = "6x2" } = {}) {
+  const per = unit === 10 ? 1 : 2;   // 10 mm cells per cube
   const owner = new Map();
   pieces.forEach((p, n) => {
-    for (let x = 0; x < p.size[0] * 2; x++) for (let y = 0; y < p.size[1] * 2; y++) for (let z = 0; z < p.size[2] * 2; z++)
-      owner.set(K(p.lo[0] * 2 + x, p.lo[1] * 2 + y, p.lo[2] * 2 + z), n);
+    for (let x = 0; x < p.size[0] * per; x++) for (let y = 0; y < p.size[1] * per; y++) for (let z = 0; z < p.size[2] * per; z++)
+      owner.set(K(p.lo[0] * per + x, p.lo[1] * per + y, p.lo[2] * per + z), n);
   });
   const warnings = [];
   const noJoin = new Set();
   const specs = pieces.map((p, n) => {
-    const lo = p.lo.map((v) => v * 2), sz = p.size.map((v) => v * 2);
+    const lo = p.lo.map((v) => v * per), sz = p.size.map((v) => v * per);
     const faces = {};
     let males = 0;
     for (const f of MADOS_FACE_NAMES) {
@@ -187,7 +215,7 @@ export function madosPiecesKit(pieces, { strength = 1, joint = "twist", label = 
           if (b !== undefined && b !== n) {
             if (carriesMale(p, pieces[b], F.sign)) { jt = p.joint || joint; males++; }
             else if (!carriesMale(pieces[b], p, -F.sign)) noJoin.add([Math.min(n, b), Math.max(n, b)].join("-"));
-          }
+          } else if (b === undefined && (magnets === "free" || (magnets === "feet" && f === "bottom"))) jt = "magnet";
           grid[i].push(jt);
         }
       }
@@ -204,25 +232,28 @@ export function madosPiecesKit(pieces, { strength = 1, joint = "twist", label = 
   const parts = [], partOf = [];
   const byKey = new Map();
   pieces.forEach((p, n) => {
-    const size = p.size.map((v) => v * 2);
-    const key = JSON.stringify([size, specs[n].faces]);
+    const size = p.size.map((v) => v * per);
+    // on the 10 mm grid a piece can start on an odd cell, which flips its
+    // joints' checkerboard: copies only share a part when that matches too
+    const odd = p.lo.map((v) => (v * per) % 2);
+    const key = JSON.stringify([size, specs[n].faces, odd]);
     let k = byKey.get(key);
     if (k === undefined) {
       k = parts.length;
       byKey.set(key, k);
       const mm = size.map((v) => v * 10);
-      const kinds = [...new Set(Object.values(specs[n].faces).join("").replace(/[s./]/g, ""))].map((ch) => JOINT_NAME[Object.keys(JOINT_LETTERS).find((j) => JOINT_LETTERS[j] === ch)]);
+      const kinds = [...new Set(Object.values(specs[n].faces).join("").replace(/[s./m]/g, ""))].map((ch) => JOINT_NAME[Object.keys(JOINT_LETTERS).find((j) => JOINT_LETTERS[j] === ch)]);
       parts.push({
         name: `${mm.join(" x ")} ${mm.filter((v) => v > 20).length >= 2 ? "plate" : mm.some((v) => v > 20) ? "beam" : "block"}${kinds.length ? ` (${kinds.join(", ")})` : ""}`,
-        size, faces: specs[n].faces, strength, at: [],
+        size, faces: specs[n].faces, strength, at: [], ...(odd.some(Boolean) ? { odd } : {}), ...(magnets !== "off" ? { magnet } : {}),
         // a plate's light core is millions of triangles (a 100 x 100 x 20 plate:
         // 2.1 M, 4.5 GB to build, which kills a browser tab); solid is 0.65 M
         core: size.filter((v) => v > 4).length >= 2 ? "solid" : "light",
         color: MADOS_KIT_COLORS[k % MADOS_KIT_COLORS.length],
       });
-      if (!madosPrintFace(madosSpec({ size, faces: specs[n].faces }))) warnings.push({ pieces: [n], text: `Piece ${n + 1} has male joints on every face, so one hangs down when it prints: set it to sockets only, or a neighbour to males.` });
+      if (!madosPrintFace(madosSpec({ size, faces: specs[n].faces, odd }))) warnings.push({ pieces: [n], text: `Piece ${n + 1} has male joints on every face, so one hangs down when it prints: set it to sockets only, or a neighbour to males.` });
     }
-    parts[k].at.push(p.lo.map((v) => v * 2));
+    parts[k].at.push(p.lo.map((v) => v * per));
     partOf.push(k);
   });
   return { id: "custom", label, sub: `${pieces.length} piece${pieces.length === 1 ? "" : "s"} you stacked`, strength, parts, partOf, warnings };

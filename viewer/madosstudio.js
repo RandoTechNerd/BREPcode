@@ -14,13 +14,36 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { madosKitLayout, madosKitParts } from "../src/mados.js";
-import { SAMPLER_KIT, STAMPS, STARTERS, stampSize, groupCubes, madosAutoPieces, madosPiecesKit, parseKitFile, stampOf } from "../src/madoskits.js";
+import { SAMPLER_KIT, STAMPS, STARTERS, stampSize, stampCells, stampsFor, MADOS_UNITS, groupCubes, madosAutoPieces, madosPiecesKit, parseKitFile, stampOf } from "../src/madoskits.js";
+import { MADOS_MAGNETS, MADOS_FACES, MADOS_FACE_NAMES, madosFaceCells, madosFaceGrid } from "../src/mados.js";
 import { MADOS_PRINTERS, PRINTER_KEY, savedPrinter, planPaths, pathPose, jointWords } from "./madosassembly.js";
-import { KITS, kitCode, CREDITS } from "./madosbuilder.js";
+import { KITS, kitCode, blockCode, CREDITS } from "./madosbuilder.js";
+import { MADOS_HINGES } from "../src/madoshinges.js";
 
 const TABLE_KIT = KITS.find((k) => k.id === "table");
 const CUSTOM_KEY = "brepcode-mados-custom";
-const MOD = 20;   // one stacking cube, mm
+let MOD = 20;   // one stacking cube, mm (20, or 10 on the fine grid: "build your own" sets it)
+
+// Inside OrcaSlicer's "MADOS Studio" plugin tab (MadosOrca/), Orca puts
+// window.orca on the page: the 3MF then goes straight onto Orca's plate
+// (the plugin's brepcode:send, the same message the BREPcode plugin takes).
+const orcaTab = () => (typeof window.orca?.postMessage === "function" ? window.orca : null);
+async function toBase64(bytes) {
+  const b = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+  let out = "";
+  for (let i = 0; i < b.length; i += 0x8000) out += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+  return btoa(out);
+}
+async function sendToOrca(name, bytes) {
+  const o = orcaTab();
+  const base64 = await toBase64(bytes);
+  return new Promise((resolve) => {
+    const t = setTimeout(() => resolve({ ok: false, error: "OrcaSlicer did not answer" }), 20000);
+    // registered per send: the app may have put its own handler on since
+    o.onMessage?.((d) => { if (d?.type === "sent") { clearTimeout(t); resolve(d); } });
+    o.postMessage({ type: "brepcode:send", name, ext: "3mf", base64 });
+  });
+}
 const JOINT_OPTS = [["twist", "Twist"], ["snap", "Snap"], ["halfsnap", "Half snap"], ["diagonal", "Diagonal"]];
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const smooth = (t) => t * t * (3 - 2 * t);
@@ -169,7 +192,13 @@ function style() {
     background: #0c1120 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='40' height='40'%3E%3Cg stroke='%23ffffff' stroke-opacity='.045' stroke-width='3' stroke-linecap='round' fill='none'%3E%3Cpath d='M6 6c3 1 5 5 8 8'/%3E%3Cpath d='M34 6c-3 1-5 5-8 8'/%3E%3Cpath d='M6 34c3-1 5-5 8-8'/%3E%3Cpath d='M34 34c-3-1-5-5-8-8'/%3E%3C/g%3E%3C/svg%3E") repeat; }
   #mst .st-bar { background: linear-gradient(#141c30, #0f1526); border-bottom: 1px solid #222d48; box-shadow: 0 2px 0 var(--edge); }
   #mst .st-brand { display: flex; align-items: center; gap: 8px; }
-  #mst .st-logo { width: 26px; height: 26px; flex: none; }
+  #mst .st-logo { width: 26px; height: 26px; flex: none; cursor: default; transform-origin: 50% 50%; }
+  #mst .st-logo.tap { animation: st-tap .18s ease-out; }
+  #mst .st-logo.tumble { animation: st-tumble .7s cubic-bezier(.5,0,.6,1.4) forwards; }
+  @keyframes st-tap { 50% { transform: scale(.85) rotate(-8deg); } }
+  @keyframes st-tumble { 0% { transform: none; } 40% { transform: translateY(-10px) rotate(-90deg); } 100% { transform: translateY(14px) rotate(-360deg) scale(.2); opacity: 0; } }
+  #mst button.st-drop { border-color: #ffbe3b; color: #ffbe3b; font-weight: 700; }
+  #mst button.st-drop[hidden] { display: none; }
   #mst .st-name { display: flex; flex-direction: column; line-height: 1.15; }
   #mst .st-name small { margin: 2px 0 0; font-size: 11px; color: var(--muted, #8ea0c0); white-space: nowrap; }
   #mst .st-name small a { color: var(--amber2); text-decoration: none; }
@@ -230,8 +259,10 @@ export function showMadosStudio(opts = {}) {
         <button type="button" role="tab" data-tab="sampler">Sampler</button>
         <button type="button" role="tab" data-tab="table">Little table</button>
         <button type="button" role="tab" data-tab="custom"><span class="lg">Build your own</span><span class="sm">Build</span></button>
+        <button type="button" role="tab" data-tab="catalog"><span class="lg">All parts</span><span class="sm">Parts</span></button>
       </div>
       <span class="sp"></span>
+      <button type="button" class="st-drop" data-a="drop" title="MADOS Drop: you found the game" hidden>Play</button>
       <button type="button" data-a="builder" title="Paint one block's faces joint by joint"><span class="lg">Block builder</span><span class="sm">Blocks</span></button>
       <button type="button" data-a="close" title="Close the studio and use the BREPcode editor" aria-label="Close">&times;</button>
     </div>
@@ -304,6 +335,13 @@ export function showMadosStudio(opts = {}) {
       const printerId = exp.PRINTERS?.[printer.id] ? printer.id : "";
       const [f] = await (exp.partsPlate3MFZipped || exp.partsPlate3MF)([], `MADOS ${kit.label}`, { parts: list, plate: { x: w, y: d }, printer: printerId, nozzle: "0.4", gap: 6 });
       if (!f) throw new Error("nothing to write");
+      if (orcaTab()) {
+        btn.textContent = "Sending to the plate…";
+        const r = await sendToOrca(base, f.bytes);
+        if (r?.ok === false) throw new Error(r.error || "Orca said no");
+        note.innerHTML = `Sent <b>${esc(base)}.3mf</b> to OrcaSlicer: ${f.parts} piece${f.parts === 1 ? "" : "s"}, each turned so no joint hangs down. If Orca asks, pick <b>Import geometry only</b> to add it to what's on the plate.`;
+        return;
+      }
       const url = URL.createObjectURL(new Blob([f.bytes], { type: "model/3mf" }));
       const a = document.createElement("a");
       a.href = url; a.download = `${base}.3mf`;
@@ -358,7 +396,7 @@ export function showMadosStudio(opts = {}) {
     g.add(new THREE.LineSegments(lg, new THREE.LineBasicMaterial({ color: 0x33405e })));
     return g;
   }
-  const disposeGroup = (g) => g?.traverse((o) => { o.geometry?.dispose(); if (o.material && !o.material.shared) o.material.dispose?.(); });
+  const disposeGroup = (g) => g?.traverse((o) => { if (!o.geometry?.userData.keep) o.geometry?.dispose(); if (o.material && !o.material.shared) o.material.dispose?.(); });
 
   let raf = 0, last = performance.now();
   const frameHooks = new Set();
@@ -544,20 +582,197 @@ export function showMadosStudio(opts = {}) {
     };
   })();
 
+  // ======================================================== tab: all parts
+  // Every official MADOS part (69 on mados3d.com / Printables), measured from
+  // the official files by MADOS/tools/catalog.py into mados/catalog.json:
+  // size, and for box-shaped parts the joint on every 10 mm cell. Box parts
+  // open in the block builder with those joints; the rest link to the files.
+  tabs.catalog = (() => {
+    let list = null, cat = "A", pick = null, group = null;
+    const JCOL = { socket: 0x4c5d80, snap: 0x3d8bfd, halfsnap: 0x22b8cf, twist: 0xf59f00, diagonal: 0xe64980, magnet: 0xadb5bd };
+    const JW = { s: "socket", n: "snap", h: "half snap", t: "twist", d: "diagonal" };
+    const buildable = (e) => !e.hinge && e.shape === "box" && !e.panels && e.cells?.every((n) => Number.isInteger(n) && n >= 1) && e.faces;
+    const jointsOf = (e) => {
+      if (!e.faces) return "";
+      const kinds = new Set(Object.values(e.faces).join("").replace(/[s./]/g, ""));
+      return kinds.size ? [...kinds].map((k) => JW[k]).filter(Boolean).join(", ") + " males" : "sockets all round";
+    };
+    // the real part: its official STL, thinned (tools/mados-parts-prebuild.mjs)
+    const real = new Map();
+    const realOf = (code) => {
+      if (!real.has(code)) real.set(code, loadKitFile(new URL(`./mados/parts/${code}.mdsz`, import.meta.url).href)
+        .then(({ parts: [m] }) => { const g = geometryOf(m); g.userData.keep = true; return g; })
+        .catch((e) => { real.delete(code); throw e; }));
+      return real.get(code);
+    };
+    async function draw() {
+      if (group) { scene.remove(group); disposeGroup(group); group = null; }
+      if (!pick || pick.hinge) return;
+      const want = pick;
+      try {
+        const geo = await realOf(want.code);
+        if (pick !== want || current !== "catalog") return;
+        if (group) { scene.remove(group); disposeGroup(group); }
+        group = new THREE.Group();
+        const mat = new THREE.MeshStandardMaterial({ color: buildable(want) ? 0x7fa6e8 : 0xc9d3e6, roughness: 0.5, metalness: 0.05, side: THREE.DoubleSide });
+        const mesh = new THREE.Mesh(geo, mat);
+        group.add(mesh);
+        scene.add(group);
+        group.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(group), sz = box.getSize(new THREE.Vector3());
+        fit(box.clone().expandByScalar(Math.max(12, Math.max(sz.x, sz.y, sz.z) * 0.25)));
+        return;
+      } catch { /* no mesh for this one: the measured box below */ }
+      if (pick !== want) return;
+      group = new THREE.Group();
+      const [X, Y, Z] = pick.mm;
+      const box = new THREE.BoxGeometry(X, Y, Z).translate(X / 2, Y / 2, Z / 2);
+      group.add(new THREE.Mesh(box, new THREE.MeshStandardMaterial({ color: buildable(pick) ? 0xc9d3e6 : 0x8f9bb3, roughness: 0.75, transparent: !buildable(pick), opacity: buildable(pick) ? 1 : 0.6 })));
+      group.add(new THREE.LineSegments(new THREE.EdgesGeometry(box), new THREE.LineBasicMaterial({ color: 0x5c6c8c })));
+      if (buildable(pick)) {
+        // a coloured square on every joint cell, raised a touch for the males
+        const size = pick.cells;
+        for (const face of MADOS_FACE_NAMES) {
+          const F = MADOS_FACES[face], [ni, nj] = madosFaceCells(size, face), g = madosFaceGrid(pick.faces[face], ni, nj);
+          for (let i = 0; i < ni; i++) for (let j = 0; j < nj; j++) {
+            const jt = g[i][j];
+            if (jt === "plain") continue;
+            const male = jt !== "socket" && jt !== "magnet";
+            const d = [8, 8, 8]; d[F.axis] = male ? 3 : 0.4;
+            const sq = new THREE.Mesh(new THREE.BoxGeometry(...d), new THREE.MeshStandardMaterial({ color: JCOL[jt] || 0x888888, roughness: 0.5 }));
+            const c = [0, 0, 0]; c[F.ia] = i * 10 + 5; c[F.ja] = j * 10 + 5;
+            c[F.axis] = F.sign > 0 ? size[F.axis] * 10 + d[F.axis] / 2 - 0.15 : -d[F.axis] / 2 + 0.15;
+            sq.position.set(...c);
+            group.add(sq);
+          }
+        }
+      }
+      scene.add(group);
+      group.updateMatrixWorld(true);
+      fit(new THREE.Box3().setFromObject(group).expandByScalar(Math.max(12, Math.max(X, Y, Z) * 0.25)));
+    }
+    function paint() {
+      if (current !== "catalog") return;
+      const cats = [...new Map(list.map((e) => [e.category, e.categoryLabel])).entries()];
+      const here = list.filter((e) => e.category === cat);
+      side.innerHTML = `<h2>All MADOS parts</h2>
+        <div class="mut">Every official part, ${list.length} in all, measured from the official files. Block-shaped parts open in the block builder with their real joints, at any strength; the rest link to the official files (free, CC0).</div>
+        <div class="st-row" style="flex-wrap:wrap;gap:4px">${cats.map(([c, l]) => `<button type="button" data-cat="${esc(c)}" class="${c === cat ? "on" : ""}">${esc(l)}</button>`).join("")}</div>
+        <div class="st-list" style="margin-top:8px">${here.map((e) => `<div data-code="${esc(e.code)}" class="${pick?.code === e.code ? "sel" : ""}" style="cursor:pointer"><span class="sw" style="background:${buildable(e) ? "#3d8bfd" : "#5c6f96"}"></span>${esc(e.code.replace("MADOS-", ""))} · ${esc((e.shortName || e.name).replace(/^MADOS /, ""))}<small>${e.mm.map((v) => +(+v).toFixed(1)).join(" x ")} mm${e.faces ? `<br>${esc(jointsOf(e))}` : ""}${e.strength != null ? `<br>recommended strength ${e.strength}` : ""}</small></div>`).join("")}</div>
+        ${pick?.hinge ? `<div class="st-card"><b>${esc(pick.hinge.label)}</b>
+          <img src="${new URL(`./mados/hinges/${pick.hinge.id}.png`, import.meta.url).href}" alt="" style="width:100%;border-radius:6px;margin:6px 0;background:#fff">
+          <div class="st-note">${esc(pick.hinge.blurb)}</div>
+          <div class="st-note">${["insert", "swivel", "ball"].includes(pick.hinge.id) ? "" : "Both leaves are real MADOS blocks (20 x 20 x 10 mm), with joints on every face but the knuckle, so it plugs into anything. Swings 0 to 90 degrees. "}Built on what worked in the BREPcode hinge tests (0.35 mm gaps, pins lying down, pointed hole roofs, room under anything that starts in mid-air, first-layer relief, both halves labelled) and on MADOS's own hinges (45 degree cone pivots). Joint strength 1, which your sampler found tight enough. Not test-printed yet: print the test plate first.</div>
+          <div class="st-row"><a href="${new URL("./mados/hinges/mados-hinge-test-plate.3mf", import.meta.url).href}" download="mados-hinge-test-plate.3mf"><button type="button">Download the whole test plate (3MF)</button></a></div>
+          <div class="st-note">All 8 styles at H7, plus pip, insert, swivel and ball at H6 and H8 to find your fit: 16 hinges on one A1 mini plate (180 x 180).</div>
+          <div class="st-form" style="margin-top:6px">
+            <label>Width<select data-hw>${[2, 3, 4, 6].map((n) => `<option value="${n}">${n * 10} mm</option>`).join("")}</select></label>
+            <label>Strength<select data-hs>${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<option${n === 1 ? " selected" : ""}>${n}</option>`).join("")}</select></label>
+            <label title="BREPcode fit code for a hinge printed flat: gap = 0.05 mm x the number">Fit<select data-hf>${[4, 5, 6, 7, 8, 9].map((n) => `<option value="${n}"${n === 7 ? " selected" : ""}>H${n} (${(n * 0.05).toFixed(2)} mm)${n === 7 ? ", tested best" : n === 4 ? ", MADOS tight" : ""}</option>`).join("")}</select></label>
+          </div>
+          <div class="st-row"><button type="button" class="pri" data-a="hinge">Make it in the editor</button></div>
+          <div class="st-note">Opens the hinge as code in BREPcode, laid flat to print: Export it as STL or 3MF from there.</div>
+        </div>` : pick ? `<div class="st-card"><b>${esc(pick.code)}</b> ${esc(pick.shortName || pick.name)}
+          <div class="st-note" style="margin-top:2px">${pick.mm.map((v) => +(+v).toFixed(1)).join(" x ")} mm${pick.faces ? `, ${esc(jointsOf(pick))}` : ""}${pick.step ? ", STEP available" : ""}</div>
+          <div class="st-row">${buildable(pick) ? `<button type="button" class="pri" data-a="open">Open in the block builder</button>` : ""}<a class="st-btn" href="${esc(pick.printables)}" target="_blank" rel="noopener"><button type="button">Official files</button></a></div>
+          ${buildable(pick) ? `<div class="st-note">The builder makes it with the official joints; change its size, joints or strength there, or add magnet pockets.</div>` : `<div class="st-note">${pick.category === "H" ? "For hinges whose leaves are whole blocks, see New: studio hinges." : "This one isn't a plain block, so it comes from the official files."}</div>`}
+        </div>` : `<div class="st-note">Click a part to see it.</div>`}
+        ${credit}`;
+    }
+    side.addEventListener("click", async (e) => {
+      if (current !== "catalog") return;
+      const c = e.target.closest("[data-cat]");
+      if (c) { cat = c.dataset.cat; pick = null; draw(); paint(); return; }
+      const row = e.target.closest("[data-code]");
+      if (row) { pick = list.find((x) => x.code === row.dataset.code); draw(); paint(); return; }
+      const hb = e.target.closest('[data-a="hinge"]');
+      if (hb && pick?.hinge) {
+        hb.disabled = true; hb.textContent = "Making it…";
+        const w = +side.querySelector("[data-hw]").value, st = +side.querySelector("[data-hs]").value, ft = +side.querySelector("[data-hf]").value;
+        const hooks = await hooksReady();
+        await hooks.build([
+          `// MADOS ${pick.hinge.label}: made with MADOS studio (brepcode.com/mados).`,
+          `// MADOS is the open-source 3D printed building block system by MADOS 3D,`,
+          `// mados3d.com, CC0. The leaves are MADOS blocks with the official joints.`,
+          `const width = ${w};      // [2:8] cells of 10 mm along the hinge axis`,
+          `const strength = ${st};   // [0:9] joint strength (1 was tight enough on the sampler)`,
+          `const fit = ${ft};        // [3:10] hinge gap = 0.05 mm x fit (H7 = 0.35, what worked in the hinge tests; H4 = MADOS's 0.2)`,
+          `return madosHinge({ style: ${JSON.stringify(pick.hinge.id)}, width, strength, fit });`,
+        ].join("\n") + "\n", `MADOS: ${pick.hinge.label}`);
+        close();
+        return;
+      }
+      const b = e.target.closest('[data-a="open"]');
+      if (b && pick) {
+        b.disabled = true; b.textContent = "Opening…";
+        const hooks = await hooksReady();
+        await hooks.build(blockCode({ size: pick.cells, faces: pick.faces, strength: pick.strength ?? 3, core: "light", copies: 1, label: "auto" }), `MADOS: ${pick.code}`);
+        close();
+        hooks.openBuilder?.();
+      }
+    });
+    return {
+      async enter() {
+        hud.innerHTML = `<span>Drag to turn · scroll to zoom · the official part, from its recommended file (lightened for the screen)</span>`;
+        if (!list) {
+          showLoad("Loading the parts list…", 0.3);
+          try { list = await (await fetch(new URL("./mados/catalog.json", import.meta.url))).json(); } catch (err) { showLoad(`The parts list didn't load: ${err.message || err}`); return; }
+          // the studio's own hinges (src/madoshinges.js): leaves are real MADOS blocks
+          list.unshift(...MADOS_HINGES.map((h) => ({ code: `hinge-${h.id}`, shortName: h.label, name: h.label, category: "NEW", categoryLabel: "New: studio hinges", mm: [20, 41, 10], shape: "hinge", hinge: h })));
+          showLoad(null);
+          if (current !== "catalog") return;
+        }
+        if (!pick) pick = list.find((x) => x.code === "MADOS-20AA") || list[0];
+        cat = pick.category;
+        paint(); draw();
+        hooksReady();
+      },
+      leave() { if (group) { scene.remove(group); disposeGroup(group); group = null; } },
+    };
+  })();
+
   // ===================================================== tab: build your own
   tabs.custom = (() => {
     // state: the cubes (20 mm each), the stamps they came from, cubes split
     // off by hand, and per-piece swaps; plus the pick and what was built
-    let S = { cubes: [], groups: [], single: [], swaps: {}, strength: 1, joint: "twist" };
+    let S = { cubes: [], groups: [], single: [], swaps: {}, strength: 1, joint: "twist", unit: 20, magnets: "off", magnet: "6x2" };
     try { const s = JSON.parse(localStorage.getItem(CUSTOM_KEY) || "null"); if (s?.cubes) S = { ...S, ...s }; } catch { /* fresh */ }
+    if (!MADOS_UNITS.includes(S.unit)) S.unit = 20;
+    MOD = S.unit;
+    // a starter is drawn in 20 mm cubes: on the 10 mm grid each is 2 x 2 x 2
+    const scaleGroups = (gs, k) => gs.map((g) => ({ ...g, lo: g.lo.map((v) => v * k), size: g.size.map((v) => v * k) }));
+    // switch grids, keeping what can be kept: 20 -> 10 keeps everything (each
+    // cube is 8 small ones); 10 -> 20 keeps only whole, lined-up 20 mm cubes
+    function setUnit(u) {
+      if (u === S.unit) return 0;
+      let lost = 0;
+      if (u === 10) {
+        const cubes = [];
+        for (const c of S.cubes) for (let x = 0; x < 2; x++) for (let y = 0; y < 2; y++) for (let z = 0; z < 2; z++) cubes.push([c[0] * 2 + x, c[1] * 2 + y, c[2] * 2 + z]);
+        S.cubes = cubes; S.groups = scaleGroups(S.groups, 2);
+      } else {
+        const have = new Set(S.cubes.map((c) => c.join(","))), big = new Map();
+        for (const c of S.cubes) {
+          const b = c.map((v) => Math.floor(v / 2));
+          let whole = true;
+          for (let x = 0; x < 2 && whole; x++) for (let y = 0; y < 2 && whole; y++) for (let z = 0; z < 2 && whole; z++) if (!have.has([b[0] * 2 + x, b[1] * 2 + y, b[2] * 2 + z].join(","))) whole = false;
+          if (whole) big.set(b.join(","), b); else lost++;
+        }
+        S.cubes = [...big.values()];
+        S.groups = S.groups.filter((g) => g.lo.every((v) => v % 2 === 0) && g.size.every((v) => v % 2 === 0)).map((g) => ({ ...g, lo: g.lo.map((v) => v / 2), size: g.size.map((v) => v / 2) }));
+      }
+      S.single = []; S.swaps = {}; S.unit = u; MOD = u;
+      if (!stampCells(STAMPS.find((x) => x.id === stamp) || STAMPS[0], u)) stamp = "cube";
+      return lost;
+    }
     // the floor is the printer's bed, in whole 20 mm squares
     const floorN = () => printer.bed.map((v) => Math.max(3, Math.floor(v / MOD)));
     // a starter goes in the middle of the floor, so there is room all round it
     const starter = (st) => {
       if (!st) return [];
-      const hi = [0, 1].map((a) => Math.max(...st.groups.map((g) => g.lo[a] + g.size[a])));
+      const hi = [0, 1].map((a) => Math.max(...st.groups.map((g) => g.lo[a] + g.size[a])) * (20 / MOD));
       const off = floorN().map((n, a) => Math.max(0, Math.floor((n - hi[a]) / 2)));
-      return st.groups.map((g) => ({ lo: [g.lo[0] + off[0], g.lo[1] + off[1], g.lo[2]], size: [...g.size] }));
+      return scaleGroups(st.groups, 20 / MOD).map((g) => ({ lo: [g.lo[0] + off[0], g.lo[1] + off[1], g.lo[2]], size: [...g.size] }));
     };
     if (!S.cubes.length) { S.groups = starter(STARTERS[0]); S.cubes = groupCubes(S.groups); }
     // when the bed changes, slide the build back onto it (into the middle) if it fits
@@ -580,17 +795,18 @@ export function showMadosStudio(opts = {}) {
     const save = () => { try { localStorage.setItem(CUSTOM_KEY, JSON.stringify(S)); } catch { /* private */ } };
     const keyOf = (c) => c.join(",");
     const pieceKey = (p) => `${p.lo.join(",")}/${p.size.join(",")}`;
-    const snapshot = () => { undo.push(JSON.stringify({ cubes: S.cubes, groups: S.groups, single: S.single, swaps: S.swaps })); if (undo.length > 60) undo.shift(); };
+    const snapshot = () => { undo.push(JSON.stringify({ cubes: S.cubes, groups: S.groups, single: S.single, swaps: S.swaps, unit: S.unit })); if (undo.length > 60) undo.shift(); };
     const changed = (keepPick = false) => { built = null; if (!keepPick) { pieces = null; kit = null; selected = -1; } save(); redraw(); paintSide(); };
 
     let group = null, ghost = null, floor = null, cubeMeshes = [];
     const pickables = () => [floor, ...cubeMeshes];
-    const cubeGeo = new THREE.BoxGeometry(MOD - 0.8, MOD - 0.8, MOD - 0.8);
+    let cubeGeo = null;
     const plainMat = new THREE.MeshStandardMaterial({ color: 0x7f93b8, roughness: 0.6 }); plainMat.shared = true;
     function redraw() {
       if (group) { scene.remove(group); disposeGroup(group); }
       group = new THREE.Group();
       cubeMeshes = [];
+      cubeGeo = new THREE.BoxGeometry(MOD - 0.8, MOD - 0.8, MOD - 0.8);
       // floor: the printer's bed, with its 20 mm squares and its edge
       const [W, D] = printer.bed, [nx, ny] = floorN();
       floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({ color: 0x1a2234, roughness: 1 }));
@@ -621,7 +837,7 @@ export function showMadosStudio(opts = {}) {
         const mats = new Map();
         // before Auto pick, each block wears the colour of the part it was placed as
         const placedAs = new Map();
-        for (const g of S.groups) for (const c of groupCubes([g])) placedAs.set(keyOf(c), stampOf(g).color);
+        for (const g of S.groups) for (const c of groupCubes([g])) placedAs.set(keyOf(c), stampOf(g, MOD).color);
         for (const c of S.cubes) {
           const n = owner.get(keyOf(c));
           let mat = plainMat;
@@ -672,7 +888,8 @@ export function showMadosStudio(opts = {}) {
       const c = h.object.userData.cube;
       return { cell: [c[0] + n.x, c[1] + n.y, c[2] + n.z], normal: [n.x, n.y, n.z], cube: c };
     }
-    const sizeNow = () => stampSize(STAMPS.find((s) => s.id === stamp).size, turn);
+    const stampNow = () => { const st = STAMPS.find((x) => x.id === stamp); return st && stampCells(st, MOD) ? st : STAMPS[0]; };
+    const sizeNow = () => stampSize(stampCells(stampNow(), MOD), turn);
     // the stamp's corner: it grows away from the face it was put on
     function stampBox(h) {
       const size = sizeNow(), lo = [...h.cell];
@@ -685,7 +902,7 @@ export function showMadosStudio(opts = {}) {
       const [nx, ny] = floorN();
       for (let x = 0; x < b.size[0]; x++) for (let y = 0; y < b.size[1]; y++) for (let z = 0; z < b.size[2]; z++) {
         const c = [b.lo[0] + x, b.lo[1] + y, b.lo[2] + z];
-        if (c[2] < 0 || c[2] >= 15 || c[0] < 0 || c[1] < 0 || c[0] >= nx || c[1] >= ny || filled.has(keyOf(c))) return false;
+        if (c[2] < 0 || c[2] >= 300 / MOD || c[0] < 0 || c[1] < 0 || c[0] >= nx || c[1] >= ny || filled.has(keyOf(c))) return false;
       }
       return true;
     }
@@ -702,7 +919,7 @@ export function showMadosStudio(opts = {}) {
       const b = stampBox(h);
       refill();
       ghost.visible = true;
-      ghost.material.color.set(boxOk(b) ? STAMPS.find((x) => x.id === stamp).color : "#ff6b6b");
+      ghost.material.color.set(boxOk(b) ? stampNow().color : "#ff6b6b");
       ghost.scale.set(b.size[0] * MOD, b.size[1] * MOD, b.size[2] * MOD);
       ghost.position.set((b.lo[0] + b.size[0] / 2) * MOD, (b.lo[1] + b.size[1] / 2) * MOD, (b.lo[2] + b.size[2] / 2) * MOD);
     }
@@ -731,7 +948,7 @@ export function showMadosStudio(opts = {}) {
       refill();
       if (!boxOk(b)) return;
       snapshot();
-      S.groups.push({ ...b, stamp });
+      S.groups.push({ ...b, stamp: stampNow().id });
       for (const c of groupCubes([b])) S.cubes.push(c);
       changed();
     }
@@ -757,13 +974,14 @@ export function showMadosStudio(opts = {}) {
       const s = undo.pop();
       if (!s) return;
       Object.assign(S, JSON.parse(s));
+      MOD = S.unit || 20;
       changed();
     }
 
     function pick() {
-      pieces = madosAutoPieces(S.cubes, { groups: S.groups, single: S.single, bed: printer.bed });
+      pieces = madosAutoPieces(S.cubes, { groups: S.groups, single: S.single, bed: printer.bed, unit: MOD });
       for (const p of pieces) Object.assign(p, S.swaps[pieceKey(p)] || {});
-      kit = madosPiecesKit(pieces, { strength: S.strength, joint: S.joint });
+      kit = madosPiecesKit(pieces, { strength: S.strength, joint: S.joint, unit: MOD, magnets: S.magnets, magnet: S.magnet });
       built = null;
       if (selected >= pieces.length) selected = -1;
     }
@@ -791,7 +1009,8 @@ export function showMadosStudio(opts = {}) {
           const p = kit.parts[k];
           btn.textContent = `Making part ${k + 1} of ${kit.parts.length}…`;
           note.textContent = `${p.name}: the official MADOS joints are cut into it; a big piece takes a while.`;
-          const one = { label: "Your build", parts: [{ name: p.name, size: p.size, faces: p.faces, at: [[0, 0, 0]] }] };
+          // one copy at the origin, but keeping its own checkerboard (odd) and magnets
+          const one = { label: "Your build", parts: [{ name: p.name, size: p.size, faces: p.faces, odd: p.odd, magnet: p.magnet, at: [[0, 0, 0]] }] };
           const res = await hooks.build(kitCode(one, { strength: S.strength, core: p.core, onBed: 0 }), `MADOS: ${p.name}`);
           if (res?.ok === false) throw new Error("the build failed: close the studio to see why in the editor");
           if (/held/i.test(res?.detail || "")) throw new Error("it's a big one: close the studio, press Build under the code, then come back");
@@ -824,34 +1043,40 @@ export function showMadosStudio(opts = {}) {
         : `<span>Click to add · right-click or <kbd>Shift</kbd>-click to remove · <kbd>R</kbd> turns the part · drag to look round</span>`;
       const warn = kit?.warnings?.map((w) => `<div class="st-warn">${esc(w.text)}</div>`).join("") || "";
       side.innerHTML = `<h2>Build your own</h2>
-        <div class="mut">Stack 20 mm blocks into a table, a shelf, a frame. Press <b>Auto pick</b> and the studio picks the real MADOS pieces and where the joints go.</div>
+        <div class="mut">Stack blocks into a table, a shelf, a frame. Press <b>Auto pick</b> and the studio picks the real MADOS pieces and where the joints go.</div>
+        <div class="st-row" style="margin-top:8px"><span class="mut" style="align-self:center">Grid</span><div class="st-seg" data-unit style="white-space:nowrap">${MADOS_UNITS.map((u) => `<button type="button" data-u="${u}" class="${u === MOD ? "on" : ""}" title="${u === 10 ? "the 10 mm cell: mini blocks, thin plates, any size" : "the 20 mm MADOS module: stronger, lighter blocks"}">${u} mm</button>`).join("")}</div></div>
         <h3>1 · Start from</h3>
         <div class="st-row" style="margin-top:0">${STARTERS.map((s) => `<button type="button" data-start="${s.id}">${esc(s.label)}</button>`).join("")}<button type="button" data-start="">Empty</button></div>
         <h3>2 · Part to place</h3>
-        <div class="st-stamps">${STAMPS.map((s) => `<button type="button" data-stamp="${s.id}" class="${s.id === stamp ? "on" : ""}" style="--k:${s.color}"><span class="sw" style="background:${s.color}"></span>${esc(s.label)}</button>`).join("")}</div>
-        <div class="st-row"><button type="button" data-a="turn">Turn it (R)</button><span class="mut" style="align-self:center">${sizeNow().map((n) => n * 20).join(" x ")} mm</span></div>
+        ${[...new Set(stampsFor(MOD).map((x) => x.group))].map((gname) => `<div class="mut" style="margin:6px 0 3px">${esc(gname)}</div><div class="st-stamps">${stampsFor(MOD).filter((x) => x.group === gname).map((x) => `<button type="button" data-stamp="${x.id}" class="${x.id === stampNow().id ? "on" : ""}" style="--k:${x.color}"><span class="sw" style="background:${x.color}"></span>${esc(x.label)}</button>`).join("")}</div>`).join("")}
+        ${MOD === 20 ? `<div class="st-note">10 mm minis and thin plates: switch the grid to 10 mm.</div>` : ""}
+        <div class="st-row"><button type="button" data-a="turn">Turn it (R)</button><span class="mut" style="align-self:center">${sizeNow().map((n) => n * MOD).join(" x ")} mm</span></div>
         <div class="st-note">${S.cubes.length} block${S.cubes.length === 1 ? "" : "s"} placed. A part you place stays one piece; single blocks get joined into bigger pieces.</div>
         <h3>3 · Joints</h3>
         <div class="st-form">
           <label>Joint<select data-joint>${JOINT_OPTS.map(([v, l]) => `<option value="${v}"${v === S.joint ? " selected" : ""}>${l}</option>`).join("")}</select></label>
           <label>Strength<select data-str>${[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => `<option${n === S.strength ? " selected" : ""}>${n}</option>`).join("")}</select></label>
         </div>
-        <div class="st-note">Use the strength your sampler liked. The table uses twist 1.</div>
+        <div class="st-form" style="margin-top:6px">
+          <label>Magnets<select data-mags>${[["off", "None"], ["feet", "In the feet"], ["free", "Every free cell"]].map(([v, l]) => `<option value="${v}"${v === S.magnets ? " selected" : ""}>${l}</option>`).join("")}</select></label>
+          <label>Magnet size<select data-mag ${S.magnets === "off" ? "disabled" : ""}>${MADOS_MAGNETS.map((m) => `<option value="${m.id}"${m.id === S.magnet ? " selected" : ""}>${m.d} x ${m.h} mm</option>`).join("")}</select></label>
+        </div>
+        <div class="st-note">Use the strength your sampler liked. The table uses twist 1. Magnets go in round pockets where a socket would be: "in the feet" sticks a build to steel, "every free cell" lets builds hold together without joints. Alternate the poles.</div>
         <button type="button" class="${pieces ? "" : "pri "}st-big" data-a="pick" ${S.cubes.length ? "" : "disabled"}>${pieces ? "Auto pick again" : "Auto pick the pieces"}</button>
         ${pieces ? `
           <h3>Pieces</h3>
           <div class="st-list">${kit.parts.map((p, k) => `<div class="${selPart === p ? "sel" : ""}"><span class="sw" style="background:${p.color}"></span>${p.at.length} x ${esc(p.name)}<small>${esc(jointWords(madosKitParts({ parts: [p] })[0].spec))}</small></div>`).join("")}</div>
           ${warn}
           ${sel ? `<div class="st-card"><b>Piece ${selected + 1}:</b> ${esc(selPart.name)}
-            <div class="st-note" style="margin-top:2px">${sel.size.map((n) => n * 20).join(" x ")} mm, ${esc(jointWords(madosKitParts({ parts: [selPart] })[0].spec)) || "sockets"}</div>
+            <div class="st-note" style="margin-top:2px">${sel.size.map((n) => n * MOD).join(" x ")} mm, ${esc(jointWords(madosKitParts({ parts: [selPart] })[0].spec)) || "sockets"}</div>
             <h3 style="margin-top:10px">Its joints</h3>
             <div class="st-seg" data-swap="role">${[["auto", "Auto"], ["sockets", "Sockets only"], ["males", "Males on every join"]].map(([v, l]) => `<button type="button" data-v="${v}" class="${(sel.role || "auto") === v ? "on" : ""}">${l}</button>`).join("")}</div>
             <div class="st-seg" data-swap="joint" style="margin-top:6px">${JOINT_OPTS.map(([v, l]) => `<button type="button" data-v="${v}" class="${(sel.joint || S.joint) === v ? "on" : ""}">${l}</button>`).join("")}</div>
-            <div class="st-row">${sel.size.some((n) => n > 1) ? `<button type="button" data-a="split">Split into 20 mm blocks</button>` : sel.from === "single" ? `<button type="button" data-a="join">Let it join up again</button>` : ""}<button type="button" data-a="desel">Done</button></div>
+            <div class="st-row">${sel.size.some((n) => n > 1) ? `<button type="button" data-a="split">Split into ${MOD} mm blocks</button>` : sel.from === "single" ? `<button type="button" data-a="join">Let it join up again</button>` : ""}<button type="button" data-a="desel">Done</button></div>
           </div>` : `<div class="st-note">Press <b>Swap</b> (top left) and click a piece to change its joints or split it.</div>`}
           ` : ""}
         ${(() => { const [nx, ny] = floorN(), off = S.cubes.filter((c) => c[0] >= nx || c[1] >= ny).length; return off ? `<div class="st-warn">${off} block${off === 1 ? " is" : "s are"} off this ${printer.bed.join(" x ")} mm bed. They still print (each piece fits the bed), but you can't see where they go.</div>` : ""; })()}
-        ${printerHTML(built ? "Download my 3MF" : pieces ? "Make the pieces & download 3MF" : "Auto pick, make the pieces & download 3MF")}
+        ${printerHTML(orcaTab() ? (built ? "Send to the Orca plate" : "Make the pieces & send to Orca") : built ? "Download my 3MF" : pieces ? "Make the pieces & download 3MF" : "Auto pick, make the pieces & download 3MF")}
         ${pieces && !built ? `<div class="st-row"><button type="button" data-a="make">Just make the pieces (see them)</button></div>` : ""}
         ${credit}`;
       wirePrinter(side, () => {
@@ -862,6 +1087,8 @@ export function showMadosStudio(opts = {}) {
       });
       side.querySelector("[data-joint]").addEventListener("change", (e) => { S.joint = e.target.value; save(); if (pieces) { pick(); redraw(); } paintSide(); });
       side.querySelector("[data-str]").addEventListener("change", (e) => { S.strength = +e.target.value; save(); if (pieces) { pick(); redraw(); } paintSide(); });
+      side.querySelector("[data-mags]").addEventListener("change", (e) => { S.magnets = e.target.value; built = null; save(); if (pieces) { pick(); redraw(); } paintSide(); });
+      side.querySelector("[data-mag]").addEventListener("change", (e) => { S.magnet = e.target.value; built = null; save(); if (pieces) { pick(); redraw(); } paintSide(); });
       if (built) {
         const note = side.querySelector("[data-note]");
         if (note && !note.textContent) note.innerHTML = `${kit.parts.reduce((a, p) => a + p.at.length, 0)} pieces, about <b>${Math.round(grams(kit, built.meshes))} g</b> of PLA.`;
@@ -882,6 +1109,14 @@ export function showMadosStudio(opts = {}) {
         return;
       }
       if (b.dataset.stamp) { stamp = b.dataset.stamp; turn = 0; tool = "add"; paintSide(); return; }
+      if (b.dataset.u) {
+        snapshot();
+        const lost = setUnit(+b.dataset.u);
+        changed();
+        if (group) fit(new THREE.Box3().setFromObject(group));
+        if (lost) { const n = side.querySelector("[data-note]"); if (n) n.textContent = `${lost} small block${lost === 1 ? "" : "s"} didn't make a whole 20 mm cube, so ${lost === 1 ? "it" : "they"} went (Undo brings ${lost === 1 ? "it" : "them"} back).`; }
+        return;
+      }
       const sw = b.closest("[data-swap]");
       if (sw && b.dataset.v) { swap({ [sw.dataset.swap]: b.dataset.v }); return; }
       const a = b.dataset.a;
@@ -946,6 +1181,8 @@ export function showMadosStudio(opts = {}) {
   function close() {
     if (closed) return;
     closed = true;
+    drop?.close();
+    document.removeEventListener("keydown", onType);
     if (current) tabs[current].leave?.();
     cancelAnimationFrame(raf);
     controls.dispose();
@@ -954,11 +1191,42 @@ export function showMadosStudio(opts = {}) {
     document.removeEventListener("keydown", onEsc, true);
     opts.onClose?.();
   }
+  // ------------------------------------------------- the secret: MADOS Drop
+  // click the logo 5 times, or type "drop"; once found, a Play button stays
+  const DROP_KEY = "mados-drop-found";
+  let drop = null, taps = [], typed = "";
+  const dropBtn = el.querySelector('[data-a="drop"]'), logo = el.querySelector(".st-logo");
+  try { if (localStorage.getItem(DROP_KEY)) dropBtn.hidden = false; } catch { /* private */ }
+  async function openDrop() {
+    if (drop || closed) return;
+    try { localStorage.setItem(DROP_KEY, "1"); } catch { /* private */ }
+    dropBtn.hidden = false;
+    const { openMadosDrop } = await import("./madosdrop.js");
+    if (closed) return;
+    drop = openMadosDrop({ onClose: () => { drop = null; } });
+  }
+  logo.addEventListener("click", () => {
+    const now = performance.now();
+    taps = taps.filter((t) => now - t < 2500).concat(now);
+    logo.classList.remove("tap"); void logo.getBoundingClientRect(); logo.classList.add("tap");
+    if (taps.length >= 5) {
+      taps = [];
+      logo.classList.remove("tap"); logo.classList.add("tumble");
+      setTimeout(() => { logo.classList.remove("tumble"); openDrop(); }, 700);
+    }
+  });
+  const onType = (e) => {
+    if (drop || e.ctrlKey || e.metaKey || e.altKey || e.key.length !== 1 || e.target?.closest?.("input, textarea, select, [contenteditable]")) return;
+    typed = (typed + e.key.toLowerCase()).slice(-4);
+    if (typed === "drop") { typed = ""; openDrop(); }
+  };
+  document.addEventListener("keydown", onType);
   const onEsc = (e) => { if (e.key === "Escape" && document.getElementById("mst") && !document.getElementById("mb") && !document.getElementById("ma")) { e.stopPropagation(); close(); } };
   document.addEventListener("keydown", onEsc, true);
   el.querySelector(".st-bar").addEventListener("click", async (e) => {
     const a = e.target.closest("[data-a]")?.dataset.a;
     if (a === "close") close();
+    else if (a === "drop") openDrop();
     else if (a === "builder") {
       const b = e.target.closest("[data-a]");
       b.textContent = "Opening…";

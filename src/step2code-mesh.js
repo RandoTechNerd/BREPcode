@@ -140,14 +140,21 @@ export function meshSliced({ P, I: I0 }, T = null, { cylinders = null } = {}) {
     const o = inv(cy.o, true), c = [o[ux], o[uy]];
     if (!circles.some((q) => Math.hypot(q.c[0] - c[0], q.c[1] - c[1]) < 1e-6 && Math.abs(q.r - cy.r) < 1e-6)) circles.push({ c, r: cy.r });
   }
-  // the circle a hole's outline is, if it is one: every point on it (give or
-  // take the chords' sag), all the way round
+  // the circle a hole's outline is, if it is one, all the way round. The
+  // outline's corners sit on the cylinder or inside it (a chord's sag: a
+  // coarse mesh's hole is an octagon), never outside, and its farthest
+  // corners reach the cylinder itself. That last test is the tight one: a
+  // countersink's section a little way down is round and nearly the size
+  // of the bore above it, and must stay the polygon it is.
   const circleOf = (l) => {
     if (l.length < 5) return null;
     const A = Math.abs(area2(l));
     return circles.find((q) => {
-      const slack = Math.max(2 * tolXY, 0.05 * q.r);
-      return A > 0.8 * Math.PI * q.r * q.r && A < 1.05 * Math.PI * q.r * q.r && l.every((p) => Math.abs(Math.hypot(p[0] - q.c[0], p[1] - q.c[1]) - q.r) <= slack);
+      const eps = Math.max(0.5 * tolXY, 0.005 * q.r);
+      if (!(A > 0.8 * Math.PI * q.r * q.r && A < 1.01 * Math.PI * q.r * q.r)) return false;
+      let far = 0;
+      for (const p of l) { const d = Math.hypot(p[0] - q.c[0], p[1] - q.c[1]); if (d > q.r + eps || d < 0.9 * q.r) return false; if (d > far) far = d; }
+      return far >= q.r - eps;
     }) || null;
   };
   const dialOf = new Map();    // diameter -> its dial, named once the sizes are known
@@ -198,7 +205,7 @@ export function meshSliced({ P, I: I0 }, T = null, { cylinders = null } = {}) {
   if (!pieces.length) return { why: "no section" };
   // the dials, smallest hole first
   const sizes = [...dialOf.keys()].sort((a, b) => a - b);
-  const dials = sizes.map((d, k) => ({ name: `holeD${k + 1}`, value: d }));
+  const dials = sizes.map((d, k) => ({ name: `holeD${k + 1}`, value: d, note: "hole diameter" }));
   const named = (code) => code.replace(/\u0001(\d+)\u0001/g, (_, k) => dials[sizes.indexOf([...dialOf.keys()][+k])].name);
   const out = pieces.map((ways) => ways.map(named));
   return { ...slicesOf(out.map((w) => w[0]), dials), pieces: out };

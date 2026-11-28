@@ -518,7 +518,9 @@ export async function parse3MFPartColours(buf) {
   // Parts on numbered extruders but no filament list (a part splitter's
   // output, a project saved without its settings): the slicer shows each
   // extruder in its own default colour, so this does too, rather than one grey.
-  if (!filaments.length && /key="extruder"\s+value="\d+"/.test(cfg)) filaments = Array.from({ length: 64 }, (_, i) => DEFAULT_EXTRUDER_COLOURS[i % DEFAULT_EXTRUDER_COLOURS.length]);
+  // That palette is a guess, so a file's own m:colorgroup (below) wins over it.
+  const guessed = !filaments.length && /key="extruder"\s+value="\d+"/.test(cfg);
+  if (guessed) filaments = Array.from({ length: 64 }, (_, i) => DEFAULT_EXTRUDER_COLOURS[i % DEFAULT_EXTRUDER_COLOURS.length]);
 
   // Parts appear in the same order as the components they describe.
   const out = [];
@@ -533,7 +535,7 @@ export async function parse3MFPartColours(buf) {
       }
     }
   }
-  if (out.some(Boolean)) return out;
+  if (out.some(Boolean) && !guessed) return out;
 
   // FALLBACK: the 3MF materials extension itself. Each object may carry
   // pid/pindex into an <m:colorgroup> palette — the spec-correct mechanism
@@ -568,11 +570,12 @@ export async function parse3MFPartColours(buf) {
         if (id && pid) objMeta.set(`${norm(name)}#${id}`, { pid, pindex: +(pindex || 0) });
       }
     }
-    return objects.map((o) => {
+    const own = objects.map((o) => {
       const meta = objMeta.get(`${o.srcPath}#${o.srcId}`);
       if (!meta) return null;
       return palettes.get(o.srcPath)?.get(meta.pid)?.[meta.pindex] ?? null;
     });
+    return own.some(Boolean) || !out.some(Boolean) ? own : out;
   } catch {
     return out;
   }

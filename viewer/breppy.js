@@ -949,8 +949,8 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
   // Out of the way, always: four places he can sit (left, bottom left,
   // bottom middle, top left). After each click, once any window it opened
   // has appeared, he moves to whichever covers the least of what is open
-  // (cards, the dock, the mode switch, the view cube), staying put when his
-  // spot is still clear. On a phone the CSS keeps him along the bottom.
+  // (cards, the dock, the mode switch, the view cube), going home to the left
+  // spot whenever it is clear. On a phone the CSS keeps him along the bottom.
   const obstacles = () => {
     const rs = [];
     for (const el of document.querySelectorAll("section.card.open, #tools-menu.open, #more-menu.open, #complete, #chat-complete, [role=menu], .bc-tour-pop, .wl-card, #mode-switch, #bp-dock, .dz-ui")) {
@@ -992,8 +992,9 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
       const o = spots[k], r = { left: o.x, top: o.y, right: o.x + w, bottom: o.y + h };
       return obs.reduce((n, b) => n + overlap(r, b), 0);
     };
-    let best = spotNow;
-    if (cost(spotNow) > 0) for (const k of Object.keys(spots)) if (cost(k) < cost(best)) best = k;
+    // home (left) whenever it is clear, so a spot taken to dodge a card is left once the card closes
+    let best = cost("left") === 0 ? "left" : spotNow;
+    if (cost(best) > 0) for (const k of Object.keys(spots)) if (cost(k) < cost(best)) best = k;
     spotNow = best;
     const c = clampTo(spots[best].x, spots[best].y);
     box.style.left = `${Math.round(c.x)}px`;
@@ -1005,6 +1006,12 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
   // an answer or a longer line makes him taller: stay inside the window
   const ro = typeof ResizeObserver === "function" ? new ResizeObserver(() => place()) : null;
   ro?.observe(box);
+  // a card can open with no click on it (after a file picker, from chat, from a
+  // link): get out of its way then too
+  let cardT = 0;
+  const cardMo = typeof MutationObserver === "function"
+    ? new MutationObserver(() => { clearTimeout(cardT); cardT = setTimeout(() => place(), 120); }) : null;
+  for (const el of document.querySelectorAll("section.card")) cardMo?.observe(el, { attributes: true, attributeFilter: ["class"] });
 
   // Drag him anywhere by the boat; a press without a drag is a poke (toot).
   let drag = null;
@@ -1231,8 +1238,8 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
     document.removeEventListener("keydown", key, true);
     document.removeEventListener("pointerdown", clicked, true);
     removeEventListener("resize", onResize);
-    clearTimeout(moveT);
-    ro?.disconnect();
+    clearTimeout(moveT); clearTimeout(cardT);
+    ro?.disconnect(); cardMo?.disconnect();
     if (delay) await sleep(delay);
     clearPoint();
     for (const el of box.querySelectorAll(".bp-say, .bp-row2, .bp-search, .bp-answer")) {

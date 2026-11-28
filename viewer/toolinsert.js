@@ -5,7 +5,8 @@
 //                           (trace.js autoMask), the biggest shape that does not
 //                           touch the photo's edge (the table round the paper
 //                           does), simplified
-//   outlineMm(...)          that outline in mm, from the tool's real length
+//   outlineMm(...)          that outline in mm, from the tool's real length,
+//                           turned straight (straightAngle) if photographed at a slant
 //   offsetRing(ring, d)     grown by the clearance
 //   insertCode(...)         BREPcode for the block: pocket, floor, margin and a
 //                           finger scoop across the middle, sizes as dials
@@ -44,8 +45,55 @@ const bbox = (ring) => {
   return { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0 };
 };
 
-// pixels -> mm, the longer side `length` mm, Y up, centred; counter-clockwise
-export function outlineMm(ring, length) {
+// The turn (radians) that lays the outline's smallest bounding rectangle flat,
+// its long side along X: a tool photographed at a slant then measures its own
+// length, not its tilted box, and the insert is no bigger than it has to be.
+// The smallest rectangle has a side on a convex-hull edge, so only those angles are tried.
+export function straightAngle(ring) {
+  const pts = ring.map(([x, y]) => [x, y]).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+  const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const half = (list) => {
+    const h = [];
+    for (const p of list) { while (h.length > 1 && cross(h[h.length - 2], h[h.length - 1], p) <= 0) h.pop(); h.push(p); }
+    h.pop(); return h;
+  };
+  const hull = [...half(pts), ...half(pts.slice().reverse())];
+  let best = { area: Infinity, angle: 0 };
+  for (let i = 0; i < hull.length; i++) {
+    const [x0, y0] = hull[i], [x1, y1] = hull[(i + 1) % hull.length];
+    const a = Math.atan2(y1 - y0, x1 - x0), c = Math.cos(a), sn = Math.sin(a);
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (const [x, y] of hull) {
+      const u = x * c + y * sn, v = y * c - x * sn;
+      u0 = Math.min(u0, u); u1 = Math.max(u1, u); v0 = Math.min(v0, v); v1 = Math.max(v1, v);
+    }
+    const area = (u1 - u0) * (v1 - v0);
+    // the long side goes along X
+    if (area < best.area - 1e-9) best = { area, angle: u1 - u0 >= v1 - v0 ? a : a + Math.PI / 2 };
+  }
+  // the smallest turn that does it (never flip the tool over its length)
+  let t = best.angle % Math.PI;
+  if (t > Math.PI / 2) t -= Math.PI; else if (t < -Math.PI / 2) t += Math.PI;
+  return t;
+}
+
+// the ring turned by -angle about the origin (straightAngle's result lays it flat)
+export function turnRing(ring, angle) {
+  if (!angle) return ring.map((p) => [...p]);
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return ring.map(([x, y]) => [x * c + y * s, y * c - x * s]);
+}
+
+// the outline's length in pixels once laid flat: what "Real length" measures
+export function longSidePx(ring) {
+  const b = bbox(turnRing(ring, straightAngle(ring)));
+  return Math.max(b.w, b.h) || 1;
+}
+
+// pixels -> mm, laid flat (long side along X), the longer side `length` mm, Y up,
+// centred; counter-clockwise. straight: false keeps the photo's own angle.
+export function outlineMm(ring, length, { straight = true } = {}) {
+  if (straight) ring = turnRing(ring, straightAngle(ring));
   const b = bbox(ring);
   const s = length / (Math.max(b.w, b.h) || 1);
   const cx = (b.x0 + b.x1) / 2, cy = (b.y0 + b.y1) / 2;

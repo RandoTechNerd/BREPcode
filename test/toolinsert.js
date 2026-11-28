@@ -4,7 +4,7 @@
 //
 //   node test/toolinsert.js
 
-import { detectTool, outlineMm, offsetRing, insertCode, insertSize, caseSize } from "../viewer/toolinsert.js";
+import { detectTool, outlineMm, offsetRing, insertCode, insertSize, caseSize, straightAngle, longSidePx } from "../viewer/toolinsert.js";
 import { signedArea } from "../viewer/trace.js";
 import * as dsl from "../src/dsl.js";
 import { build, toSTL } from "../index.js";
@@ -75,6 +75,26 @@ function photo(w = 400, h = 300, { table = true, light = false } = {}) {
 {
   const d = detectTool(photo(400, 300, { table: false, light: true }));
   check("a light tool on a dark sheet is found too (automatic invert)", !!d.ring && d.invert === true, d.why || "");
+}
+{
+  // a 240 x 40 px bar photographed at a 30 degree slant: laid flat, it measures
+  // its own length, and the insert is the bar's size, not its tilted box's
+  const w = 400, h = 300, data = new Uint8ClampedArray(w * h * 4), t = Math.PI / 6;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const u = (x - 200) * Math.cos(t) + (y - 150) * Math.sin(t), v = (y - 150) * Math.cos(t) - (x - 200) * Math.sin(t);
+    const i = (y * w + x) * 4;
+    data[i] = data[i + 1] = data[i + 2] = Math.abs(u) < 120 && Math.abs(v) < 20 ? 30 : 245; data[i + 3] = 255;
+  }
+  const d = detectTool({ width: w, height: h, data });
+  check("a slanted tool is found", !!d.ring, d.why);
+  check("...its slant is read (30 degrees)", near(Math.abs(straightAngle(d.ring)), t, 0.03), `${(straightAngle(d.ring) * 180 / Math.PI).toFixed(1)}`);
+  check("...its length in pixels is its own (240), not its box's", near(longSidePx(d.ring), 240, 4), `${longSidePx(d.ring).toFixed(1)}`);
+  const mm = outlineMm(d.ring, 120);
+  const xs = mm.map((p) => p[0]), ys = mm.map((p) => p[1]);
+  const W = Math.max(...xs) - Math.min(...xs), H = Math.max(...ys) - Math.min(...ys);
+  check("...laid flat: 120 x 20 mm", near(W, 120, 0.6) && near(H, 20, 1.2), `${W.toFixed(1)} x ${H.toFixed(1)}`);
+  const kept = outlineMm(d.ring, 120, { straight: false });
+  check("...or kept at the photo's angle when asked", Math.max(...kept.map((p) => p[1])) - Math.min(...kept.map((p) => p[1])) > 60);
 }
 {
   const blank = photo(200, 150, { table: false });

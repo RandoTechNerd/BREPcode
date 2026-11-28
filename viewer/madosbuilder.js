@@ -41,6 +41,7 @@ export const JOINTS = Object.freeze([
   { id: "halfsnap", label: "Half snap", color: "#22b8cf", note: "a lower snap (2.4 mm) for thin parts" },
   { id: "twist", label: "Twist", color: "#f59f00", note: "push and turn clockwise until it clicks" },
   { id: "diagonal", label: "Diagonal", color: "#e64980", note: "slides in along the diagonal" },
+  { id: "magnet", label: "Magnet", color: "#adb5bd", note: "a round pocket for a 6 x 2 mm disc magnet (press it in, a drop of glue if loose)" },
   { id: "plain", label: "Plain", color: "transparent", note: "flat, no joint" },
 ]);
 const JOINT = Object.fromEntries(JOINTS.map((j) => [j.id, j]));
@@ -90,7 +91,9 @@ export function kitCode(kit, { strength, core = "light", onBed = 0 } = {}) {
     const fl = Object.entries(p.faces || {}).map(([f, v]) => `${f}: ${q(v)}`).join(", ");
     const faces = fl ? `{ ${fl} }` : "{}";
     const label = p.label !== undefined && p.label !== "auto" ? `, label: ${q(p.label)}` : "";
-    return `  { name: ${q(p.name)}, size: [${p.size.join(", ")}], faces: ${faces}${label}, at: [${p.at.map((a) => `[${a.join(", ")}]`).join(", ")}] },`;
+    const odd = Array.isArray(p.odd) && p.odd.some(Boolean) ? `, odd: [${p.odd.join(", ")}]` : "";
+    const mag = p.magnet ? `, magnet: ${q(p.magnet)}` : "";
+    return `  { name: ${q(p.name)}, size: [${p.size.join(", ")}], faces: ${faces}${label}${odd}${mag}, at: [${p.at.map((a) => `[${a.join(", ")}]`).join(", ")}] },`;
   });
   return [
     `// MADOS kit "${k.label}": made with the BREPcode MADOS builder (brepcode.com/mados).`,
@@ -100,7 +103,7 @@ export function kitCode(kit, { strength, core = "light", onBed = 0 } = {}) {
     `const onBed = ${onBed ? "true" : "false"};   // false shows the kit put together, true lays every part out on the bed to print`,
     `const strength = ${st};   // [0:9] joint strength, 0 loosest`,
     `// each part: size in 10 mm cells, its faces (s socket, n snap, h half snap,`,
-    `// t twist, d diagonal, . plain; unnamed faces are sockets), and where each`,
+    `// t twist, d diagonal, m magnet pocket, . plain; unnamed faces are sockets), and where each`,
     `// copy goes when put together (its corner, in cells)`,
     `const parts = [`,
     ...parts,
@@ -690,7 +693,7 @@ export function showMadosBuilder(hooks = {}) {
     const gg = new THREE.BufferGeometry(); gg.setAttribute("position", new THREE.Float32BufferAttribute(grid, 3));
     g.add(new THREE.LineSegments(gg, new THREE.LineBasicMaterial({ color: 0x8796b4, transparent: true, opacity: 0.6 })));
     const byType = {};
-    for (const j of madosJoints(S)) if (j.joint !== "plain") (byType[j.joint] ||= []).push(j);
+    for (const j of madosJoints(S)) if (j.joint !== "plain" && j.joint !== "magnet") (byType[j.joint] ||= []).push(j);
     const m4 = new THREE.Matrix4(), v = new THREE.Vector3();
     const place = (j) => {
       const { m, t } = madosAssetMatrix(S.size, j.face, j.i, j.j);
