@@ -20287,13 +20287,15 @@ ${joined}${SITE_TAIL}`), joined);
         // A short link is the same model with a lookup in front of it: fetch
         // the text, then fall into exactly the same path the long link takes.
         // Everything below this line cannot tell which kind it was.
-        let text, openedSlug = null;
+        let text, openedSlug = null, linkName = "";
         if (shortName) {
           const cl = await getCloud();
           const slug = openedSlug = cl.shortSlugIn(location);
           try {
             let found;
-            ({ text, slug: found } = await cl.resolveShort(slug));
+            let savedName;
+            ({ text, slug: found, name: savedName } = await cl.resolveShort(slug));
+            linkName = String(savedName || "").trim();
             openedSlug = found || slug;
           } catch (e) {
             // A dead short link is a blank screen unless it says otherwise —
@@ -20360,7 +20362,14 @@ ${joined}${SITE_TAIL}`), joined);
         }
         // The sender's name rides along, so the visitor sees what they were
         // sent rather than "brepcode-model", and a download inherits it.
-        if (name && name !== "brepcode-model") { modelName = name.slice(0, 60); paintName(); }
+        // A short link's own saved name wins (what the sender called it when
+        // they made the link); a name that is just the link's slug reads as
+        // words ("glasses-case" -> "Glasses case").
+        const fromLink = linkName && linkName !== "brepcode-model"
+          ? (/^[a-z0-9]+(?:-[a-z0-9]+)+$/.test(linkName) ? linkName.replace(/-/g, " ").replace(/^./, (c) => c.toUpperCase()) : linkName)
+          : "";
+        const shown = fromLink || (name && name !== "brepcode-model" ? name : "");
+        if (shown) { modelName = shown.slice(0, 60); paintName(); }
 
         // The editor deliberately stays SHUT. Someone opening a share link came
         // to look at a part, and a code panel over the lower half of it is the
@@ -30926,9 +30935,29 @@ let SIMPLIFY_TARGET = 10000;
     // returns it), not by whatever builds next: a hook on the next build
     // dangled across a heavy model held behind the Build button and fired on
     // an unrelated slider drag.
+    // A catalog design's own name, from the head of its code: "Phone case for
+    // iPhone 17 Pro Max". null for anything that is not a catalog design.
+    function catalogNameOf(src) {
+      const s = String(src || "");
+      if (!/From the BREPcode catalog: [\w-]+\./.test(s)) return null;
+      const title = /^\/\/ ([^:\n]{2,60}):/m.exec(s)?.[1]?.trim();
+      if (!title) return null;
+      const sized = /^\/\/ Sized for ([^(;\n]+)/m.exec(s)?.[1]?.trim();
+      return (sized ? `${title} for ${sized}` : title).slice(0, 60);
+    }
     async function applyHelperCode(text, src, show, r = null, said = null) {
       const volBefore = r?.sizeGuard ? modelVolume() : 0;
+      const nameBefore = catalogNameOf(code.value);
       const res = await applyGeneratedCode(src, { show });
+      // The chat put a new catalog design on screen, or sized it for another
+      // object: the model takes that design's name, so a link or a file saved
+      // next is not called after the model before it. An edit that leaves the
+      // design and its size alone ("thicker walls") keeps the name, even one
+      // typed by hand.
+      if (res.ok && r?.fromCatalog) {
+        const nm = catalogNameOf(src);
+        if (nm && nm !== nameBefore) { modelName = nm; ownName(modelName); paintName(); }
+      }
       if (res.ok && r?.sizeGuard && code.value === src) {
         // A round/bevel that changed nothing (every edge refused, the part
         // handed back as it was) is taken back too, and said plainly: the
