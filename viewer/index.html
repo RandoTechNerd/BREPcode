@@ -147,10 +147,13 @@
   <meta property="og:title" content="BREPcode | Type it, describe it, or drag it. CAD in your browser." />
   <meta property="og:description" content="Free browser CAD. Type it, describe it to the AI chat, or drag the handles. Import and edit STL/3MF/OBJ/SVG. Export STL/OBJ/3MF/GLB/STEP." />
   <meta property="og:url" content="https://brepcode.com/" />
-  <meta property="og:image" content="https://brepcode.com/apple-touch-icon.png" />
-  <meta name="twitter:card" content="summary" />
-  <meta name="twitter:title" content="BREPcode — Code-CAD in Your Browser" />
-  <meta name="twitter:description" content="Type code, get a solid model. OpenSCAD/JSCAD compatible, STL/STEP export, all client-side." />
+  <meta property="og:image" content="https://brepcode.com/brep/social/brepcode-main.jpg" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="BREPcode | Type it, describe it, or drag it. CAD in your browser." />
+  <meta name="twitter:description" content="Free browser CAD. Type it, describe it to the AI chat, or drag the handles. Import and edit STL/3MF/OBJ/SVG. Export STL/OBJ/3MF/GLB/STEP." />
+  <meta name="twitter:image" content="https://brepcode.com/brep/social/brepcode-main.jpg" />
   <script type="application/ld+json">
   {
     "@context": "https://schema.org",
@@ -2647,6 +2650,7 @@
       margin-bottom: 10px; image-rendering: auto;
     }
     #trace-stat { margin-top: 8px; font-size: 11.5px; color: var(--muted2); min-height: 16px; }
+    #toolins-body { padding: 10px 14px; overflow-y: auto; max-height: min(62vh, 540px); }
     #toolins-canvas { width: 100%; max-height: 240px; object-fit: contain; display: block; border: 1px solid var(--border);
       border-radius: 8px; background: var(--input-bg); margin-bottom: 10px; }
     #toolins-stat { margin-top: 8px; font-size: 11.5px; color: var(--muted2); min-height: 16px; }
@@ -2891,7 +2895,7 @@
       #dock:not(.multi) .card-body,
       #dock:not(.multi) #cheat-body, #dock:not(.multi) #history-body,
       #dock:not(.multi) #chat-msgs, #dock:not(.multi) #inv-grid,
-      #dock:not(.multi) #mat-body, #dock:not(.multi) #trace-body,
+      #dock:not(.multi) #mat-body, #dock:not(.multi) #trace-body, #dock:not(.multi) #toolins-body,
       #dock:not(.multi) #gfin-body, #dock:not(.multi) #shelf-body,
       #dock:not(.multi) #cutter-body, #dock:not(.multi) #params-body {
         max-height: none;
@@ -4143,7 +4147,7 @@
           <input type="checkbox" id="dims" checked /> Dims
         </label>
         <label title="Look. Fast: the working view. Studio: a soft baked shadow, contact shading where parts meet and the studio reflected in every part, for little GPU (it draws only when the view changes). Real light: path-traced like the hero render (true chrome, light bouncing between parts); the GPU works about a minute while it refines, then rests.">
-          <select id="look" style="font:inherit;background:transparent;color:inherit;border:1px solid rgba(127,127,127,.35);border-radius:4px;padding:0 2px">
+          <select id="look" autocomplete="off" style="font:inherit;background:transparent;color:inherit;border:1px solid rgba(127,127,127,.35);border-radius:4px;padding:0 2px">
             <option value="preview">Fast</option><option value="studio">Studio</option><option value="real" data-lab>Real light</option>
           </select>
         </label>
@@ -5357,7 +5361,7 @@
          works when the app is served from another origin (the desktop app). -->
     <section id="makeup" class="card" aria-label="Makeup tray">
       <header>
-        <div><strong>Makeup tray</strong><span class="sub">original model and idea by @catchthatgloww</span></div>
+        <div><strong>Makeup tray</strong><span class="sub" title="Original model and idea by @catchthatgloww">idea by @catchthatgloww</span></div>
         <button class="close-btn" data-close="makeup" title="Close">&times;</button>
       </header>
       <div class="card-body" id="makeup-body">
@@ -5369,7 +5373,7 @@
          (loaded on first open), talking to this page by postMessage only -->
     <section id="squeezer" class="card" aria-label="Eye drop squeezer">
       <header>
-        <div><strong>Eye drop squeezer</strong><span class="sub">print-in-place hinges, sized to your bottle</span></div>
+        <div><strong>Eye drop squeezer</strong><span class="sub" title="Print-in-place hinges, sized to your bottle">print-in-place hinges</span></div>
         <button class="close-btn" data-close="squeezer" title="Close">&times;</button>
       </header>
       <div class="card-body" id="squeezer-body">
@@ -7097,16 +7101,95 @@
       ringRescale();          // so do the rotate gizmo's rings
       // the path-traced view draws instead while it is on, and rests (draws nothing) once its picture is done
       surfaceUVs(modelGroup);   // a part with a textured finish gets its millimetre UVs before it draws (once per mesh)
-      if (pathView?.on) { if (pathView.frame()) wake(120); return; }
-      if (studioLook?.on) { stageFloor.visible = false; studioLook.frame(); return; }   // its own baked shadow replaces the stage's
-      renderer.render(scene, camera);
+      // Real light draws instead only once the model and the view are still;
+      // while it waits it says "raster" and the ordinary picture draws below
+      if (pathView?.on) {
+        const r = pathView.frame();
+        if (r !== "raster") { if (r) wake(120); return; }
+        wake(300);   // keep checking until it settles
+      }
+      if (studioLook?.on) {   // its own baked shadow replaces the stage's floor shadow
+        stageFloor.visible = false;
+        updateShadowsIfModelChanged();
+        renderer.shadowMap.autoUpdate = false;
+        try { if (studioLook.frame()) wake(200); } finally { renderer.shadowMap.autoUpdate = true; }
+        return;
+      }
+      // only this draw skips the shadow pass when nothing moved; every other
+      // render (the studio bake, shots, snapshots) keeps three's own refresh
+      updateShadowsIfModelChanged();
+      renderer.shadowMap.autoUpdate = false;
+      try { renderer.render(scene, camera); } finally { renderer.shadowMap.autoUpdate = true; }
     })();
+
+    // THE STAGE SHADOW ONLY WHEN SOMETHING MOVED. The key light is fixed in
+    // the world, so its shadow map depends on the model, never on the camera.
+    // three redraws it every frame by default: every face mesh a second time,
+    // 2,565 of them on PrintMotor, so turning the view cost twice the draw
+    // calls it needed. Now the window's own draw (the loop) redraws it only on
+    // a frame where the model's meshes (which, where, shown or not) or the
+    // light have changed. Only that draw: three's refresh is back on for every
+    // other render (Studio's shadow bake went blank when it was off for all).
+    // var and a try: the draw loop's first frame runs before these lines (and
+    // before the stage's light and floor exist), and a let read there stops the page
+    var shadowKey = "";
+    function updateShadowsIfModelChanged() {
+      try { shadowCheck(); } catch { renderer.shadowMap.needsUpdate = true; }
+    }
+    function shadowCheck() {
+      if (!renderer.shadowMap.enabled) { shadowKey = ""; return; }
+      modelGroup.updateMatrixWorld();
+      let n = 0, a = 0, b = 0;
+      modelGroup.traverse((o) => {
+        if (!o.isMesh) return;
+        const e = o.matrixWorld.elements;
+        n += o.visible ? 1 : 1000003;
+        a += (o.geometry?.id || 0) * 7 + e[12] * 3 + e[13] * 5 + e[14] * 11;
+        b += e[0] + e[5] * 2 + e[10] * 3 + e[1] * 5 + e[4] * 7;
+      });
+      const k = keyLight.position, key = `${n}|${a.toFixed(3)}|${b.toFixed(4)}|${k.x.toFixed(2)},${k.y.toFixed(2)},${k.z.toFixed(2)}|${stageFloor.visible}`;
+      if (key !== shadowKey) { shadowKey = key; renderer.shadowMap.needsUpdate = true; }
+    }
+    window.brepscriptShadowRefresh = () => { shadowKey = ""; renderer.shadowMap.needsUpdate = true; wake(200); };
+
+    // NO FREEZE WHEN A PART LANDS. A part in a finish not seen yet (copper,
+    // powder coat, rubber...) needs new shader programs, and three builds one
+    // the first time it is DRAWN, holding the page until the graphics driver
+    // is done: 2-3 s on the desktop as PrintMotor's 32 parts streamed in. So
+    // a landed part waits on a layer the camera does not see while its
+    // programs are built in parallel (compileAsync), then appears. Programs
+    // already built cost nothing, so most parts appear on the next frame.
+    const HIDDEN_LAYER = 31;
+    function showWhenCompiled(meshes, stillCurrent = () => true) {
+      if (!renderer.compileAsync || !meshes.length) return;
+      const proxies = new THREE.Group(), seen = new Set();
+      for (const mesh of meshes) {
+        for (const mm of [].concat(mesh.material)) {
+          if (!mm || seen.has(mm)) continue;
+          seen.add(mm);
+          const p = new THREE.Mesh(mesh.geometry, mm);
+          p.castShadow = mesh.castShadow; p.receiveShadow = mesh.receiveShadow;
+          proxies.add(p);
+        }
+      }
+      for (const mesh of meshes) mesh.layers.set(HIDDEN_LAYER);
+      let shown = false;
+      const show = () => {
+        if (shown) return;
+        shown = true;
+        if (stillCurrent()) for (const mesh of meshes) mesh.layers.set(0);
+        wake(300);
+      };
+      setTimeout(show, 2500);      // never left hidden by a promise that does not settle
+      try { renderer.compileAsync(proxies, camera, scene).then(show, show); } catch { show(); }
+    }
 
     // Real light: the window path-traced (viewer/pathview.js), switched by the Real light box or live_view
     window.brepscriptPathView = async (want, opts = {}) => {
       if (!pathView) {
         const { createPathView } = await import("./pathview.js");
-        pathView = createPathView({ renderer, camera, modelGroup, getBackground: () => scene.background?.isColor ? scene.background.clone() : null });
+        pathView = createPathView({ renderer, camera, modelGroup, getBackground: () => scene.background?.isColor ? scene.background.clone() : null,
+          isBusy: () => !!document.getElementById("status")?.classList.contains("busy"), rasterScene: scene });
       }
       if (want && studioLook?.on) setStudioLook(false);
       const r = await pathView.set(!!want, opts);
@@ -7115,13 +7198,29 @@
       return r;
     };
     // Studio: the cheap look (viewer/studiolook.js): baked soft shadow, contact shading, the studio in every part
+    var studioStageWas = null;   // the stage to go back to when Studio goes off
     async function setStudioLook(want) {
       if (want && !studioLook) {
         const { createStudioLook } = await import("./studiolook.js");
-        studioLook = createStudioLook({ renderer, scene, camera, modelGroup, getEnv: () => ensureStudioEnv() });
+        studioLook = createStudioLook({ renderer, scene, camera, modelGroup, getEnv: () => ensureStudioEnv(),
+          isBusy: () => !!document.getElementById("status")?.classList.contains("busy") });
         window.__brepStudioLook = studioLook;   // for a look from the console
       }
       if (!studioLook) return { on: false, status: "off" };
+      // Studio stands the part in the bright white studio: its baked soft
+      // shadow and contact shading are MULTIPLIED onto the floor, and on the
+      // dark showcase there was nothing to darken, so Studio read as Fast with
+      // a different background. The stage you had comes back when Studio goes
+      // off, and is never saved over (the stage menu is still yours).
+      if (want && !studioStageWas) {
+        studioStageWas = { stage: mat.stage, stageBg: mat.stageBg, stageGrid: mat.stageGrid };
+        Object.assign(mat, { stage: "studio", stageBg: false, stageGrid: false });
+        try { applyMaterialNow(); } catch { /* before the materials exist */ }
+      } else if (!want && studioStageWas) {
+        Object.assign(mat, studioStageWas);
+        studioStageWas = null;
+        try { applyMaterialNow(); } catch { /* before the materials exist */ }
+      }
       const r = studioLook.set(!!want);
       if (!want) { try { if (stageOn()) fitStage(); } catch { /* no stage */ } }
       wake(500);
@@ -8673,7 +8772,7 @@
     // bounce on top of whatever they are set to.
     const STAGES = {
       // ink: the colour of the dimension lines and their numbers on that surface
-      studio: { label: "Studio, bright white", bg: "#f2f0ec", shadow: 0.30, sky: 0.2, direct: 0.36, ground: "#e9e4dc", ink: "#20242c" },
+      studio: { label: "Studio, bright white", bg: "#f4f2ee", edge: "#cfccc6", shadow: 0.30, sky: 0.2, direct: 0.36, ground: "#e9e4dc", ink: "#20242c" },
       "studio-grey": { label: "Studio, soft grey", bg: "#c5c8ce", shadow: 0.34, sky: 0.18, direct: 0.4, ground: "#b7bac0", ink: "#20242c" },
       "studio-dark": { label: "Studio, dark", bg: "#16181c", shadow: 0.55, sky: 0.12, direct: 0.6, ground: "#101114", ink: null },
       // THE DEFAULT. A studio you can still work in: the grid and the edge
@@ -9137,7 +9236,7 @@
     // the saved lights still reading 168/56/108/44/114 — Witchcraft's rig, on a
     // scene with no spool selected.
     const saveMat = () => localStorage.setItem("brepcode-material",
-      JSON.stringify(lightBackup ? { ...mat, ...lightBackup } : mat));
+      JSON.stringify({ ...mat, ...(studioStageWas || {}), ...(lightBackup || {}) }));   // the Studio look's stage is borrowed, never saved
 
     // tabs
     for (const tab of document.querySelectorAll(".mat-tab")) {
@@ -14321,7 +14420,7 @@ ${joined}${SITE_TAIL}`), joined);
       // MADOS blocks cut and add the official joint shapes, which ship as
       // files (./mados/*.stl). Fetch the ones this model names before the
       // build asks for them, so a share link or a reopened model just works.
-      if (/\bmados(Block|Part|Kit)\s*\(/.test(src)) {
+      if (/\bmados(Block|Part|Kit|Hinge)\s*\(/.test(src)) {
         try { await ensureMadosAssets(shape); } catch (e) {
           lastBuildFailure = { reason: String(e?.message || e), stage: "code" };
           setStatus("err", `Couldn't load the MADOS joint shapes: ${e?.message || e}`);
@@ -14461,6 +14560,7 @@ ${joined}${SITE_TAIL}`), joined);
           for (const s of m.solids) {
             for (const mesh of adoptFaceData(s.name, s.faces, validIds, true)) { modelGroup.add(mesh); meshes.push(mesh); }
           }
+          showWhenCompiled(meshes, () => mine === token);
           const first = !streamed.some(Boolean);
           streamed[m.part] = meshes;
           streamed.lastLanded = new Set(meshes.map((mesh) => mesh.userData.featureId));
@@ -27221,9 +27321,7 @@ let SIMPLIFY_TARGET = 10000;
         for (const [x, y] of pts) ctx.lineTo(x, y);
         ctx.closePath(); ctx.stroke();
       };
-      const xs = ring.map((p) => p[0]), ys = ring.map((p) => p[1]);
-      const pxSpan = Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) || 1;
-      const pxPerMm = pxSpan / Math.max(5, +$("toolins-length").value || 150);
+      const pxPerMm = tiMod.longSidePx(ring) / Math.max(5, +$("toolins-length").value || 150);
       // the clearance drawn in pixels: grow the (clockwise, Y-down) ring as its CCW mirror
       const flip = (pts) => pts.map(([x, y]) => [x, -y]);
       const ccw = (pts) => { let a = 0; for (let i = 0; i < pts.length; i++) { const [x0, y0] = pts[i], [x1, y1] = pts[(i + 1) % pts.length]; a += x0 * y1 - x1 * y0; } return a > 0 ? pts : pts.slice().reverse(); };
@@ -28959,8 +29057,7 @@ let SIMPLIFY_TARGET = 10000;
         + "⚙ has <b>Test</b> to check the connection.";
       else helloEl.innerHTML = "Hi! Tell me what you want to print: <b>“a phone stand”</b>, <b>“a hook for my yoga mat”</b>, <b>“a cable clip for 3 cables”</b>. "
         + "I'm the built-in helper (no AI, nothing to set up): I know a catalog of tested designs and simple shapes, and I can change what I make: “wider”, “for an iPhone 16”, “round the edges”, “make it blue”. "
-        + "Say <b>what can you make</b> for the list. Changed your mind? Say <b>undo</b>. Stuck? Type <b>help</b> or take the <b>tour</b>. "
-        + "For anything else, open ⚙ to connect an AI: <b>In your browser</b> is free with no key, or paste your own Gemini, Claude or OpenRouter key.";
+        + "Say <b>what can you make</b> for the list. Changed your mind? Say <b>undo</b>. Stuck? Type <b>help</b> or take the <b>tour</b>.";
       const chips = connected
         ? ["a bracket for a 25 mm pipe with two M4 holes", "a hinged box 80 x 50 x 30 mm", "a phone stand for an iPhone 16", "what can you make"]
         : ["I want a phone stand", "a hook for my yoga mat", "a small wall shelf", "what can you make"];
@@ -30619,8 +30716,11 @@ let SIMPLIFY_TARGET = 10000;
     // locked-key.js modes in which the key is the HOUSE's, never applied as
     // the visitor's own AI (see houseCfg below)
     const HOUSE_MODES = ["assist", "premium"];
-    const PREMIUM_DOORS = ["rtn2026"];
-    const premiumVisit = (() => {
+    const PREMIUM_DOORS = ["rtn2026", "rtn2027"];
+    // RTN2027 typed in the chat opens the same door for this browser and is
+    // remembered (localStorage), so it is typed once, not every visit
+    const PREMIUM_CODE_KEY = "brepcode-premium-code";
+    let premiumVisit = (() => {
       let hit = false;
       try {
         for (const L of hostLocations()) {
@@ -30632,6 +30732,7 @@ let SIMPLIFY_TARGET = 10000;
         if (hit) sessionStorage.setItem("brepcode-premium", "1");
         else hit = sessionStorage.getItem("brepcode-premium") === "1";
       } catch { /* private mode: this page only */ }
+      try { if (!hit) hit = localStorage.getItem(PREMIUM_CODE_KEY) === "rtn2027"; } catch { /* private mode */ }
       return hit;
     })();
     const hasOwnAI = !!(aiCfg.key || "").trim() || KEYLESS.includes(aiCfg.provider);
@@ -30670,7 +30771,10 @@ let SIMPLIFY_TARGET = 10000;
       if (!src) return null;
       // The visitor's pick in the picker wins, then the configured model,
       // then HOUSE_MODELS' first (chatbot.js).
-      const model = CHAT ? CHAT.houseModelFor(housePicked(), succeedModel(src.model || ""))
+      // through the premium door the strongest models are offered, the best first
+      const premium = !dev && LOCKED.mode === "premium" && premiumVisit;
+      const model = CHAT ? (premium ? CHAT.houseModelFor(housePicked(), CHAT.PREMIUM_DEFAULT_MODEL, ["premium", "free"])
+        : CHAT.houseModelFor(housePicked(), succeedModel(src.model || "")))
         : succeedModel(src.model || "google/gemini-3.8-flash");
       if (src.proxy) return { provider: "openai", model, key: "house", baseUrl: src.proxy, label: src.label };
       const key = src.key || src.open;
@@ -30692,7 +30796,9 @@ let SIMPLIFY_TARGET = 10000;
       const cfg = CHAT && aiProvider.value === "builtin" && houseCfg();
       sel.hidden = !cfg;
       if (!cfg) return;
-      sel.replaceChildren(...CHAT.houseModels().map((m) => new Option(m.label, m.id)));
+      // unlocked: the strongest models lead the list
+      const listed = CHAT.houseModels(premiumOn() ? ["premium", "free"] : ["free"]).sort((a, b) => (b.tier === "premium") - (a.tier === "premium"));
+      sel.replaceChildren(...listed.map((m) => new Option(m.label, m.id)));
       sel.value = cfg.model;
       if (premiumOn() && aiProvider.value === "builtin") $("chat-mode").textContent = "BREPcode AI (included)";
     }
@@ -31504,6 +31610,30 @@ let SIMPLIFY_TARGET = 10000;
       paintLearning();
     }
 
+    // RTN2027 typed in the chat. On a site whose locked-key.js is in premium
+    // mode, the chat's AI becomes the house AI on the best model (Claude Opus
+    // 5.5 unless the visitor picks another premium one), remembered for this
+    // browser; the built-in helper and the catalog still answer first when
+    // they have a tested design, as shortcuts. Without a premium house key the
+    // code is acknowledged and nothing changes.
+    function unlockPremium(raw) {
+      addMsg("user", raw);
+      if (LOCKED.mode !== "premium" || !(LOCKED.open || LOCKED.key || LOCKED.proxy)) {
+        addMsg("bot", "That code is right, but this copy of BREPcode has no house AI set up, so the built-in helper keeps answering.");
+        return;
+      }
+      try { localStorage.setItem(PREMIUM_CODE_KEY, "rtn2027"); } catch { /* private mode: this tab only */ }
+      try { sessionStorage.setItem("brepcode-premium", "1"); } catch { /* private mode */ }
+      premiumVisit = true;
+      // start on the best model; the picker beside the input can change it
+      try { localStorage.setItem(HOUSE_PICK_KEY, CHAT.PREMIUM_DEFAULT_MODEL); } catch { /* private mode */ }
+      fillHousePicker();
+      const own = aiProvider.value !== "builtin";
+      addMsg("bot", own
+        ? `Code accepted. BREPcode AI (${CHAT.modelLabel(CHAT.PREMIUM_DEFAULT_MODEL)}) is unlocked for this browser. Your own AI in ⚙ is still the one answering; switch ⚙ to the built-in helper to use BREPcode AI.`
+        : `Code accepted: BREPcode AI is on, running ${CHAT.modelLabel(CHAT.PREMIUM_DEFAULT_MODEL)}. Ask for anything; tested catalog designs still come first as shortcuts. You can pick another model beside the box below.`);
+    }
+
     async function sendChat() {
       // a choice tried in ⚙ but not confirmed is what the selects show, so it is what answers: keep it
       if (aiPending) { markAiPending(false); saveAiCfg(); }
@@ -31513,6 +31643,8 @@ let SIMPLIFY_TARGET = 10000;
       // check; the Send button used to hand it to the chat as words)
       const modelRef = /^\/m\/([^\s]+)$/i.exec(raw)?.[1];
       if (modelRef) { openModelFromChat(modelRef); return; }
+      // RTN2027: the code that turns this chat into the best house AI
+      if (CHAT?.isPremiumCode(raw)) { chatInput.value = ""; unlockPremium(raw); return; }
       chatInput.value = "";
       // the house AI's one request (offerHouseAI), consumed here
       let house = houseNext;
@@ -32831,6 +32963,10 @@ ${SC.describeSelectionContext(anchor)}` : "");
       // so opening the card alone showed an empty panel
       else if (act === "params") { toggleCard(paramsCard, paramsBtn, true); refreshParams(true); }
       else if (act === "editor") { if (!panel.classList.contains("open")) openBtn.click(); }
+      // Try with AI: the ways to connect one, told now because they asked
+      else if (act === "ai" && aiProvider.value === "builtin") {
+        offerConnectAI("To let an AI design it, connect one. It takes a minute:");
+      }
       else if (act === "ai") {
         $("chat-settings").classList.add("open");
         // the AI pane, whichever tab was open last
@@ -32858,18 +32994,19 @@ ${SC.describeSelectionContext(anchor)}` : "");
       // an AI" among them) must not be followed by a second offer of the same,
       // unless the helper could not do it at all: then the full list (your own
       // key, the .exe, the tour, the videos) is the answer, once per visit.
-      if (r?.actions?.some((a) => a.act === "ai") && !r?.cantDo) return;
+      // The helper does not pitch an AI unasked: a reply carrying the Try
+      // with AI button is offer enough, and a simple shape that built is not
+      // a failure at all. Only a miss with no button gets one, alone.
+      if (r?.actions?.some((a) => a.act === "ai")) return;
       // A question the helper asked, or an answer in words ("what can you
       // make", "help", a name), is not a failure to build.
       if (r?.asked || r?.chips?.length || r?.run?.length) return;
       // (a guided flow asking its next question is still going fine)
       const couldNotBuild = !!r?.cantDo || (r && r.code === undefined && !r.pending && !botState.flow);
-      const why = couldNotBuild ? "complex" : "info";
-      if (offeredRealAI[why] || (why === "info" && offeredRealAI.complex)) return;
-      offeredRealAI[why] = true;
-      offerConnectAI(couldNotBuild
-        ? "That's more than the built-in helper can design. Connect a real AI and ask again, or learn the app:"
-        : "That answer came from the light built-in helper (hardcoded, simple shapes only). For a real AI that designs whole parts:");
+      if (!couldNotBuild || offeredRealAI.complex) return;
+      offeredRealAI.complex = true;
+      addMsg("bot", "That one is beyond the built-in helper. Say it another way, or:");
+      actionRow([{ label: "Try with AI", act: "ai", icon: "spark" }]);
     }
     function offerConnectAI(headline) {
       const el = addMsg("bot", headline);

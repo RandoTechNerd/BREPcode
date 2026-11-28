@@ -74,8 +74,19 @@ export function stem(w) {
 
 // lowercase, "+" -> plus, letters split from digits ("s24" -> "s 24"),
 // punctuation gone except a decimal point inside a number
+// "the new iPhone, the large one" names a real phone: the newest lineup in
+// specs/devices.js (the iPhone 17 family; move these on when a newer one is
+// added there). Big words after it pick the largest model.
+const NEWEST_IPHONE = "iphone 17", NEWEST_IPHONE_BIG = "iphone 17 pro max";
+function newestPhone(t) {
+  return t
+    .replace(/\b(?:new|newest|latest|current)\s+iphones?\b([^.?!]{0,30}?)\b(?:large|larger|largest|big|bigger|biggest|pro\s+max|max|plus)\b/g,
+      (m, mid) => `${NEWEST_IPHONE_BIG} ${mid}`)
+    .replace(/\b(?:new|newest|latest|current)\s+iphones?\b/g, NEWEST_IPHONE);
+}
+
 export function normalise(text) {
-  let t = fractions(String(text).toLowerCase());
+  let t = newestPhone(fractions(String(text).toLowerCase()));
   for (const [re, w] of SYNONYMS) t = t.replace(re, w);
   return t
     .replace(/\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve)\b/g, (w) => NUMBER_WORDS[w])

@@ -3,9 +3,16 @@
 // live in the viewport and refining while the view is still.
 //
 // What it costs: nothing until it is switched on (the tracer, 0.2 MB, is only
-// loaded then). On, the GPU works while the picture refines and STOPS when it
-// has MAX samples or the view has not changed; orbiting restarts it at low
-// resolution so the drag stays smooth. Off, the window is exactly as before.
+// loaded then). On, it WAITS: while a build is streaming parts in, while the
+// model is changing, and while the camera moves, the window draws its ordinary
+// (Fast/Studio) picture and the tracer does nothing at all. Only once the
+// model and the view have both been still for a moment does it build the
+// traced scene (once) and refine, then it STOPS at MAX samples. Touch the
+// view and it hands back to the ordinary picture until you let go and the
+// view settles again. (It used to rebuild the whole traced scene for every
+// streamed part and trace through every orbit: a 32-part motor held the page
+// for 13 s of a 16 s build and the GPU flat out.) Off, the window is exactly
+// as before.
 //
 // Uses three-gpu-pathtracer (MIT, Garrett Johnson), bundled with three-mesh-bvh in
 // vendor/pathtracer/pathtracer.js.
@@ -39,10 +46,28 @@ export function studioRig(box, camPos) {
   return { group: g, floorZ: box.min.z, c, size };
 }
 
-export function createPathView({ renderer, camera, modelGroup, getBackground }) {
+// how long the model and the camera must be still before the tracer starts
+const MODEL_SETTLE_MS = 900, VIEW_SETTLE_MS = 450;
+
+export function createPathView({ renderer, camera, modelGroup, getBackground, isBusy = () => false, rasterScene = null }) {
   let lib = null, pt = null, scene = null, on = false, signature = "", maxSamples = 600, loading = null, lastCam = "";
   let status = "off";
   let studio = null, owned = [], toneBefore = null;
+  // settle tracking: what the model and the camera looked like, and since when
+  let nBuilds = 0;
+  let seenFp = "", fpSince = 0, seenCam = "", camSince = 0, tracing = false;
+  // the studio's plain view (no filmic curve) is the tracer's alone: the
+  // ordinary picture drawn while it waits keeps the window's own tone curve
+  const toneIn = () => {
+    if (!studio || toneBefore) return;
+    toneBefore = [renderer.toneMapping, renderer.toneMappingExposure];
+    renderer.toneMapping = THREE.LinearToneMapping;
+    renderer.toneMappingExposure = Math.pow(2, studio.exposure ?? -2.6);
+  };
+  const toneOut = () => {
+    if (!toneBefore) return;
+    renderer.toneMapping = toneBefore[0]; renderer.toneMappingExposure = toneBefore[1]; toneBefore = null;
+  };
 
   const camKey = () => camera.matrixWorld.elements.map((v) => v.toFixed(4)).join(",") + camera.fov + camera.aspect;
   // what is on screen: a cheap fingerprint of the model's meshes, to rebuild the traced scene when it changes
@@ -107,11 +132,20 @@ export function createPathView({ renderer, camera, modelGroup, getBackground }) 
       lib = m;
       pt = new m.WebGLPathTracer(renderer);
       pt.tiles.set(2, 2);
-      pt.dynamicLowRes = true;        // smooth while you orbit: a quarter-size picture until you stop
-      pt.lowResScale = 0.3;
-      pt.renderDelay = 60;
+      pt.dynamicLowRes = false;       // a moving view shows the ordinary picture instead (see frame)
+      pt.renderDelay = 0;
       pt.fadeDuration = 200;
       pt.minSamples = 3;
+      // Until the first samples are in, the tracer shows a raster preview. Its
+      // own was the TRACED copy of the scene, new studio materials in the
+      // plain-view tone curve: every program compiled on the spot, 2.8 s of a
+      // frozen page the moment tracing began. The window's own scene, in the
+      // window's own tone curve, is the same picture with programs already built.
+      if (rasterScene) pt.rasterizeSceneCallback = (_s, cam) => {
+        const t = [renderer.toneMapping, renderer.toneMappingExposure];
+        if (toneBefore) { renderer.toneMapping = toneBefore[0]; renderer.toneMappingExposure = toneBefore[1]; }
+        try { renderer.render(rasterScene, cam); } finally { renderer.toneMapping = t[0]; renderer.toneMappingExposure = t[1]; }
+      };
       pt.bounces = 8;
       pt.filterGlossyFactor = 0.5;
     });
@@ -120,40 +154,51 @@ export function createPathView({ renderer, camera, modelGroup, getBackground }) 
 
   return {
     get on() { return on; },
-    status: () => ({ on, status, samples: pt ? Math.floor(pt.samples) : 0, max: maxSamples }),
+    status: () => ({ on, status, samples: pt ? Math.floor(pt.samples) : 0, max: maxSamples, builds: nBuilds, compiling: !!pt?.isCompiling, rawSamples: pt ? +pt.samples.toFixed(2) : 0 }),
     async set(want, { samples } = {}) {
       if (samples) maxSamples = Math.max(16, Math.min(5000, samples | 0));
       if (!want) {
-        on = false; status = "off";
-        if (toneBefore) { renderer.toneMapping = toneBefore[0]; renderer.toneMappingExposure = toneBefore[1]; toneBefore = null; }
+        on = false; status = "off"; tracing = false;
+        toneOut();
         return this.status();
       }
       status = "loading";
       await ensure();
-      // the studio's plain view (no filmic curve), as the saved pictures and Blender
-      if (studio && !toneBefore) {
-        toneBefore = [renderer.toneMapping, renderer.toneMappingExposure];
-        renderer.toneMapping = THREE.LinearToneMapping;
-        renderer.toneMappingExposure = Math.pow(2, studio.exposure ?? -2.6);
-      }
-      on = true; signature = ""; lastCam = "";
+      on = true; signature = ""; lastCam = ""; tracing = false;
+      seenFp = ""; seenCam = "";
+      status = "waiting";
       return this.status();
     },
-    // called by the window's draw loop in place of renderer.render while on; returns true while it still wants frames
+    // called by the window's draw loop while on. Returns "raster" when the
+    // window should draw its ordinary picture this frame (the tracer is
+    // waiting for the model or the view to settle), true while the tracer
+    // still wants frames, false once its picture is done.
     frame() {
-      if (!on || !pt) return false;
-      const fp = fingerprint();
+      if (!on || !pt) return "raster";
+      const now = performance.now();
+      const fp = fingerprint(), ck = camKey();
+      if (fp !== seenFp) { seenFp = fp; fpSince = now; }
+      if (ck !== seenCam) { seenCam = ck; camSince = now; }
+      const settled = !isBusy() && now - fpSince >= MODEL_SETTLE_MS && now - camSince >= VIEW_SETTLE_MS;
+      if (!settled) {
+        if (tracing) { tracing = false; toneOut(); }
+        status = isBusy() ? "waiting for the build" : now - camSince < VIEW_SETTLE_MS ? "waiting for the view to settle" : "waiting for the model to settle";
+        return "raster";
+      }
       if (fp !== signature) {
         signature = fp;
         status = "building";
-        if (!build()) { status = "nothing on screen"; return false; }
-        lastCam = camKey();
+        nBuilds++;
+        if (!build()) { status = "nothing on screen"; return "raster"; }
+        lastCam = ck;
       }
-      const ck = camKey();
       if (ck !== lastCam) { lastCam = ck; pt.updateCamera(); }
+      if (!tracing) { tracing = true; toneIn(); }
       if (pt.samples < maxSamples) {
         pt.renderSample();
-        status = "tracing";
+        // the tracer's own shader compiles in the background the first time
+        // (up to a minute on some graphics drivers); the window stays live
+        status = pt.isCompiling ? "preparing the tracer (the first time can take a minute)" : "tracing";
         return true;
       }
       status = "done";        // finished: draw nothing more, the canvas keeps the picture and the GPU rests

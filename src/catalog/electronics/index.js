@@ -12,11 +12,12 @@ import stripClip from "./strip-clip.js";
 import deviceBracket from "./device-bracket.js";
 import fanGrill from "./fan-grill.js";
 import chargingDock from "./charging-dock.js";
+import phoneCase from "./phone-case.js";
 import cableTag from "./cable-tag.js";
 import solderingStand from "./soldering-stand.js";
 
 export const FAMILIES = [cableClip, projectBox, pcbCase, cableWinder, wireChannel, stripClip, deviceBracket,
-  fanGrill, chargingDock, cableTag, solderingStand];
+  fanGrill, chargingDock, cableTag, solderingStand, phoneCase];
 
 // Development boards: board length w x width d, and where the mounting holes
 // are (hx x hy apart, the first column x0 in from the board's end, hole

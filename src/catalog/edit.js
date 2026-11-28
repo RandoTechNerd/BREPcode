@@ -209,7 +209,10 @@ function toggles(f, lower, now) {
   const next = {};
   let kind = null;
   for (let i = 0; i < toks.length; i++) {
-    const neg = /^(no|without|remove|drop|delete|lose|skip|minus|zero|kill)$/.test(toks[i])
+    // "close the bottom", "cover the buttons": only an OPENING closes, so
+    // "close the lid" never takes a lid away
+    const soft = /^(close|seal|cover|block|fill)$/.test(toks[i]);
+    const neg = soft || /^(no|without|remove|drop|delete|lose|skip|minus|zero|kill)$/.test(toks[i])
       || (toks[i] === "take" && /^(off|out|away)$/.test(toks[i + 1] || ""))
       || (toks[i] === "get" && toks[i + 1] === "rid");
     const add = /^(add|with|include|plus|another|extra)$/.test(toks[i])
@@ -228,6 +231,7 @@ function toggles(f, lower, now) {
       const w = stems[j];
       for (const [k, p] of Object.entries(f.params)) {
         if (next[k] !== undefined || !sayStems(p).includes(w)) continue;
+        if (soft && !/hole|opening|slot|window|port|vent|notch|drain|cut ?out/i.test(p.label || "")) continue;
         if (neg && zeroable(p) && now[k] > p.min) { next[k] = p.min; kind ||= "none"; }
         else if (add && p.unit === "count") { next[k] = now[k] + by; kind ||= "add"; }
         else if (add && zeroable(p)) {

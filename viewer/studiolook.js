@@ -18,11 +18,51 @@ import { GTAOPass } from "three/addons/postprocessing/GTAOPass.js";
 import { OutputPass } from "three/addons/postprocessing/OutputPass.js";
 
 const BAKE_N = 64;
+// how long the model must be still (and no build running) before a new shadow is baked
+const BAKE_SETTLE_MS = 500;
 
-export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }) {
+// The solid parts as ONE mesh, placement baked in: positions (and normals for
+// the occlusion pass). Every face of a model is its own mesh in the window, so
+// a bake pass drew 2,565 meshes on PrintMotor, 64 times, for every part that
+// streamed in; this is one draw a pass.
+function mergeSolids(list, withNormals) {
+  let n = 0;
+  for (const { o, clear } of list) if (!clear) n += (o.geometry.index ? o.geometry.index.count : o.geometry.attributes.position.count);
+  const pos = new Float32Array(n * 3), nor = withNormals ? new Float32Array(n * 3) : null;
+  const v = new THREE.Vector3(), nm = new THREE.Matrix3();
+  let k = 0;
+  for (const { o, clear } of list) {
+    if (clear) continue;
+    const g = o.geometry, P = g.attributes.position, N = g.attributes.normal, I = g.index, m = o.matrixWorld;
+    if (withNormals) nm.getNormalMatrix(m);
+    const cnt = I ? I.count : P.count;
+    for (let i = 0; i < cnt; i++, k++) {
+      const j = I ? I.getX(i) : i;
+      v.fromBufferAttribute(P, j).applyMatrix4(m);
+      pos[k * 3] = v.x; pos[k * 3 + 1] = v.y; pos[k * 3 + 2] = v.z;
+      if (withNormals) {
+        if (N) v.fromBufferAttribute(N, j).applyMatrix3(nm).normalize(); else v.set(0, 0, 1);
+        nor[k * 3] = v.x; nor[k * 3 + 1] = v.y; nor[k * 3 + 2] = v.z;
+      }
+    }
+  }
+  const out = new THREE.BufferGeometry();
+  out.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+  if (withNormals) out.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
+  return out;
+}
+// where the parts are: changes when one moves (explode), shows or hides
+function placementKey(list) {
+  let a = 0, b = 0;
+  for (const { o } of list) { const e = o.matrixWorld.elements; a += e[12] * 3 + e[13] * 5 + e[14] * 7; b += e[0] + e[5] * 2 + e[10] * 3 + e[1] * 5; }
+  return list.length + "|" + a.toFixed(3) + "|" + b.toFixed(4);
+}
+
+export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv, isBusy = () => false }) {
   let on = false, composer = null, gtao = null, signature = "", status = "off";
   let shadowRT = null, shadowFloor = null, aoScene = null, proxies = [], box = null, bakeMs = 0;
   let envBefore = null, envIntBefore = 1;
+  let seenFp = "", fpSince = 0, baked = "", aoKey = "", aoMesh = null, lastAo = 0;
   // The occlusion's own camera: the window's, but with its depth range drawn in tight round the model. The
   // window's runs from a tenth of a millimetre to a hundred metres, which leaves the depth buffer nothing to
   // tell a corner from a face with, and the AO came out blank.
@@ -68,12 +108,15 @@ export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }
     const bs = new THREE.Scene();
     const caster = new THREE.MeshBasicMaterial({ colorWrite: false });
     const casterClear = new THREE.MeshBasicMaterial({ colorWrite: false });
-    for (const { o, clear } of list) {
-      if (clear) continue;                     // glass lets the light through (its own soft shade comes from the AO)
-      const k = new THREE.Mesh(o.geometry, clear ? casterClear : caster);
-      k.matrixAutoUpdate = false; k.matrix.copy(o.matrixWorld); k.matrixWorld.copy(o.matrixWorld);
-      k.castShadow = true; bs.add(k);
-    }
+    // glass lets the light through (its own soft shade comes from the AO), so mergeSolids leaves it out
+    const casterGeo = mergeSolids(list, false);
+    const casterMesh = new THREE.Mesh(casterGeo, caster);
+    casterMesh.castShadow = true; bs.add(casterMesh);
+    // the caster writes neither colour nor depth where the top-down camera
+    // draws the floor: with depth on, the model hid the floor right under it,
+    // which was left undrawn (a pale hole ringed by shadow). The shadow pass
+    // draws it with its own depth material, so the light still sees it.
+    caster.depthWrite = false;
     // each pass adds its shadow / N to the texture (white weighted by how shadowed), so it ends as the average
     const floorMat = new THREE.ShadowMaterial({ color: 0xffffff, opacity: 1 / BAKE_N, transparent: true, depthWrite: false,
       blending: THREE.CustomBlending, blendEquation: THREE.AddEquation, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor,
@@ -91,7 +134,7 @@ export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }
     const top = new THREE.OrthographicCamera(-half, half, half, -half, 0.1, R * 10);
     top.position.set(c.x, c.y, floorZ + R * 4); top.up.set(0, 1, 0); top.lookAt(c.x, c.y, floorZ); top.updateMatrixWorld(true);
     shadowRT ??= new THREE.WebGLRenderTarget(512, 512, { type: THREE.HalfFloatType });
-    const was = { target: renderer.getRenderTarget(), auto: renderer.autoClear, enabled: renderer.shadowMap.enabled, type: renderer.shadowMap.type,
+    const was = { target: renderer.getRenderTarget(), auto: renderer.autoClear, enabled: renderer.shadowMap.enabled, type: renderer.shadowMap.type, shadowAuto: renderer.shadowMap.autoUpdate,
       clear: renderer.getClearColor(new THREE.Color()), alpha: renderer.getClearAlpha(), tone: renderer.toneMapping };
     // the key softbox: overhead, a little to the front-left; plus the sky all round for the soft contact shade
     const key = new THREE.Vector3(-0.35, -0.55, 1).normalize();
@@ -99,6 +142,7 @@ export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }
     let seed = 7; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
     try {
       renderer.shadowMap.enabled = true;
+      renderer.shadowMap.autoUpdate = true;     // the window's loop turns it off round its own draw; every pass here needs it
       renderer.shadowMap.type = THREE.PCFShadowMap;
       renderer.toneMapping = THREE.NoToneMapping;
       renderer.setRenderTarget(shadowRT);
@@ -126,10 +170,12 @@ export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }
       renderer.autoClear = was.auto;
       renderer.shadowMap.enabled = was.enabled;
       renderer.shadowMap.type = was.type;
+      renderer.shadowMap.autoUpdate = was.shadowAuto;
+      renderer.shadowMap.needsUpdate = true;    // the bake drew its own light's map: the window's must be drawn again
       renderer.toneMapping = was.tone;
       renderer.setClearColor(was.clear, was.alpha);
       light.shadow.map?.dispose();
-      floor.geometry.dispose(); floorMat.dispose(); caster.dispose(); casterClear.dispose();
+      floor.geometry.dispose(); floorMat.dispose(); caster.dispose(); casterClear.dispose(); casterGeo.dispose();
     }
     // what the window draws: the averaged shadow, under the model
     if (!shadowFloor) {
@@ -137,7 +183,7 @@ export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }
       // transparent object on purpose: the window's see-through passes treat those as glass, and drew it solid black.
       shadowFloor = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({
         depthWrite: false, toneMapped: false, blending: THREE.MultiplyBlending, premultipliedAlpha: true,
-        uniforms: { uMap: { value: shadowRT.texture }, uK: { value: 0.62 } },
+        uniforms: { uMap: { value: shadowRT.texture }, uK: { value: 0.78 } },
         vertexShader: "varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }",
         fragmentShader: `varying vec2 vUv; uniform sampler2D uMap; uniform float uK;
           void main(){
@@ -160,15 +206,21 @@ export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }
   function buildAoScene(list) {
     aoScene = new THREE.Scene();
     proxies = [];
-    const mat = new THREE.MeshBasicMaterial();
-    for (const { o, clear } of list) {
-      if (clear) continue;
-      const k = new THREE.Mesh(o.geometry, mat);
-      k.matrixAutoUpdate = false;
-      aoScene.add(k); proxies.push([k, o]);
-    }
+    aoMesh?.geometry.dispose();
+    aoMesh = new THREE.Mesh(mergeSolids(list, true), new THREE.MeshBasicMaterial());
+    aoScene.add(aoMesh);
+    aoKey = placementKey(list);
     // no floor here: the baked shadow darkens the floor, and a floor plane in the occlusion pass blacked the backdrop out
     if (gtao) gtao.scene = aoScene;
+  }
+  // parts moved (explode, a drag): the occlusion's copy follows, at most a few times a second while they move
+  function followAo(list) {
+    const now = performance.now();
+    if (now - lastAo < 120) return;
+    const k = placementKey(list);
+    if (k === aoKey) return;
+    lastAo = now;
+    buildAoScene(list);
   }
 
   function ensureComposer() {
@@ -205,7 +257,7 @@ export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }
         envBefore = undefined;
         return this.status();
       }
-      on = true; signature = ""; status = "on";
+      on = true; signature = ""; baked = ""; seenFp = ""; status = "on";
       envBefore = scene.environment ?? null; envIntBefore = scene.environmentIntensity ?? 1;
       try { const t = getEnv?.(); if (t) { scene.environment = t; scene.environmentIntensity = 0.75; } } catch { /* no studio room: the stage's own */ }
       if (shadowFloor) shadowFloor.visible = true;
@@ -214,14 +266,18 @@ export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }
     // drawn by the window's loop in place of renderer.render while on
     frame() {
       if (!on) return false;
+      const now = performance.now();
       const fp = fingerprint();
-      if (fp !== signature) {
-        signature = fp;
-        const list = solidMeshes();
+      if (fp !== seenFp) { seenFp = fp; fpSince = now; }
+      // A new shadow is baked once the model has been still for a moment and
+      // no build is streaming parts in; until then the last one stays (or
+      // none, on the first). Baking per streamed part held the page for 9 s.
+      const list = solidMeshes();
+      if (fp !== baked && !isBusy() && now - fpSince >= BAKE_SETTLE_MS) {
+        baked = fp;
         if (list.length && bake(list)) { buildAoScene(list); tuneAo(); status = "on"; }
         else status = "nothing on screen";
-      }
-      for (const [k, o] of proxies) { k.matrix.copy(o.matrixWorld); k.matrixWorld.copy(o.matrixWorld); }   // explode moves parts
+      } else if (aoScene) followAo(list);
       try {
         const cp = ensureComposer();
         if (gtao.scene !== aoScene && aoScene) gtao.scene = aoScene;
@@ -231,7 +287,8 @@ export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv }
         console.warn("studio look:", e);
         renderer.render(scene, camera);
       }
-      return false;
+      // keep frames coming until the pending bake has happened
+      return fp !== baked;
     },
     debugShadow() { const N = 512, buf = new Uint16Array(N * N * 4); renderer.readRenderTargetPixels(shadowRT, 0, 0, N, N, buf); const f = THREE.DataUtils.fromHalfFloat; const at = (x, y) => f(buf[(y * N + x) * 4 + 3]); return { corner: at(5, 5), edge: at(256, 20), mid: at(256, 256), q: at(128, 128) }; },
     debugMeshes() { return solidMeshes().map(({ o, clear }) => { const b = new THREE.Box3().setFromObject(o), z = b.getSize(new THREE.Vector3()); const m = Array.isArray(o.material) ? o.material[0] : o.material; return [o.name || o.parent?.name || "?", Math.round(z.x), Math.round(z.y), Math.round(z.z), m.type, m.transparent ? +(m.opacity ?? 1).toFixed(2) : 1, m.colorWrite, m.depthWrite, clear]; }).filter((r) => r[1] > 700 || r[2] > 700 || r[5] < 0.5 || r[6] === false); },

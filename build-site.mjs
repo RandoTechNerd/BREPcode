@@ -149,6 +149,8 @@ const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "c
   "madosbuilder.js", "madosassembly.js",
   // the MADOS studio (/mados opens it at once): sampler, little table, build your own
   "madosstudio.js",
+  // its hidden game (logo x5 or type "drop")
+  "madosdrop.js",
   "deskview.js", "deskxr.js",
   // the line icons those cards and the drop menu share
   "icons.js",
@@ -224,6 +226,24 @@ writeFileSync(join(OUT, "version.json"), JSON.stringify({ build: BUILD }) + "\n"
 // Belt and braces: the meta refresh covers a browser with JS disabled, the
 // script covers a host that strips meta refresh, and the link covers both
 // failing — nobody should ever land on a blank page.
+// Each folder also carries its own social card (viewer/social, 1200 x 630,
+// made from the page itself): a link to brepcode.com/mados posted anywhere
+// shows the MADOS studio, not the generic app card.
+const SOCIAL = "https://brepcode.com/brep/social/";
+const socialTags = (title, desc, url, card) => `<meta property="og:type" content="website" />
+<meta property="og:site_name" content="BREPcode" />
+<meta property="og:title" content="${title}" />
+<meta property="og:description" content="${desc}" />
+<meta property="og:url" content="${url}" />
+<meta property="og:image" content="${SOCIAL}brepcode-${card}.jpg" />
+<meta property="og:image:width" content="1200" />
+<meta property="og:image:height" content="630" />
+<meta name="twitter:card" content="summary_large_image" />
+<meta name="twitter:title" content="${title}" />
+<meta name="twitter:description" content="${desc}" />
+<meta name="twitter:image" content="${SOCIAL}brepcode-${card}.jpg" />`;
+cpSync("viewer/social", join(OUT, "social"), { recursive: true });
+const CARD_FOR = { mados: "mados", cutter: "cutter", case: "case", models: "models", access: "models", accessibility: "models", lab: "models" };
 function bounce(dir, query, title, desc, line) {
   mkdirSync(join(OUT, dir), { recursive: true });
   writeFileSync(join(OUT, dir, "index.html"),
@@ -234,7 +254,8 @@ function bounce(dir, query, title, desc, line) {
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${title}</title>
 <meta name="description" content="${desc}" />
-<link rel="canonical" href="https://brepcode.com/" />
+<link rel="canonical" href="https://brepcode.com/${dir}" />
+${socialTags(title, desc, `https://brepcode.com/${dir}`, CARD_FOR[dir] || "main")}
 <meta http-equiv="refresh" content="0; url=../index.html?${query}" />
 <script>location.replace("../index.html?${query}");</script>
 <style>body{background:#0b0f16;color:#dbe6f2;font:15px/1.6 system-ui,sans-serif;
@@ -487,7 +508,19 @@ cpSync("node_modules/replicad/LICENSE", join(OUT, "vendor/replicad/LICENSE"));
 // three >= r0.180 splits its build: three.module.js imports ./three.core.js.
 // Shipping only the module file makes the whole site fail silently.
 cpSync("node_modules/three/build/three.module.js", join(OUT, "vendor/three/three.module.js"));
-cpSync("node_modules/three/build/three.core.js", join(OUT, "vendor/three/three.core.js"));
+// The core goes out MINIFIED under the plain name (same 444 exports, 385 KB
+// instead of 1.44 MB). The 2026-11-27 host install saved the full file cut at
+// exactly 1 MiB, and that half file stopped the whole site on "Starting…"
+// (and every lazy import after it, the chatbot's included). Smaller also
+// means a faster first load.
+cpSync("node_modules/three/build/three.core.min.js", join(OUT, "vendor/three/three.core.js"));
+{
+  const MiB = 1024 * 1024;
+  for (const f of ["three.core.js", "three.module.js"]) {
+    const n = statSync(join(OUT, "vendor/three", f)).size;
+    if (n >= MiB) throw new Error(`vendor/three/${f} is ${n} bytes: keep it under 1 MiB (the host install has truncated files at exactly 1 MiB)`);
+  }
+}
 // three addons are DISCOVERED, not hand-listed. This used to be a copy line per
 // addon, and adding a new "three/addons/..." import to the viewer without also
 // editing this file shipped a bundle that looked fine — the string was in the

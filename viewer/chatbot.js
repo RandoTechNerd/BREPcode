@@ -940,12 +940,17 @@ export const HELP_ACTIONS = [
   { label: "Sliders", act: "params", icon: "sliders" },
   { label: "Editor", act: "editor", icon: "code" },
   { label: "Tour", act: "tour", icon: "tour" },
-  { label: "Connect an AI", act: "ai", icon: "spark" },
+  { label: "Try with AI", act: "ai", icon: "spark" },
   { label: "Email", act: "email", icon: "mail" },
   { label: "Discord", act: "discord", icon: "chat" },
 ];
-const WAYS_ON = "Drag the sliders (≡ Params), change the code in the Editor, or connect an AI in ⚙ (free in your browser, or your own Gemini, Claude or OpenRouter key) and ask it in plain words. "
+// No pitch for an AI here: the helper tries its best, and how to connect one
+// is told only when asked ("how do I connect an AI") or when Try with AI is pressed.
+const WAYS_ON = "Try saying it another way, drag the sliders (≡ Params), or change the code in the Editor. "
   + `Stuck? Email ${CONTACT.email} or ask on Discord.`;
+// "how do I connect an AI", "can I use my own API key", "use ChatGPT"
+export const asksAboutAI = (lower) => /\b(api ?key|own key|openrouter|chat ?gpt|gpt|gemini|claude|llm|real ai|an ai|the ai|ai model)\b/.test(lower)
+  && /\b(connect|use|add|set ?up|hook ?up|plug|link|enter|paste|how|can i|where|switch|try)\b/.test(lower);
 
 const unitOf = (p) => p.unit === "deg" ? "°" : p.unit === "mm" ? " mm" : "";
 
@@ -1521,6 +1526,13 @@ function respondOne(text, state = {}, currentCode = "", dims = null) {
     if (tint) return { reply: `Made it ${tint.name}. (◀ undoes it.)`, code: colourCode(currentCode, tint.hex) };
   }
 
+  if (asksAboutAI(lower)) {
+    return {
+      reply: "You can let a real AI design things here. The free way: ⚙ → In your browser (no key, runs on your computer). Or paste your own key in ⚙: Gemini (has a free tier), Claude, or OpenRouter (one key, hundreds of models). "
+        + "The desktop app can also use Claude Code with no key. Have a BREPcode code? Type it here. Tap Try with AI for the full list.",
+      actions: [{ label: "Try with AI", act: "ai", icon: "spark" }],
+    };
+  }
   if (/^(help|\?|what can you do)/.test(lower)) {
     return {
       reply: "Ask for a real thing: “I want a phone stand”, “a hook for my yoga mat”, “a cable clip for 3 cables”, “a small wall shelf”; say “what can you make” for the whole list. Simple shapes too: “box with a cone on top”, “plate with a hole”, “two cubes side by side”. I can also walk you through a bracket, a picture frame, or a holder: just name one. With a model on screen I can change it: “wider”, “make it 50mm wide”, “take 10 mm off the bottom”, “round the edges”, “add two holes”, “make it blue”, “scale it up 20%”, and “undo” steps back. Say “smoother” or “low poly” to change facets. Lost? The tour shows where everything is. "
@@ -2581,7 +2593,17 @@ export const HOUSE_MODELS = [
   { id: "qwen/qwen3-coder-next", label: "Qwen3 Coder Next", tier: "free" },
   { id: "inception/mercury-3", label: "Mercury 3", tier: "free" },
   { id: "z-ai/glm-5.3-flash", label: "GLM 5.3 Flash", tier: "free" },
+  // the code door (RTN2027 typed in the chat, or brepcode.com/rtn2026): the
+  // strongest models, checked against OpenRouter's /models 2026-11-28. The
+  // first premium one is that door's default.
+  { id: "anthropic/claude-opus-5.5", label: "Claude Opus 5.5", tier: "premium" },
+  { id: "anthropic/claude-fable-5.2", label: "Claude Fable 5.2", tier: "premium" },
+  { id: "anthropic/claude-sonnet-5.5", label: "Claude Sonnet 5.5", tier: "premium" },
 ];
+export const PREMIUM_DEFAULT_MODEL = HOUSE_MODELS.find((m) => m.tier === "premium").id;
+// A code typed alone in the chat that opens the premium door ("RTN2027",
+// "rtn 2027", "RTN-2027!").
+export const isPremiumCode = (text) => { const t = String(text || ""); return t.length <= 60 && /\brtn[\s-]*2027\b/i.test(t); };
 export const HOUSE_DEFAULT_MODEL = HOUSE_MODELS[0].id;
 export const houseModels = (tiers = ["free"]) => HOUSE_MODELS.filter((m) => tiers.includes(m.tier));
 // The model to send: the visitor's pick when it is still offered, else the

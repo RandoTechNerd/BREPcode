@@ -253,6 +253,7 @@ function helperCount() {
 }
 let smlibPool = null;       // [{ worker, pending }] once started; false: helpers can't run here
 let pieceCache = new Map(); // a part's history (JSON) -> its output, from the last pooled build
+let nativePieceCache = new Map(); // the same for the desktop's native kernel hosts
 let helperSeq = 0;
 function dropPool(reason) {
   if (!smlibPool) return;
@@ -401,6 +402,36 @@ function hostSlots(pieces, hosts) {
     load[h] += weight[i];
   }
   return slots;
+}
+
+// The desktop's native hosts: runs build(i, host) for every piece over `hosts`
+// kernels. (The website's wasm helpers keep the fixed plan above: there it
+// measured faster, 5-7 s against 9-17 s, as light parts land first while each
+// helper is still warming up.) A guessed weight
+// cannot know which parts are slow (PrintMotor's two copper crowns and the lid
+// are 3-4 s each, the 26 magnets 40 ms): the fixed plan above queued two of
+// them on one host while others sat idle, so a 4-host build took 15 s of a
+// 17 s sum. So the parts are handed out as hosts come FREE, heaviest guess
+// first, and a slow part only ever holds up its own host.
+// `cached(i)` says a part needs no kernel. When only a few parts need one (a
+// dial turned), each goes back to the host the fixed plan gives it, where its
+// features are still in that host's incremental cache.
+async function runOnHosts(pieces, hosts, build, cached = () => false) {
+  const todo = pieces.map((_, i) => i).filter((i) => !cached(i));
+  for (let i = 0; i < pieces.length; i++) if (cached(i)) await build(i, 0);
+  if (!todo.length) return;
+  const slots = hostSlots(pieces, hosts);
+  if (todo.length <= hosts) { await Promise.all(todo.map((i) => build(i, slots[i]))); return; }
+  const weight = (i) => pieces[i].features.reduce((n, f) => n + (f.type === "B" ? 4 : 1), 0);
+  todo.sort((a, b) => weight(b) - weight(a) || a - b);
+  let next = 0, failed = null;
+  await Promise.all(Array.from({ length: Math.min(hosts, todo.length) }, async (_, h) => {
+    while (next < todo.length && !failed) {
+      const i = todo[next++];
+      try { await build(i, h); } catch (e) { failed = failed || e; }
+    }
+  }));
+  if (failed) throw failed;
 }
 
 function nativeCall(msg, transfer = [], onProgress = null, slot = 0) {
@@ -668,12 +699,18 @@ self.onmessage = async ({ data, ports }) => {
       let nativeRefused = false;
       if (pieces && engine !== "js" && await nativeKernel()) {
         try {
-          const slots = hostSlots(pieces, nativePorts.length || 1);
-          const outs = await Promise.all(pieces.map((doc, i) =>
-            nativeCall({ op: "build", json: JSON.stringify(doc), kernel: data.kernel }, [], null, slots[i]).then((r) => {
+          // a part whose history is unchanged since the last build is not
+          // built again (the website's helpers already did this)
+          const keys = pieces.map((doc) => `native|${data.kernel || ""}|${JSON.stringify(doc)}`);
+          const outs = new Array(pieces.length);
+          let reused = 0;
+          await runOnHosts(pieces, nativePorts.length || 1, (i, slot) => {
+            const hit = nativePieceCache.get(keys[i]);
+            if (hit) { reused++; outs[i] = hit; postPart(hit, i); return; }
+            return nativeCall({ op: "build", json: JSON.stringify(pieces[i]), kernel: data.kernel }, [], null, slot).then((r) => {
               const out = { lane: r.lane, solids: r.solids, stats: r.stats };
+              outs[i] = out;
               postPart(out, i);
-              return out;
             }, (e) => {
               // say WHICH part the kernel refused: "boolean failed at (12, 3, 40)"
               // on a 40-part machine left an assistant doing arithmetic to find it
@@ -681,9 +718,12 @@ self.onmessage = async ({ data, ports }) => {
                 try { e.message = `part ${i + 1} of ${pieces.length} (in the order the code lists them): ${e.message}`; e.partTagged = true; } catch { /* a frozen error: leave it */ }
               }
               throw e;
-            })));
+            });
+          }, (i) => nativePieceCache.has(keys[i]));
+          nativePieceCache = new Map(keys.map((k, i) => [k, outs[i]]));
           const out = mergeOutputs(outs, performance.now() - t0, pieces);
           out.stats.hosts = Math.min(nativePorts.length, pieces.length);
+          out.stats.reused = reused;
           trace(`native engine, ${pieces.length} parts on ${out.stats.hosts} hosts: ${out.lane} in ${out.stats.wallMs} ms`);
           postSplit(out);
           return;

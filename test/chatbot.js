@@ -186,10 +186,14 @@ console.log("\nguided flows\n");
   check("no $fn -> explains instead of failing", r3.code === undefined && /no facet setting|\$fn/.test(r3.reply) && r3.chips?.includes("round the edges"), r3.reply);
 }
 
-// beyond built-in skills -> point at the API
+// beyond built-in skills -> no AI pitch in the words, only the Try with AI button
+// (how to connect one is told when asked, or when that button is pressed)
 {
   const r = respond("design me a helical gear with 24 teeth", {});
-  check("complex requests recommend the API", r.code === undefined && /API|key|⚙/i.test(r.reply), r.reply);
+  check("complex requests offer Try with AI, without a pitch", r.code === undefined && !/API|key|⚙/i.test(r.reply)
+    && (r.actions || []).some((a) => a.act === "ai" && a.label === "Try with AI"), r.reply);
+  const q = respond("how do I connect an AI", {});
+  check("asking how to connect an AI is answered", /⚙/.test(q.reply) && /key/i.test(q.reply) && q.actions?.some((a) => a.act === "ai"), q.reply);
 }
 
 // generated code must route to the JS evaluator, never the OpenSCAD parser —
@@ -2010,15 +2014,22 @@ console.log("\nhearing a newcomer\n");
     check("a Stop pressed during a desktop relay is honoured", /if \(userStopped\) throw new DOMException\("stopped", "AbortError"\);/.test(HTML));
     // the premium door: the house AI as the chat's AI, only through /rtn2026
     check("premium mode only through its door", /LOCKED\.mode === "premium" && premiumVisit/.test(HTML)
-      && /const PREMIUM_DOORS = \["rtn2026"\];/.test(HTML));
+      && /const PREMIUM_DOORS = \["rtn2026", "rtn2027"\];/.test(HTML));
+    // ...or RTN2027 typed in the chat, remembered for the browser, on the best model
+    check("RTN2027 in the chat opens the premium door", CB.isPremiumCode("RTN2027") && CB.isPremiumCode("my code is rtn 2027")
+      && !CB.isPremiumCode("rtn2026") && /CHAT\?\.isPremiumCode\(raw\)\) \{ chatInput\.value = ""; unlockPremium\(raw\); return; \}/.test(HTML)
+      && /localStorage\.getItem\(PREMIUM_CODE_KEY\) === "rtn2027"/.test(HTML));
+    check("the premium door starts on the best model", CB.PREMIUM_DEFAULT_MODEL === "anthropic/claude-opus-5.5"
+      && CB.houseModels().every((m) => m.tier === "free") && CB.houseModels(["premium", "free"]).some((m) => m.tier === "premium"));
     check("a house-mode key is never applied as the visitor's own AI",
       /if \(LOCKED\.open && !hasOwnAI && !HOUSE_MODES\.includes\(LOCKED\.mode\)\) \{/.test(HTML)
       && /if \(LOCKED\.open && !HOUSE_MODES\.includes\(LOCKED\.mode\)\) \{/.test(HTML));
     check("premium: the catalog still answers first",
       HTML.indexOf("THE CATALOG ANSWERS FIRST") > 0 && HTML.indexOf("if (premiumHouse) house = premiumHouse;") > HTML.indexOf("THE CATALOG ANSWERS FIRST"));
     check("premium is remembered for the tab, not as the visitor's AI", /sessionStorage\.setItem\("brepcode-premium", "1"\)/.test(HTML));
-    check("the regular helper offers the .exe, the tour and the videos when stuck",
-      /row\("2-minute tour"/.test(HTML) && /youtube\.com\/@RandoTechNerd/.test(HTML) && /a\.act === "ai"\) && !r\?\.cantDo\) return;/.test(HTML));
+    check("the regular helper offers the .exe, the tour and the videos behind Try with AI",
+      /row\("2-minute tour"/.test(HTML) && /youtube\.com\/@RandoTechNerd/.test(HTML) && /if \(r\?\.actions\?\.some\(\(a\) => a\.act === "ai"\)\) return;/.test(HTML)
+      && /offerConnectAI\("To let an AI design it, connect one/.test(HTML));
     check("the house request sends no images to a proxy that may not take them", /const vision = !house && !\["local", "browser", "claude-code"\]/.test(HTML));
     check("#ask= is cleared like ?ask= so a reload does not resend", /const inHash = \/\(\^\|\[#&\]\)ask=\/\.test\(u\.hash\);/.test(HTML));
   }
