@@ -189,7 +189,7 @@ const errorFrom = async (r, fallback) => {
 };
 
 // Claim or update a name. Returns the slug actually used.
-export async function saveShort({ slug, text, name }) {
+export async function saveShort({ slug, text, name, preview = null }) {
   const bad = nameProblem(slug);
   if (bad) throw new Error(bad);
   const orig = originProblem();
@@ -215,7 +215,7 @@ export async function saveShort({ slug, text, name }) {
   if (mine) {
     const r = await api({
       method: "PATCH", slug, secret: mine,
-      body: { name: name || slug, payload: text },
+      body: { name: name || slug, payload: text, ...previewField(preview) },
     });
     if (r.status === 401 || r.status === 403) {
       throw new Error(`"${slug}" belongs to someone else — pick another name`);
@@ -224,21 +224,39 @@ export async function saveShort({ slug, text, name }) {
       // The record is gone but this browser still thinks it owns the name.
       // Fall through to a create rather than leaving the user stuck on an
       // error about a record that no longer exists.
-      return createShort({ slug, text, name });
+      return createShort({ slug, text, name, preview });
     }
     if (r.status === 413) throw new Error("the link server refused this model as too large");
     if (!r.ok) throw new Error(await errorFrom(r, `could not update the short link (${r.status})`));
     rememberOwner(slug, mine);
     return slug;
   }
-  return createShort({ slug, text, name });
+  return createShort({ slug, text, name, preview });
 }
 
-async function createShort({ slug, text, name }) {
+// The link's preview picture: what a link posted to LinkedIn, Facebook, X,
+// Discord or a text message shows (the host serves it as og:image on
+// brepcode.com/m/<name>). A JPEG data URL, 1200 x 630; anything else, or too
+// big, is simply left off and the link still saves.
+const MAX_PREVIEW = 600 * 1024;
+const previewField = (p) =>
+  typeof p === "string" && /^data:image\/jpeg;base64,/.test(p) && p.length <= MAX_PREVIEW ? { preview: p } : {};
+
+// Replace the picture of a link this browser owns (an older link had none,
+// or the model changed). Quiet on failure: it is a nicety, not the link.
+export async function savePreview(slug, preview) {
+  const mine = ownerTokenFor(slug);
+  const field = previewField(preview);
+  if (!mine || !field.preview || !cloudReady() || originProblem()) return false;
+  const r = await api({ method: "PATCH", slug, secret: mine, body: field });
+  return !!r.ok;
+}
+
+async function createShort({ slug, text, name, preview = null }) {
   const token = newToken();
   const r = await api({
     method: "POST",
-    body: { slug, name: name || slug, payload: text, owner: token },
+    body: { slug, name: name || slug, payload: text, owner: token, ...previewField(preview) },
   });
   if (r.status === 409) throw new Error(`"${slug}" is taken — pick another name`);
   if (r.status === 413) throw new Error("the link server refused this model as too large");

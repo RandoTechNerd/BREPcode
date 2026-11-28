@@ -20196,7 +20196,7 @@ ${joined}${SITE_TAIL}`), joined);
             check: (slug) => cl.checkName(slug),
             suggest: (slug) => cl.suggestFreeName(slug),
             save: async (slug) => {
-              await cl.saveShort({ slug, text: await shareText(), name: modelName || slug });
+              await cl.saveShort({ slug, text: await shareText(), name: modelName || slug, preview: await linkPreview(modelName || slug, slug) });
               noteShort(slug);
               return deskLink(slug);
             },
@@ -20330,6 +20330,12 @@ ${joined}${SITE_TAIL}`), joined);
         await registerPackedMeshes(exp, meshes);
         code.value = source;
         if (openedSlug) noteShort(openedSlug);
+        // the owner opening their own link refreshes its preview picture (links
+        // made before pictures existed get one this way), once it has built
+        if (openedSlug) getCloud().then((cl) => {
+          if (!cl.ownerTokenFor?.(openedSlug)) return;
+          onceBuilt(() => setTimeout(async () => { cl.savePreview(openedSlug, await linkPreview(modelName || openedSlug, openedSlug)).catch(() => {}); }, 1500));
+        }).catch(() => {});
         pushHistory();
         if (scene?.material) { Object.assign(mat, scene.material); applyMaterial?.(); }
         if (Array.isArray(scene?.camera) && Array.isArray(scene?.target)) {
@@ -20393,6 +20399,98 @@ ${joined}${SITE_TAIL}`), joined);
     // plenty of machines the grab comes back black. readRenderTargetPixels
     // always has real pixels. WebGL hands them back bottom-up, so the rows are
     // flipped on the way into the 2D canvas.
+    // A short link's preview picture: the card a posted brepcode.com/m/<name>
+    // shows on LinkedIn, Facebook, X, Discord or in a text. 1200 x 630, the
+    // site cards' look: the dark BREPcode panel, the logo, the model's name and
+    // its link on the left, and the model itself, alone (no grid, dimensions
+    // or axis letters) and framed whole, on the right. Never stops a save.
+    async function linkPreview(name = modelName, slug = "") {
+      try {
+        const W = 1200, H = 630, mw = 760, mh = 630;
+        // the model alone on a clear background
+        const rt = new THREE.WebGLRenderTarget(mw, mh);
+        const cam = camera.clone();
+        cam.aspect = mw / mh;
+        const bb = new THREE.Box3().setFromObject(modelGroup);
+        if (bb.isEmpty()) return null;
+        const sph = bb.getBoundingSphere(new THREE.Sphere());
+        const dir = camera.position.clone().sub(controls.target);
+        if (dir.lengthSq() < 1e-6) dir.set(1, -1, 1);
+        dir.normalize();
+        const vFov = cam.fov * Math.PI / 180, hFov = 2 * Math.atan(Math.tan(vFov / 2) * cam.aspect);
+        const dist = (sph.radius / Math.sin(Math.min(vFov, hFov) / 2)) * 1.02;
+        cam.position.copy(sph.center).addScaledVector(dir, dist);
+        cam.lookAt(sph.center);
+        cam.near = Math.max(dist / 100, 0.1); cam.far = dist + sph.radius * 6;
+        cam.updateProjectionMatrix();
+        const hidden = [];
+        for (const c of scene.children) if (c !== modelGroup && !c.isLight && c.visible) { c.visible = false; hidden.push(c); }
+        const bg = scene.background, prevTarget = renderer.getRenderTarget();
+        const clear = renderer.getClearColor(new THREE.Color()), clearA = renderer.getClearAlpha();
+        let buf;
+        try {
+          scene.background = null;
+          renderer.setClearColor(0x000000, 0);
+          renderer.setRenderTarget(rt);
+          renderer.clear();
+          renderer.render(scene, cam);
+          buf = new Uint8Array(mw * mh * 4);
+          renderer.readRenderTargetPixels(rt, 0, 0, mw, mh, buf);
+        } finally {
+          renderer.setRenderTarget(prevTarget);
+          renderer.setClearColor(clear, clearA);
+          scene.background = bg;
+          for (const c of hidden) c.visible = true;
+          rt.dispose();
+          wake(200);
+        }
+        const part = document.createElement("canvas");
+        part.width = mw; part.height = mh;
+        const pctx = part.getContext("2d"), img = pctx.createImageData(mw, mh);
+        for (let y = 0; y < mh; y++) img.data.set(buf.subarray((mh - 1 - y) * mw * 4, (mh - y) * mw * 4), y * mw * 4);
+        pctx.putImageData(img, 0, 0);
+
+        // the card
+        const cv = document.createElement("canvas");
+        cv.width = W; cv.height = H;
+        const g = cv.getContext("2d");
+        g.fillStyle = "#0b0f16"; g.fillRect(0, 0, W, H);
+        const glow = g.createRadialGradient(860, 330, 40, 860, 330, 520);
+        glow.addColorStop(0, "rgba(84,124,232,0.30)"); glow.addColorStop(1, "rgba(84,124,232,0)");
+        g.fillStyle = glow; g.fillRect(0, 0, W, H);
+        g.drawImage(part, W - mw + 20, 0);
+        const logo = await new Promise((res) => { const im = new Image(); im.onload = () => res(im); im.onerror = () => res(null); im.src = "favicon.svg"; });
+        if (logo) g.drawImage(logo, 64, 58, 52, 52);
+        g.textBaseline = "middle";
+        g.font = '700 30px "Segoe UI", system-ui, sans-serif';
+        g.fillStyle = "#eef3fa"; g.fillText("BREP", 130, 85);
+        g.fillStyle = "#8fb0ff"; g.fillText("code", 130 + g.measureText("BREP").width, 85);
+        // the name, as big as fits a 440 px column, up to three lines
+        const words = String(name || slug || "A BREPcode model").trim().split(/\s+/);
+        let size = 64, lines = [];
+        for (; size >= 34; size -= 4) {
+          g.font = `800 ${size}px "Segoe UI", system-ui, sans-serif`;
+          lines = []; let cur = "";
+          for (const w of words) { const t = cur ? cur + " " + w : w; if (g.measureText(t).width > 440 && cur) { lines.push(cur); cur = w; } else cur = t; }
+          if (cur) lines.push(cur);
+          if (lines.length <= 3 && lines.every((l) => g.measureText(l).width <= 440)) break;
+        }
+        lines = lines.slice(0, 3);
+        g.fillStyle = "#eef3fa";
+        const top = 300 - (lines.length - 1) * size * 0.55;
+        lines.forEach((l, i) => g.fillText(l, 64, top + i * size * 1.08));
+        g.font = '400 23px "Segoe UI", system-ui, sans-serif';
+        g.fillStyle = "#b5c3d8";
+        g.fillText("Open it, resize it, print it.", 64, top + lines.length * size * 1.08 + 18);
+        const url = slug ? `brepcode.com/m/${slug}` : "brepcode.com";
+        g.font = '700 22px "Segoe UI", system-ui, sans-serif';
+        const pw = g.measureText(url).width + 40;
+        g.fillStyle = "#4f6fe3";
+        g.beginPath(); g.roundRect?.(64, 520, pw, 46, 23); if (!g.roundRect) g.rect(64, 520, pw, 46); g.fill();
+        g.fillStyle = "#ffffff"; g.fillText(url, 84, 543);
+        return cv.toDataURL("image/jpeg", 0.86);
+      } catch { return null; }
+    }
     window.__brepQuicksaveSnapshot = (w = 900, h = 600) => {
       const rt = new THREE.WebGLRenderTarget(w, h);
       const cam = camera.clone();
@@ -20658,7 +20756,7 @@ ${joined}${SITE_TAIL}`), joined);
       try {
         const text = await (await getExporters()).readShareFragment(location.hash);
         if (!text) throw new Error("this link does not carry a model");
-        await cl.saveShort({ slug, text, name: modelName || slug });
+        await cl.saveShort({ slug, text, name: modelName || slug, preview: await linkPreview(modelName || slug, slug) });
         noteShort(slug);
       } catch (e) {
         claimPanel({ tone: "warn", icon: "warn", head: "Could not save the short link",
@@ -21243,7 +21341,7 @@ ${joined}${SITE_TAIL}`), joined);
                 + `whether the name was free. (Link copied, in case the window did not open.) `;
             } else {
               try {
-                await cl.saveShort({ slug, text, name: base });
+                await cl.saveShort({ slug, text, name: base, preview: await linkPreview(base, slug) });
                 noteShort(slug);
                 url = await cl.bestShortUrl(shareBase(), slug);
                 shortNote = `Hosted as <b>${slug}</b>. `;
@@ -31155,6 +31253,7 @@ let SIMPLIFY_TARGET = 10000;
     window.brepscript.modelDigest = (...a) => modelDigest(...a);
     window.brepscript.modelViewImages = (...a) => modelViewImages(...a);
     window.brepscript.modelVolume = () => modelVolume();
+    window.brepscript.linkPreview = (...a) => linkPreview(...a);
     window.brepscript.modelMeshes = () => modelGroup.children;
     window.brepscript.lockKey = async (key, password, provider = "gemini", model = "", baseUrl = "") => {
       const { lockSecret } = await getLockbox();

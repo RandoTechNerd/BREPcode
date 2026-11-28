@@ -455,5 +455,23 @@ console.log("\nthe module actually ships\n");
   check("cloudlink.js specifically", listed.has("cloudlink.js"));
 }
 
+// a saved link carries its preview picture (the og:image of brepcode.com/m/<name>)
+{
+  const sent = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url, opts = {}) => { sent.push({ url: String(url), method: opts.method, body: opts.body ? JSON.parse(opts.body) : null });
+    return new Response(JSON.stringify({ slug: "pic-test" }), { status: opts.method === "POST" ? 201 : 200, headers: { "content-type": "application/json" } }); };
+  const jpeg = "data:image/jpeg;base64," + "A".repeat(4000);
+  try {
+    await cl.saveShort({ slug: "pic-test", text: "cube(10)", name: "Pic test", preview: jpeg });
+    check("a new link sends its preview picture", sent.at(-1)?.method === "POST" && sent.at(-1)?.body?.preview === jpeg);
+    await cl.saveShort({ slug: "pic-test", text: "cube(12)", name: "Pic test", preview: "data:image/png;base64,AAAA" });
+    check("...a non-JPEG is left off and the link still saves", sent.at(-1)?.method === "PATCH" && !("preview" in (sent.at(-1)?.body || {})));
+    check("the owner can refresh the picture alone", await cl.savePreview("pic-test", jpeg) === true && sent.at(-1)?.method === "PATCH"
+      && JSON.stringify(Object.keys(sent.at(-1).body)) === '["preview"]');
+    check("...but not for a link this browser does not own", await cl.savePreview("someone-elses", jpeg) === false);
+  } finally { globalThis.fetch = realFetch; }
+}
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);
