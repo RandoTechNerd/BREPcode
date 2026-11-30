@@ -3965,9 +3965,9 @@
                through the same bridge as the editor's. The thumbnail is the
                last tray this visitor designed there. -->
           <!-- Drawer organizer: Gridfinity or plain bins sized to a drawer (its own
-               page is brepcode.com/drawer); the layout stays in the window, the
+               page is brepcode.com/bins, its files public/brep/bins/); the layout stays in the window, the
                baseplates and bins are drawn on this plate. -->
-          <button id="drawer-row" data-toolapp="drawer">
+          <button id="drawer-row" data-toolapp="bins">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
                  stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
               <rect x="1.5" y="3" width="13" height="10" rx="1.4" />
@@ -24425,9 +24425,9 @@ let SIMPLIFY_TARGET = 10000;
       funnel: { title: "Trash can funnel holder", sub: "hooks over the rim, holds your funnel", plateSub: "built on the plate as you change it" },
       tuberack: { title: "Lab tube rack", sub: "mix tube sizes row by row, four styles", plateSub: "built on the plate as you change it" },
       cap: { title: "Easy cap", menu: "Accessible models", sub: "an easy-open cap with a handle, sized to your lid", plateSub: "built on the plate as you change it" },
-      drawer: { title: "Drawer organizer", menu: "", sub: "Gridfinity or plain bins, sized to your drawer", plateSub: "lay out the bins here, they are built on the plate" },
+      bins: { title: "Drawer organizer", menu: "", sub: "Gridfinity or plain bins, sized to your drawer", plateSub: "lay out the bins here, they are built on the plate" },
     };
-    // ?funnel=1 / ?tuberack=1 / ?cap=1 / ?drawer=1 (or #funnel ... #drawer): which tool to open at once
+    // ?funnel=1 / ?tuberack=1 / ?cap=1 / ?bins=1 (or #funnel ... #bins): which tool to open at once
     function toolAppRequested() {
       for (const L of hostLocations()) {
         for (const key of Object.keys(TOOLAPPS)) {
