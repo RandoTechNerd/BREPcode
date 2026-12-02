@@ -120,5 +120,20 @@ await sameEitherWay("exact parts beside a mesh-lane hull", group(
   check("ten filleted plates compile in well under a second", ms < 1500, `${Math.round(ms)} ms`);
 }
 
+// Two parts, one an imported mesh carrying ~40 MB of STL text (a full-detail
+// lithophane): the split must not scan that text for ids. It took over a
+// minute in the browser before the part could start.
+{
+  const big = "solid x\n" + "facet normal 0 0 1 outer loop vertex 1 2 3 vertex 4 5 6 vertex 7 8 9 endloop endfacet\n".repeat(450000);
+  const json = { features: [
+    { type: "IMPORT", inputParams: { id: "P.IM1", text: big }, persistentData: {} },
+    { type: "IMPORT", inputParams: { id: "P.IM2", text: "solid y\nendsolid y" }, persistentData: {} },
+  ] };
+  const t = performance.now();
+  const pieces = splitHistory(json);
+  const ms = performance.now() - t;
+  check("a part made of a huge imported mesh splits without scanning its text", ms < 3000 && pieces?.length === 2, `${Math.round(ms)} ms, ${pieces?.length} parts`);
+}
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

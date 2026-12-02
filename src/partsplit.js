@@ -40,7 +40,11 @@ export function splitHistory(json, { maxPieces = 32 } = {}) {
   const alt = [...ids].sort((a, b) => b.length - a.length).map(escapeRe).join("|");
   const re = new RegExp(`(?<![${ID_CHAR}])(?:${alt})(?![${ID_CHAR}])`, "g");
   features.forEach((f, i) => {
-    const text = JSON.stringify([f.inputParams, f.persistentData]);
+    // Ids are short; an imported mesh carries its whole STL as text (a 550k-
+    // triangle lithophane is ~70 MB), and running the id pattern over that
+    // took over a minute before the first part could start. Long strings
+    // cannot be an id reference, so they are left out of the scan.
+    const text = JSON.stringify([f.inputParams, f.persistentData], (k, v) => (typeof v === "string" && v.length > 4096 ? "" : v));
     for (const m of text.matchAll(re)) {
       const j = owner.get(m[0]);
       if (j !== undefined && j !== i) join(i, j);
