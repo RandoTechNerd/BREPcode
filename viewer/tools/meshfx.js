@@ -124,6 +124,44 @@ async function unionAll(wasm, list, { batch = 48, onProgress } = {}) {
   return level[0];
 }
 
+// The wireframe in a module Worker: the last pairwise unions join halves of
+// thousands of struts, one wasm call of ~0.7 s that no batching can split.
+// Same pattern as hollow.js: a blob worker that imports this file by its URL,
+// given manifold-3d's address as the page's import map resolves it. Rejects
+// with "__noworker" where a worker can't start, so the caller runs it here.
+export function wireframeInWorker(soup, opts, onProgress) {
+  let worker = null;
+  const promise = new Promise((resolve, reject) => {
+    let mf = "";
+    try { mf = import.meta.resolve("manifold-3d"); } catch { /* old browser */ }
+    if (!mf || typeof Worker !== "function") { reject(new Error("__noworker")); return; }
+    const src = `onmessage = async (e) => {
+  const { url, mf, soup, opts } = e.data;
+  try {
+    globalThis.__manifoldUrl = mf;
+    const F = await import(url);
+    const w = await F.wireframe(soup, { ...opts, onProgress: (f) => postMessage({ progress: f }) });
+    const { solid, ...rest } = w;
+    solid?.delete?.();
+    postMessage({ result: rest }, [rest.tris.buffer]);
+  } catch (err) { postMessage({ error: String((err && err.message) || err) }); }
+};`;
+    const blobUrl = URL.createObjectURL(new Blob([src], { type: "text/javascript" }));
+    try { worker = new Worker(blobUrl, { type: "module" }); } catch { URL.revokeObjectURL(blobUrl); reject(new Error("__noworker")); return; }
+    URL.revokeObjectURL(blobUrl);
+    worker.onmessage = (e) => {
+      const m = e.data;
+      if (m.progress != null) onProgress?.(m.progress);
+      else if (m.error) { worker.terminate(); reject(new Error(m.error)); }
+      else { worker.terminate(); resolve(m.result); }
+    };
+    worker.onerror = (e) => { e.preventDefault?.(); worker.terminate(); reject(new Error("__noworker")); };
+    const copy = Float32Array.from(soup);
+    worker.postMessage({ url: import.meta.url, mf, soup: copy, opts }, [copy.buffer]);
+  });
+  return { promise, cancel: () => worker?.terminate() };
+}
+
 // Wireframe of a mesh (triangle soup): struts on the edges, balls on the
 // corners, one closed piece.
 //   d       strut diameter (mm)       sides   strut sides (6-8)
@@ -224,7 +262,7 @@ export async function open(host) {
   });
   const pv = preview(host, d.$(".lab-pv"));
   let wireSolid = null;
-  d.onClose(() => { pv.dispose(); wireSolid?.delete(); });
+  d.onClose(() => { pv.dispose(); wireSolid?.delete(); job?.cancel(); });
   d.stat("Loading…");
 
   let wasm, src;
@@ -236,7 +274,7 @@ export async function open(host) {
 
   const mode = () => d.$("#fx-mode").value;
   const target = () => parseInt(d.$("#fx-tris").value, 10);
-  let low = null, lowFor = -1, out = null, gen = 0;
+  let low = null, lowFor = -1, out = null, gen = 0, job = null;
   d.$("#fx-tris-v").textContent = target();
 
   async function run() {
@@ -257,13 +295,21 @@ export async function open(host) {
           + `Size ${b.size.map(mm).join(" × ")} mm.\n`
           + (low.closed ? '<span class="good">Closed solid, ready to print.</span>' : '<span class="bad">This came out open. Try more triangles, or Repair the model first.</span>'));
       } else {
-        const w = await wireframe(low.tris, {
-          wasm, d: Math.max(0.8, parseFloat(d.$("#fx-d").value) || 2), node: parseFloat(d.$("#fx-node").value) || 3,
+        const wopts = {
+          d: Math.max(0.8, parseFloat(d.$("#fx-d").value) || 2), node: parseFloat(d.$("#fx-node").value) || 3,
           sides: parseInt(d.$("#fx-sides").value, 10), base: d.$("#fx-base").value, skipFlat: d.$("#fx-flat").checked,
-          onProgress: (f) => { if (my === gen) d.stat(`Joining struts… ${Math.round(f * 100)}%`); },
-        });
-        if (my !== gen) { w.solid.delete(); return; }
-        wireSolid?.delete(); wireSolid = w.solid;
+        };
+        const progress = (f) => { if (my === gen) d.stat(`Joining struts… ${Math.round(f * 100)}%`); };
+        let w;
+        job?.cancel();
+        job = wireframeInWorker(low.tris, wopts, progress);
+        try { w = await job.promise; } catch (e) {
+          if (my !== gen) return;
+          if (String(e?.message) !== "__noworker") throw e;
+          w = await wireframe(low.tris, { ...wopts, wasm, onProgress: progress });   // no worker here: on the page, batched
+        }
+        if (my !== gen) { w.solid?.delete(); return; }
+        wireSolid?.delete(); wireSolid = w.solid || null;
         out = { tris: w.tris, kind: "wireframe" };
         pv.set(w.tris);
         const grams = w.volume / 1000 * 1.24;

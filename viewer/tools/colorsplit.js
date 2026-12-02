@@ -30,7 +30,8 @@ export const paletteColour = (i) => FILAMENTS[i % FILAMENTS.length][0];
 let mfPromise = null;
 export function loadManifold() {
   mfPromise ??= (async () => {
-    const Module = (await import("manifold-3d")).default;
+    // a Worker has no import map: the page hands it the resolved address
+    const Module = (await import(globalThis.__manifoldUrl || "manifold-3d")).default;
     const wasm = await Module();
     wasm.setup();
     return wasm;

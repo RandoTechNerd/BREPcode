@@ -92,7 +92,15 @@ for (const target of [50, 200, 1000, 2000]) {
   const ms2 = performance.now() - t1;
   clearInterval(iv);
   check(`2000-tri sphere wireframe: ${wb.struts} struts in ${ms2.toFixed(0)} ms, one closed piece`, wb.pieces === 1 && wb.solid.status() === "NoError" && CS.isClosed(wb.tris));
-  check(`...and the longest pause was ${worst.toFixed(0)} ms (< 400; work is batched)`, worst < 400);
+  // On the page the last unions are single wasm calls (~0.7 s for this one),
+  // so the dialog runs the wireframe in a Worker; this run is the no-worker
+  // fallback, which only has to stay batched (no multi-second freeze).
+  check(`...the no-worker fallback's longest pause was ${worst.toFixed(0)} ms (< 1500)`, worst < 1500);
+  {
+    const src = readFileSync(new URL("../viewer/tools/meshfx.js", import.meta.url), "utf8");
+    check("the dialog builds the wireframe in a Worker, the page only as a fallback",
+      /job = wireframeInWorker\(/.test(src) && /__noworker/.test(src) && /new Worker\(blobUrl, \{ type: "module" \}\)/.test(src));
+  }
   wb.solid.delete();
 }
 
