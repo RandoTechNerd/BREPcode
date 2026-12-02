@@ -16,6 +16,8 @@ import { resolveParams, familyCode } from "../src/catalog/schema.js";
 const OUT = new URL("../viewer/shelf/art/", import.meta.url);
 mkdirSync(OUT, { recursive: true });
 const vocab = Object.fromEntries(Object.entries(dsl).filter(([k, v]) => typeof v === "function" && k !== "compile"));
+// text() is the viewer's (Roboto, exact); the families that spell a name use it
+vocab.text = (await import("../test/fixtures/textop.js")).textOp();
 const names = Object.keys(vocab);
 const evalCode = (src) => new Function(...names, `"use strict";\n${src}`)(...names.map((n) => vocab[n]));
 const only = process.argv[2] ? new Set(process.argv[2].split(",")) : null;

@@ -13,9 +13,10 @@ import treadmillHolder from "./treadmill-holder.js";
 import dumbbellCradle from "./dumbbell-cradle.js";
 import platePeg from "./plate-peg.js";
 import puckStand from "./puck-stand.js";
+import airlessBall from "./airless-ball.js";
 
 export const FAMILIES = [pushUpHandles, yogaBlock, ballStand, sportsWallRack, bandAnchor, jumpRopeHandles,
-  treadmillHolder, dumbbellCradle, platePeg, puckStand];
+  treadmillHolder, dumbbellCradle, platePeg, puckStand, airlessBall];
 
 // ---- real objects the fitness families are sized from
 //

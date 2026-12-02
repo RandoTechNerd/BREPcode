@@ -15,7 +15,7 @@
 
 import { familyById, specFor } from "./index.js";
 import { resolveParams } from "./schema.js";
-import { refineRequest, keyTokens, stem } from "./match.js";
+import { refineRequest, keyTokens, stem, findWords } from "./match.js";
 
 const MARK = /From the BREPcode catalog: ([a-z0-9-]+)\./;
 
@@ -35,7 +35,7 @@ export function readValues(f, code) {
     const m = declRe(k).exec(code);
     if (!m) { out[k] = p.default; continue; }
     const raw = m[2].trim();
-    if (p.unit === "choice") out[k] = raw.replace(/^["']|["']$/g, "");
+    if (p.unit === "choice" || p.unit === "text") out[k] = raw.replace(/^["']|["']$/g, "");
     else out[k] = Number.isFinite(+raw) ? +raw : p.default;
   }
   return out;
@@ -49,13 +49,13 @@ export function missingDials(f, code) {
   for (const [k, p] of Object.entries(f.params)) {
     const m = declRe(k).exec(code);
     const raw = m ? m[2].trim() : "";
-    const ok = m && (p.unit === "choice" ? /^["'][^"']*["']$/.test(raw) : Number.isFinite(+raw));
+    const ok = m && (p.unit === "choice" || p.unit === "text" ? /^["'][^"']*["']$/.test(raw) : Number.isFinite(+raw));
     if (!ok) out.push(k);
   }
   return out;
 }
 
-const fmt = (p, v) => p.unit === "choice" ? JSON.stringify(v) : String(Math.round(v * 100) / 100);
+const fmt = (p, v) => p.unit === "choice" || p.unit === "text" ? JSON.stringify(v) : String(Math.round(v * 100) / 100);
 
 // Rewrite only the dials named in `keys` (every dial by default); the rest of
 // the file, including a line the user rewrote as an expression, is untouched.
@@ -254,6 +254,23 @@ export function editCatalog(f, code, text, { specId = null } = {}) {
   const lower = String(text).toLowerCase();
 
   let kind = null, next = null, spec = null, used = [], clamped = [], note = null;
+
+  // new words to spell ("make it say Sam", "change the name to Leo"): the
+  // text dial changes and the rest of the message is read as usual
+  const textKey = Object.keys(f.params).find((k) => f.params[k].unit === "text");
+  if (textKey) {
+    const p = f.params[textKey];
+    const w = findWords(text, { followUp: true, list: !!p.list });
+    if (w) {
+      const rest = w.rest.trim() ? editCatalog(f, code, w.rest, { specId }) : null;
+      const base = rest?.code ? rest.code : code;
+      const res = resolveParams(f, { ...readValues(f, base), [textKey]: w.value });
+      if (res.values[textKey] === readValues(f, base)[textKey] && rest?.code) return rest;
+      const changes = [{ k: textKey, from: now[textKey], to: res.values[textKey] }, ...(rest?.changes || [])];
+      return { kind: "text", family: f, code: writeValues(f, base, res.values, [textKey]), values: res.values, changes,
+        clamped: rest?.clamped || [], spec: rest?.spec || null, used: [], note: null, specId: rest?.specId || specId };
+    }
+  }
 
   // a dial named outright wins: "add a cable hole" turns the cable-hole dial
   // back up, it does not drill a new hole; "no cable hole" turns it off
