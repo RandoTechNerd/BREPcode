@@ -20907,7 +20907,40 @@ ${joined}${SITE_TAIL}`), joined);
       });
     }
 
+    // The website has no bridge to the slicer, so it hands the file over the
+    // way MakerWorld does: upload it for a day, then a slicer link
+    // (orcaslicer://open?file=...). viewer/slicerlink.js, loaded on the click.
+    const webSlicer = !orcaTab && !window.brepcodeDesktop?.openInSlicer && /^https?:$/.test(location.protocol);
+    async function openInSlicerWeb() {
+      if (!lastSolids.length) { setStatus("err", "Nothing to send — build a model first."); return; }
+      setStatus("busy", "Packing the model for the slicer…");
+      try {
+        const [exp, SL] = await Promise.all([getExporters(), import("./slicerlink.js")]);
+        const base = safeModelName();
+        const groups = colorGroupsForExport();
+        const distinct = new Set(groups.map((g) => g.color)).size;
+        const slicerPrinter = $("mf-printer")?.value || "";
+        const opts = {
+          source: code.value.trim(), printer: slicerPrinter, nozzle: $("mf-nozzle")?.value || "0.4",
+          plate: plateFor(slicerPrinter, exp) ?? currentPlate(),
+          scene: currentScene(), history: hist.stack,
+        };
+        const bytes = distinct > 1 || isBambu(slicerPrinter, exp) ? exp.colored3MF(groups, base, opts)
+                                   : exp.stlTo3MF(await exportSTL(), base, opts);
+        const name = `${base}.3mf`;
+        setStatus("ok", "Pick your slicer in the window that opened.");
+        SL.openSlicerPicker({
+          bytes, name,
+          download: () => download(name, bytes, "model/3mf"),
+          onDone: (s) => setStatus("ok", s.download ? `Saved ${name} for ${s.name}.` : `Sent ${name} to ${s.name}.`),
+        });
+      } catch (e) {
+        setStatus("err", `Couldn't open the slicer: ${String(e?.message || e).slice(0, 90)}`);
+      }
+    }
+
     async function openInSlicer() {
+      if (webSlicer) return openInSlicerWeb();
       if (!window.brepcodeDesktop?.openInSlicer && !orcaTab) return;
       if (!lastSolids.length) { setStatus("err", "Nothing to send — build a model first."); return; }
       setStatus("busy", "Packing the model for the slicer…");
@@ -21013,6 +21046,13 @@ ${joined}${SITE_TAIL}`), joined);
         // (a new window of any other kind would replace the tab just the same)
         return null;
       };
+    }
+    // The website: offered everywhere, it hands the file to whichever slicer
+    // the visitor picks.
+    else if (webSlicer) {
+      const btn = $("slicer-btn");
+      btn.style.display = "";
+      btn.querySelector("small").textContent = "Bambu, Orca, Cura, Creality…";
     }
     // Desktop only — and only worth offering once we know something can open it.
     else if (window.brepcodeDesktop?.slicerInfo) {
@@ -21717,7 +21757,8 @@ ${joined}${SITE_TAIL}`), joined);
       bcode: { kind: "code", desc: "The project itself - your source as editable text, with the scene and undo history riding inside. The one export that can come back and be changed." },
       share: { kind: "code", opts: ["short-row"], desc: "A link that IS the model. The whole recipe is compressed into the URL, so anyone who opens it gets your part - no upload, no account, nothing stored. Copied to your clipboard, ready to send." },
       slicer: { kind: "color", desc: orcaTab ? "Writes a colour 3MF that carries its BREPcode and puts it on this OrcaSlicer's plate (the Prepare tab)."
-        : "Writes a colour 3MF and hands it straight to OrcaSlicer." },
+        : window.brepcodeDesktop?.openInSlicer ? "Writes a colour 3MF and hands it straight to OrcaSlicer."
+        : "Writes a colour 3MF and opens it in your slicer: Bambu Studio, OrcaSlicer, Snapmaker Orca, Creality Print, Elegoo Slicer or Cura. The file waits on brepcode.com for one day so the slicer can fetch it, then it is deleted. PrusaSlicer only accepts links from Printables, so for it this saves the file to drag in." },
       publish: { kind: "color", desc: "Puts this model on the site at brepcode.com/<name> (source, thumbnail and a viewer page) and adds it to the stashed gallery. The stash lives on the site itself, not in this browser: it survives clearing local data, and anyone who unlocks the stash sees it there. The mesh travels with the page, so it works for anyone you send it to. Private until you share the link.", opts: ["publish-row"] },
       stl: { kind: "mono", ext: ".stl", opts: ["mesh-variant-row"], desc: "Triangles, one material. The universal 3D-print interchange - geometry only, so any colours are dropped." },
       obj: { kind: "mono", ext: ".obj", opts: ["mesh-variant-row"], desc: "Mesh for DCC and game tools (Blender, Maya, engines). Geometry only." },

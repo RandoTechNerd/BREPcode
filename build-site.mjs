@@ -109,6 +109,8 @@ const WITH_KEY = process.argv.includes("--with-locked-key");
 const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "curved.js", "meshsmooth.js",
   "trace.js", "toolinsert.js", "lockbox.js", "codes.js", "svg.js", "recipes.js", "webllm.js", "catalogroute.js", "browserparts.js", "simplify.js", "tour.js", "breppy.js", "filaments.js", "cutterkit.js",
   "slicer.js", "stepcode.js",
+  // Open in slicer on the website: upload + one button per slicer, loaded on click
+  "slicerlink.js",
   // short links. Only fetched when someone ticks the box, but leaving it out
   // ships a site where ticking it 404s — see test/shortlink.js, which checks
   // this list against every dynamic import in index.html so the next module

@@ -1,0 +1,20 @@
+// Open in slicer on the website: the slicer links and the lazy load.
+import { readFileSync } from "node:fs";
+let pass = 0, fail = 0;
+const check = (name, ok) => { ok ? pass++ : fail++; console.log(`  ${ok ? "PASS" : "FAIL"}  ${name}`); };
+globalThis.navigator ??= { platform: "Win32", userAgent: "" };
+globalThis.location ??= { origin: "https://brepcode.com" };
+const SL = await import("../viewer/slicerlink.js");
+const u = "https://brepcode.com/api/public/slicer-files/mx5q01ja-abcdefghij/phone-stand.3mf";
+const by = Object.fromEntries(SL.SLICERS.map((s) => [s.id, s]));
+check("Bambu Studio gets bambustudio://open?file=<encoded>", by.bambu.link(u, "phone-stand.3mf") === `bambustudio://open?file=${encodeURIComponent(u)}`);
+check("OrcaSlicer gets orcaslicer://open?file=<encoded>", by.orca.link(u) === `orcaslicer://open?file=${encodeURIComponent(u)}`);
+check("Creality Print gets the lowercase scheme and a name", by.creality.link(u, "phone-stand.3mf").startsWith("crealityprintlink://open?file=") && by.creality.link(u, "phone-stand.3mf").endsWith("&name=phone-stand.3mf"));
+check("Cura gets cura://open?file=", by.cura.link(u).startsWith("cura://open?file=https%3A"));
+check("PrusaSlicer is a download (it refuses every site but Printables)", by.prusa.download === true && !by.prusa.link);
+check("the upload goes to this site's own API", SL.uploadUrl() === "https://brepcode.com/api/public/slicer-upload");
+const HTML = readFileSync(new URL("../viewer/index.html", import.meta.url), "utf8");
+check("slicerlink.js loads on the click, never at startup", /import\("\.\/slicerlink\.js"\)/.test(HTML) && !/^\s*import .*slicerlink/m.test(HTML));
+check("the site build ships it", /"slicerlink\.js"/.test(readFileSync(new URL("../build-site.mjs", import.meta.url), "utf8")));
+console.log(`\n${pass} passed, ${fail} failed`);
+process.exit(fail ? 1 : 0);
