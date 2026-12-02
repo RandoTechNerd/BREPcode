@@ -18852,7 +18852,10 @@ ${joined}${SITE_TAIL}`), joined);
 
     // The Picture QR maker's finished code, waiting for the face click.
     let pendingPictureQr = null;
-    const pictureQrCall = (o, extra = "") => `pictureqr({ text: ${JSON.stringify(o.text)}, size: ${o.size}, module: ${o.module}, base: ${o.base}, relief: ${o.relief}${extra},
+    // (no picture: a plain QR from the app's own engine, same sizes)
+    const pictureQrCall = (o, extra = "") => o.plain
+      ? `qrcode({ text: ${JSON.stringify(o.text)}, module: ${o.module}, base: ${o.base}, relief: ${o.relief}${extra} })`
+      : `pictureqr({ text: ${JSON.stringify(o.text)}, size: ${o.size}, module: ${o.module}, base: ${o.base}, relief: ${o.relief}${extra},
     grid: "${o.grid}" })`;
     function pictureQrAtHit(expr, pt, rot) {
       const o = pendingPictureQr;
@@ -18866,7 +18869,7 @@ ${joined}${SITE_TAIL}`), joined);
 )`);
       pushHistory();
       buildAfterToolEdit();
-      hint.innerHTML = `Stamped a <b>picture QR</b> on that face, ${o.module} mm a square (about ${Math.round((o.size + 8) * o.module)} mm across). `
+      hint.innerHTML = `Stamped a <b>${o.plain ? "QR code" : "picture QR"}</b> on that face, ${o.module} mm a square${o.plain ? "" : ` (about ${Math.round((o.size + 8) * o.module)} mm across)`}. `
         + "Print the squares and the plate in two contrasting colours, and scan it with your phone before a long print.";
     }
     function openPictureQrMaker() {
@@ -18883,8 +18886,11 @@ ${joined}${SITE_TAIL}`), joined);
           },
           onPlaque: (o) => {
             pushHistory(code.value);
-            code.value = `// Picture QR code: opens ${o.text.replace(/\s+/g, " ")}\n`
-              + "// Made in the Toolbox's Picture QR maker (pictoqr). The grid is the finished code.\n"
+            const wifiName = /^WIFI:/.test(o.text) ? (/S:((?:\\.|[^;])*)/.exec(o.text)?.[1] || "").replace(/\\(.)/g, "$1") : null;
+            const what = wifiName != null ? `joins the Wi-Fi network ${wifiName}` : `opens ${o.text.replace(/\s+/g, " ")}`;
+            code.value = `// ${o.plain ? "QR code" : "Picture QR code"}: ${what}\n`
+              + (o.plain ? "// Made in the Toolbox's Picture QR maker, with no picture.\n"
+                : "// Made in the Toolbox's Picture QR maker (pictoqr). The grid is the finished code.\n")
               + "// Print the squares and the plate in two contrasting colours; scan it before a long print.\n"
               + pictureQrCall(o) + "\n";
             pushHistory();

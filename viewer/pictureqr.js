@@ -82,6 +82,15 @@ function loadJsQR() {
   }));
 }
 
+// The Wi-Fi join format every phone camera reads (ZXing's WIFI: scheme):
+// special characters in the name and password are escaped with a backslash.
+export function wifiText({ ssid = "", password = "", security = "WPA", hidden = false } = {}) {
+  const e = (s) => String(s).replace(/([\\;,:"])/g, "\\$1");
+  if (!ssid) return "";
+  const t = security === "nopass" ? "nopass" : security === "WEP" ? "WEP" : "WPA";
+  return `WIFI:T:${t};S:${e(ssid)};${t === "nopass" ? "" : `P:${e(password)};`}${hidden ? "H:true;" : ""};`;
+}
+
 export async function readBack(cv, text) {
   try {
     if ("BarcodeDetector" in window) {
@@ -113,10 +122,19 @@ export function openPictureQr(host = {}) {
     <h3>Picture QR code</h3>
     <p class="pq-sub">The code's own squares draw your picture. Simple, bold pictures with one subject work best: a logo, an animal, a silhouette.</p>
     <div>
-      <label for="pq-text">What it opens</label>
-      <input id="pq-text" type="text" spellcheck="false" />
+      <label for="pq-kind">What it does</label>
+      <select id="pq-kind"><option value="link">Opens a link or shows text</option><option value="wifi">Joins a Wi-Fi network</option></select>
+      <div id="pq-link"><label for="pq-text">Link or text</label>
+      <input id="pq-text" type="text" spellcheck="false" /></div>
+      <div id="pq-wifi" hidden>
+        <label for="pq-ssid">Network name</label><input id="pq-ssid" type="text" spellcheck="false" autocomplete="off" />
+        <label for="pq-pass">Password</label><input id="pq-pass" type="text" spellcheck="false" autocomplete="off" />
+        <div class="pq-row"><div><label for="pq-sec">Security</label><select id="pq-sec"><option value="WPA">WPA / WPA2 / WPA3</option><option value="WEP">WEP</option><option value="nopass">None (open network)</option></select></div>
+        <div><label>&nbsp;</label><label style="margin:6px 0 0;color:inherit"><input id="pq-hid" type="checkbox" /> Hidden network</label></div></div>
+        <p style="font-size:12px;color:var(--muted,#9aa);margin:6px 0 0">Anyone who scans the print joins your network, so put it where you'd share the password anyway. The password stays in this browser and in your model's code; it is not sent anywhere.</p>
+      </div>
       <label>Picture</label>
-      <div class="pq-drop" tabindex="0">Drop a picture here, paste one, or click to choose (PNG, JPG, WebP, SVG)</div>
+      <div class="pq-drop" tabindex="0">Drop a picture here, paste one, or click to choose (PNG, JPG, WebP, SVG). No picture makes a plain QR code.</div>
       <input id="pq-file" type="file" accept="image/*" hidden />
       <label for="pq-noise">Around the picture</label>
       <select id="pq-noise">${NOISE.map(([v, n, d]) => `<option value="${v}">${n}: ${d}</option>`).join("")}</select>
@@ -169,8 +187,19 @@ export function openPictureQr(host = {}) {
   drop.addEventListener("dragover", (e) => { e.preventDefault(); drop.classList.add("on"); });
   drop.addEventListener("drop", (e) => { e.preventDefault(); const f = e.dataTransfer.files[0]; if (f) take(f); });
 
+  const kind = $("#pq-kind");
+  kind.addEventListener("change", () => {
+    $("#pq-link").hidden = kind.value !== "link";
+    $("#pq-wifi").hidden = kind.value !== "wifi";
+    later();
+  });
+  for (const id of ["#pq-ssid", "#pq-pass"]) $(id).addEventListener("input", () => later());
+  for (const id of ["#pq-sec", "#pq-hid"]) $(id).addEventListener("change", () => later());
+  const codeText = () => kind.value === "wifi"
+    ? wifiText({ ssid: $("#pq-ssid").value, password: $("#pq-pass").value, security: $("#pq-sec").value, hidden: $("#pq-hid").checked })
+    : text.value.trim();
   const opts = () => ({
-    text: text.value.trim(),
+    text: codeText(),
     module: Math.max(0.6, Number($("#pq-mod").value) || 1.2),
     base: Math.max(0.4, Number($("#pq-base").value) || 1.6),
     relief: Math.max(0.2, Number($("#pq-rel").value) || 0.8),
@@ -192,8 +221,15 @@ export function openPictureQr(host = {}) {
 
   async function solve() {
     const o = opts();
-    if (!image) return;
-    if (!o.text) { stat.textContent = "Type what the code should open."; return; }
+    if (!o.text) { stat.textContent = kind.value === "wifi" ? "Type the network name." : "Type what the code should open."; return; }
+    if (!image) {
+      // no picture: a plain QR, made by the app's own QR engine on build
+      result = null;
+      cv.width = cv.height = 8;
+      stat.textContent = "No picture: this makes a plain QR code. Add a picture to draw it into the code.";
+      $(".pq-plaque").disabled = $(".pq-stamp").disabled = false;
+      return;
+    }
     const my = ++gen;
     try {
       const r = createArtQR({ text: o.text, image, noise: $("#pq-noise").value, invert: $("#pq-inv").checked, ecl: "L" });
@@ -217,8 +253,10 @@ export function openPictureQr(host = {}) {
   }
 
   const handOver = (fn) => {
-    if (!result || !fn) return;
+    if (!fn) return;
     const o = opts();
+    if (!o.text) return;
+    if (!result) { fn({ plain: true, text: o.text, module: o.module, base: o.base, relief: o.relief }); close(); return; }
     fn({ text: o.text, size: result.size, grid: packGrid(result.modules, result.size), module: o.module, base: o.base, relief: o.relief });
     close();
   };
@@ -226,5 +264,6 @@ export function openPictureQr(host = {}) {
   $(".pq-stamp").addEventListener("click", () => handOver(host.onStamp));
   text.focus();
   text.select();
+  solve();          // ready as a plain QR before any picture
   return { close };
 }

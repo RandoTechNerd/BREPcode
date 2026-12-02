@@ -28,5 +28,12 @@ check("the maker loads on the click, never at startup", /import\("\.\/pictureqr\
 const B = readFileSync(new URL("../build-site.mjs", import.meta.url), "utf8");
 check("the site build ships the maker and its solver", /"pictureqr\.js"/.test(B) && /viewer\/vendor\/pictoqr/.test(B));
 check("the MIT licence travels with the solver", /MIT License/.test(readFileSync(new URL("../viewer/vendor/pictoqr/LICENSE", import.meta.url), "utf8")));
+// Wi-Fi join codes: the WIFI: format phone cameras read, special characters escaped
+const { wifiText } = await import("../viewer/pictureqr.js");
+check("a WPA network", wifiText({ ssid: "Home", password: "pa55" }) === "WIFI:T:WPA;S:Home;P:pa55;;");
+check("special characters are escaped", wifiText({ ssid: "My;Net", password: 'a:b,c"d\\e' }) === 'WIFI:T:WPA;S:My\\;Net;P:a\\:b\\,c\\"d\\\\e;;');
+check("an open, hidden network", wifiText({ ssid: "Cafe", security: "nopass", hidden: true }) === "WIFI:T:nopass;S:Cafe;H:true;;");
+check("no name, no code", wifiText({ ssid: "" }) === "");
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
