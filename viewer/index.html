@@ -18964,6 +18964,8 @@ ${joined}${SITE_TAIL}`), joined);
         setStatus: (kind, msg) => setStatus(kind, msg),
         // a picture of the scene as it is now (data URL), for previews
         snapshot: () => { renderer.render(scene, camera); return renderer.domElement.toDataURL("image/png"); },
+        // which way the user is looking now (Relief plaque's "this view")
+        camera: () => ({ direction: camera.getWorldDirection(new THREE.Vector3()).toArray(), up: camera.up.toArray() }),
       };
     }
     async function openLabTool(id) {
