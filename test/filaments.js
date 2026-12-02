@@ -483,7 +483,8 @@ console.log("\na material owns its own finish — the filament does not trump it
   // the user's settings and there was nothing left to restore. Caught with the
   // filament reading "None" and the saved lights still Witchcraft's.
   check("a borrowed lighting rig is never what gets saved",
-    /JSON\.stringify\(lightBackup \? \{ \.\.\.mat, \.\.\.lightBackup \} : mat\)/.test(HTML));
+    // (the Studio look's borrowed stage is put back the same way, before the lights)
+    /JSON\.stringify\(\{ \.\.\.mat, \.\.\.\(studioStageWas \|\| \{\}\), \.\.\.\(lightBackup \|\| \{\}\) \}\)/.test(HTML));
 
   // Metals are almost entirely reflection. With no environment map a
   // metalness-0.9 surface mirrors nothing and renders near-black: Gold measured
