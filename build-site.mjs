@@ -113,6 +113,10 @@ const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "c
   "slicerlink.js",
   // Picture QR maker (its solver is copied whole from viewer/vendor/pictoqr below)
   "pictureqr.js",
+  // Print Lab (viewer/tools/, one level down like design/): each tool is its
+  // own file, imported only when that tool is opened from the Toolbox
+  "tools/_kit.js", "tools/giantprint.js", "tools/looseparts.js", "tools/hollow.js", "tools/colorsplit.js",
+  "tools/lithophane.js", "tools/moldmaker.js", "tools/relief.js", "tools/meshfx.js", "tools/filamentpaint.js",
   // short links. Only fetched when someone ticks the box, but leaving it out
   // ships a site where ticking it 404s — see test/shortlink.js, which checks
   // this list against every dynamic import in index.html so the next module

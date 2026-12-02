@@ -3906,6 +3906,44 @@
             </svg>
             <span><b>Picture QR code</b><small>a QR whose squares draw your picture</small></span>
           </button>
+          <!-- Print Lab: each loads its own file (viewer/tools/) only when clicked -->
+          <div class="tm-head" style="font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted3);padding:8px 10px 2px">Print Lab</div>
+          <button data-act="lab:giantprint">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 13 13 3M9 3h4v4" /><rect x="2" y="9" width="5" height="5" /></svg>
+            <span><b>Giant print</b><small>cut it into bed-sized pieces that peg together</small></span>
+          </button>
+          <button data-act="lab:looseparts">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 13 13 3M9 3h4v4" /><rect x="2" y="9" width="5" height="5" /></svg>
+            <span><b>Separate loose parts</b><small>one part per piece that isn't touching</small></span>
+          </button>
+          <button data-act="lab:hollow">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 13 13 3M9 3h4v4" /><rect x="2" y="9" width="5" height="5" /></svg>
+            <span><b>Hollow it out</b><small>walls of a set thickness, drain holes</small></span>
+          </button>
+          <button data-act="lab:colorsplit">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 13 13 3M9 3h4v4" /><rect x="2" y="9" width="5" height="5" /></svg>
+            <span><b>Colour split</b><small>cut it into parts printed in different colours</small></span>
+          </button>
+          <button data-act="lab:lithophane">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 13 13 3M9 3h4v4" /><rect x="2" y="9" width="5" height="5" /></svg>
+            <span><b>Lithophane</b><small>a photo that shows when light shines through</small></span>
+          </button>
+          <button data-act="lab:moldmaker">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 13 13 3M9 3h4v4" /><rect x="2" y="9" width="5" height="5" /></svg>
+            <span><b>Mold maker</b><small>a two-part mold with keys and a pour hole</small></span>
+          </button>
+          <button data-act="lab:relief">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 13 13 3M9 3h4v4" /><rect x="2" y="9" width="5" height="5" /></svg>
+            <span><b>Relief plaque</b><small>press the model into a plaque</small></span>
+          </button>
+          <button data-act="lab:meshfx">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 13 13 3M9 3h4v4" /><rect x="2" y="9" width="5" height="5" /></svg>
+            <span><b>Low-poly & wireframe</b><small>faceted, or a printable wire cage</small></span>
+          </button>
+          <button data-act="lab:filamentpaint">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 13 13 3M9 3h4v4" /><rect x="2" y="9" width="5" height="5" /></svg>
+            <span><b>Filament painting</b><small>a photo printed in stacked colour layers</small></span>
+          </button>
           <!-- The shelf. Not a click-a-face tool like the ones above — it puts
                a ready-made part into the code — so it sits with the cutter at
                the bottom rather than among them. -->
@@ -18858,6 +18896,84 @@ ${joined}${SITE_TAIL}`), joined);
     }
     $("pictureqr-btn").addEventListener("click", openPictureQrMaker);
 
+    // ---------------------------------------------------------- Print Lab
+    //
+    // Tools that only load when someone opens one: viewer/tools/<id>.js, each
+    // exporting open(host). Nothing here is fetched at startup, so the app's
+    // first paint and first build cost exactly what they did before. Every
+    // tool talks to the app through this one small host object, so a tool can
+    // never reach into the editor's internals (and breaking one cannot break
+    // the rest).
+    const LAB_TOOLS = {
+      giantprint: () => import("./tools/giantprint.js"),
+      looseparts: () => import("./tools/looseparts.js"),
+      hollow: () => import("./tools/hollow.js"),
+      colorsplit: () => import("./tools/colorsplit.js"),
+      lithophane: () => import("./tools/lithophane.js"),
+      moldmaker: () => import("./tools/moldmaker.js"),
+      relief: () => import("./tools/relief.js"),
+      meshfx: () => import("./tools/meshfx.js"),
+      filamentpaint: () => import("./tools/filamentpaint.js"),
+    };
+    // World-space triangles of what is on screen, as one Float32Array of
+    // x,y,z × 3 per triangle (the same meshes the colour 3MF export reads).
+    function labTriangles() {
+      const out = [];
+      for (const g of colorGroupsForExport()) {
+        for (const [a, b, c] of g.tris) out.push(...g.verts[a], ...g.verts[b], ...g.verts[c]);
+      }
+      return new Float32Array(out);
+    }
+    function labHost() {
+      return {
+        THREE,
+        hasModel: () => lastSolids.length > 0,
+        triangles: labTriangles,
+        colorGroups: () => colorGroupsForExport(),
+        modelName: () => safeModelName(),
+        plate: () => currentPlate(),
+        getCode: () => code.value,
+        modelExpr: () => currentModelExpr(),
+        // a mesh the tool made, under a name its code can use: importedMesh(name)
+        addMesh: (name, bytes) => dsl.registerImport(String(name), bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)),
+        // put new code in the editor (undoable with Ctrl+Z) and build it
+        showCode: async (src, { name } = {}) => {
+          if (code.value.trim()) pushHistory(code.value);
+          if (name) { modelName = String(name).slice(0, 60); paintName(); }
+          framedRadius = 0;
+          await applyGeneratedCode(src, { show: "none" });
+          frameModel(modelGroup, { grow: 1.12 });
+        },
+        // wrap the model that is there now, e.g. difference(<expr>, …)
+        wrapModel: async (fn) => {
+          const expr = currentModelExpr();
+          if (!expr) throw new Error("this needs a single model expression in the editor");
+          pushHistory(code.value);
+          replaceModelExpr(fn(expr));
+          pushHistory();
+          await buildAfterToolEdit();
+        },
+        download: (name, data, type) => download(name, data, type),
+        exporters: () => getExporters(),
+        setStatus: (kind, msg) => setStatus(kind, msg),
+        // a picture of the scene as it is now (data URL), for previews
+        snapshot: () => { renderer.render(scene, camera); return renderer.domElement.toDataURL("image/png"); },
+      };
+    }
+    async function openLabTool(id) {
+      const load = LAB_TOOLS[id];
+      if (!load) return;
+      if (inPreview()) { refusePreviewTool("This tool"); return; }
+      setStatus("busy", "Opening the tool…");
+      try {
+        const m = await load();
+        setStatus("ok", "");
+        await m.open(labHost());
+      } catch (e) {
+        setStatus("err", `Couldn't open that tool: ${String(e?.message || e).slice(0, 100)}`);
+      }
+    }
+
     function drillAtHit(hit) {
       const expr = currentModelExpr();
       if (!expr) { setDrillArmed(false); return; }
@@ -28248,6 +28364,7 @@ let SIMPLIFY_TARGET = 10000;
       const act = e.target.closest("[data-act]");
       if (!act) return;
       toolsMenu.classList.remove("open");
+      if (act.dataset.act.startsWith("lab:")) return openLabTool(act.dataset.act.slice(4));
       $(act.dataset.act).click();
     });
     addEventListener("pointerdown", (e) => {
