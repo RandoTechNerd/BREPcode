@@ -16,7 +16,9 @@
 //     layer N), and one closed body per band stacked in Z for a colour 3MF.
 //
 // Everything above open() is pure (typed arrays, no DOM) and tested in
-// test/filamentpaint.js.
+// test/filamentpaint.js. The heavy work runs in filamentpaint-worker.js.
+
+import { toSTL } from "./_kit.js";
 
 // Typical TD values (mm) for common PLA colours, as starting points. Dark and
 // strongly pigmented colours block light quickly; whites, yellows and pale
@@ -481,7 +483,202 @@ export function colourGroups(b) {
   });
 }
 
+// ---------------------------------------------------------------- shrinking
+// A band is mostly flat: its whole floor, its plateau at the band top, and
+// every terrace where neighbouring points share a height. Edge collapse
+// (meshoptimizer) with a tiny error bound (1e-5 of the size, 0.001 mm on a
+// 100 mm picture) folds those flat areas into a few big triangles and keeps
+// every slope, step and wall. Collapse never adds positions or opens a seam,
+// and the result is checked: anything not closed falls back to the full mesh.
+let simpReady = null;
+export function _setSimplifier(s) { simpReady = Promise.resolve(s); }
+export function loadSimplifier() {
+  return (simpReady ??= (async () => {
+    // The site ships meshoptimizer in /vendor/meshopt next to tools/; the dev
+    // server serves the package from the repo. (The path is built here so the
+    // site build's /node_modules rewrite, meant for viewer/ files, leaves it.)
+    const dev = /\/viewer\/tools\//.test(import.meta.url);
+    const url = dev ? "/node_modules/" + "meshoptimizer/meshopt_simplifier.js" : new URL("../vendor/meshopt/meshopt_simplifier.js", import.meta.url).href;
+    try { const m = await import(url); await m.MeshoptSimplifier.ready; return m.MeshoptSimplifier; } catch { return null; }
+  })());
+}
+
+// Every edge used once in each direction: closed and consistently oriented.
+export function isClosed(faces) {
+  const dir = new Map();
+  for (let t = 0; t < faces.length; t += 3) {
+    for (let k = 0; k < 3; k++) {
+      const key = faces[t + k] * 4294967296 + faces[t + ((k + 1) % 3)];
+      if (dir.has(key)) return false;
+      dir.set(key, 1);
+    }
+  }
+  for (const key of dir.keys()) {
+    const a = Math.floor(key / 4294967296), b = key % 4294967296;
+    if (!dir.has(b * 4294967296 + a)) return false;
+  }
+  return faces.length > 0;
+}
+
+export function simplifyBody(S, m, error = 1e-5) {
+  if (!S || !m || m.faces.length < 64) return m;
+  const [idx] = S.simplify(m.faces, m.verts, 3, 0, error, []);
+  if (!idx.length || !isClosed(idx)) return m;
+  const remap = new Int32Array(m.verts.length / 3).fill(-1);
+  const vs = [], fs = new Uint32Array(idx.length);
+  for (let i = 0; i < idx.length; i++) {
+    let r = remap[idx[i]];
+    if (r < 0) { r = remap[idx[i]] = vs.length / 3; const o = idx[i] * 3; vs.push(m.verts[o], m.verts[o + 1], m.verts[o + 2]); }
+    fs[i] = r;
+  }
+  const out = { verts: new Float32Array(vs), faces: fs };
+  return fixSlivers(out) && isClosed(out.faces) ? out : m;
+}
+
+// Collapse can leave a zero-area triangle whose three corners sit on one line.
+// Flip it away: the neighbour across its long edge is split at the middle
+// corner and the sliver dropped, which keeps the mesh closed. False if a
+// sliver can't be fixed (the caller keeps the full mesh).
+function fixSlivers(mesh) {
+  const V = mesh.verts;
+  let F = Array.from(mesh.faces);
+  const area2 = (a, b, c) => {
+    const ux = V[b * 3] - V[a * 3], uy = V[b * 3 + 1] - V[a * 3 + 1], uz = V[b * 3 + 2] - V[a * 3 + 2];
+    const vx = V[c * 3] - V[a * 3], vy = V[c * 3 + 1] - V[a * 3 + 1], vz = V[c * 3 + 2] - V[a * 3 + 2];
+    return Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx);
+  };
+  const len2 = (a, b) => (V[a * 3] - V[b * 3]) ** 2 + (V[a * 3 + 1] - V[b * 3 + 1]) ** 2 + (V[a * 3 + 2] - V[b * 3 + 2]) ** 2;
+  for (let guard = 0; guard < 1000; guard++) {
+    let t = -1;
+    for (let i = 0; i < F.length; i += 3) if (F[i] >= 0 && area2(F[i], F[i + 1], F[i + 2]) < 1e-9) { t = i; break; }
+    if (t < 0) { mesh.faces = Uint32Array.from(F.filter((x) => x >= 0)); return true; }
+    // rotate so the long edge is p -> q and m is the middle corner
+    let k = 0, best = -1;
+    for (let e = 0; e < 3; e++) { const l = len2(F[t + e], F[t + (e + 1) % 3]); if (l > best) { best = l; k = e; } }
+    const p = F[t + k], q = F[t + (k + 1) % 3], m = F[t + (k + 2) % 3];
+    let n = -1, dV = -1;
+    for (let i = 0; i < F.length; i += 3) {
+      if (i === t || F[i] < 0) continue;
+      for (let e = 0; e < 3; e++) if (F[i + e] === q && F[i + (e + 1) % 3] === p) { n = i; dV = F[i + (e + 2) % 3]; }
+      if (n >= 0) break;
+    }
+    if (n < 0) return false;
+    F[t] = q; F[t + 1] = m; F[t + 2] = dV;          // reuse the sliver's slot
+    F[n] = m; F[n + 1] = p; F[n + 2] = dV;
+  }
+  return false;
+}
+
+// ---------------------------------------------------------------- jobs
+// The heavy work, run in filamentpaint-worker.js (or inline if a Worker can't
+// start). Requests:
+//   { kind: "image", img }                       keep this picture
+//   { kind: "preview", opts }                    look, swap list, coarse 3D bands
+//   { kind: "build", opts, Z, want, name, plate } full detail: swap text and
+//       any of want.stl (one-body binary STL), want.threeMF (colour 3MF bytes),
+//       want.editor (binary STL per band)
+// Returns { result, transfer } (transfer: buffers to hand over, not copy).
+let jobImg = null;
+export async function compute(req, progress = () => {}) {
+  if (req.kind === "image") { jobImg = req.img; return { result: { ok: true }, transfer: [] }; }
+  if (!jobImg) throw new Error("no picture yet");
+  const o = req.opts;
+  const full = Math.round(o.widthMm / o.pixelMm) + 1;
+  if (req.kind === "preview") {
+    const p = plan(jobImg, { ...o, cols: Math.min(full, 200) });
+    const b = bodies(plan(jobImg, { ...o, cols: Math.min(full, 90), Z: p.Z }));
+    const bands = b.bands.filter((x) => x.used).map((x) => { const t = flatTris(x.mesh); for (let i = 2; i < t.length; i += 3) t[i] *= 4; return { tris: t, color: x.color }; });
+    const fullY = Math.round(((full - 1) * jobImg.height) / jobImg.width) + 1;
+    return {
+      result: { Z: Array.from(p.Z), nx: p.nx, ny: p.ny, look: p.look, bands, swaps: swapText(p), depthMm: p.depthMm, tall: p.top * p.layerH, changes: p.swaps.filter((s) => s.used).length, full, fullY },
+      transfer: [p.look.buffer, ...bands.map((x) => x.tris.buffer)],
+    };
+  }
+  // build
+  const t0 = Date.now();
+  progress("Working out every height at full detail...");
+  const p = plan(jobImg, { ...o, Z: req.Z });
+  const result = { swaps: swapText(p), swapList: p.swaps, layerH: p.layerH, first: p.filaments[0].name };
+  const transfer = [];
+  const want = req.want || {};
+  if (!want.stl && !want.threeMF && !want.editor) return { result, transfer };
+  const S = await loadSimplifier();
+  let before = 0, after = 0;
+  const shrink = (m) => { before += m.faces.length / 3; const r = simplifyBody(S, m); after += r.faces.length / 3; return r; };
+  if (want.stl) {
+    progress("Building the one-body mesh...");
+    const whole = shrink(bandMesh(p, 0, Infinity));
+    result.stl = toSTL(flatTris(whole), "BREPcode filament painting");
+    result.stlTris = whole.faces.length / 3;
+    transfer.push(result.stl.buffer);
+  }
+  if (want.threeMF || want.editor) {
+    const n = p.filaments.length, bands = [];
+    for (let i = 0; i < n; i++) {
+      const lo = p.Z[i], hi = i === n - 1 ? Infinity : p.Z[i + 1], used = p.top > lo;
+      progress(`Building filament ${i + 1} of ${n}...`);
+      bands.push({ index: i, lo, hi, color: p.filaments[i].hex, name: p.filaments[i].name, used, mesh: used ? shrink(bandMesh(p, lo, hi)) : null });
+    }
+    const b = { bands };
+    if (want.threeMF) {
+      progress("Writing the colour 3MF...");
+      const ex = await import("../exporters.js");
+      const zip = ex.colored3MF(colourGroups(b), req.name || "filament-painting", req.plate ? { plate: req.plate } : {});
+      result.threeMF = zip instanceof Uint8Array ? zip : new Uint8Array(zip);
+      transfer.push(result.threeMF.buffer);
+    }
+    if (want.editor) {
+      const used = bands.filter((x) => x.used);
+      const hexes = distinctHexes(used.map((x) => x.color));
+      result.parts = used.map((x, k) => {
+        const stl = toSTL(flatTris(x.mesh), `filament ${x.index + 1}`);
+        transfer.push(stl.buffer);
+        return { index: x.index, name: x.name, hex: hexes[k], z: x.lo * p.layerH, stl };
+      });
+    }
+    result.bodies = bands.filter((x) => x.used).length;
+  }
+  result.trianglesBefore = before; result.trianglesAfter = after; result.shrunk = !!S;
+  result.ms = Date.now() - t0;
+  return { result, transfer };
+}
+
 // ---------------------------------------------------------------- dialog
+// A job runner: the module Worker when it starts, else the same code inline.
+function startRunner() {
+  let worker = null, ready = null, seq = 0;
+  const waiting = new Map();
+  try {
+    worker = new Worker(new URL("./filamentpaint-worker.js", import.meta.url), { type: "module" });
+    ready = new Promise((res) => {
+      const t = setTimeout(() => res(false), 8000);
+      worker.addEventListener("message", (e) => { if (e.data?.ready) { clearTimeout(t); res(true); } });
+      worker.addEventListener("error", () => { clearTimeout(t); res(false); });
+    });
+    worker.addEventListener("message", (e) => {
+      const { id, progress: msg, result, error } = e.data || {};
+      const w = waiting.get(id); if (!w) return;
+      if (msg) { w.progress(msg); return; }
+      waiting.delete(id);
+      error ? w.reject(new Error(error)) : w.resolve(result);
+    });
+  } catch { worker = null; ready = Promise.resolve(false); }
+  let img = null;
+  return {
+    async run(req, progress = () => {}, transfer = []) {
+      if (req.kind === "image") img = req.img;
+      if (await ready) {
+        const id = ++seq;
+        return new Promise((resolve, reject) => { waiting.set(id, { resolve, reject, progress }); worker.postMessage({ id, req }, transfer); });
+      }
+      if (req.kind !== "image" && img) await compute({ kind: "image", img });
+      return (await compute(req, progress)).result;
+    },
+    usesWorker: async () => !!(await ready),
+    stop() { worker?.terminate(); },
+  };
+}
+
 export async function open(host) {
   const K = await import("./_kit.js");
   const { dialog, num, sel, check, row, val, esc } = K;
@@ -512,11 +709,15 @@ export async function open(host) {
   style.textContent = ".fp-f{display:flex;gap:6px;align-items:center;margin:4px 0}.fp-f input[type=color]{width:34px;height:28px;padding:0;border:none;background:none;flex:none}.fp-f .fp-i{width:16px;color:var(--muted,#9aa);font-size:12px;flex:none}.fp-f select{flex:2}.fp-f input[type=number]{flex:1;max-width:72px}.fp-f button{padding:4px 8px;flex:none}";
   d.root.appendChild(style);
   const pv = K.preview(host, d.$("#fp-3d"));
-  d.onClose(() => { pv.dispose(); clearTimeout(timer); });
+  const runner = startRunner();
+  let timer = 0;
+  d.onClose(() => { pv.dispose(); clearTimeout(timer); runner.stop(); });
 
   let img = samplePicture(480, 320), userPicture = false;
   let fils = DEFAULTS.filaments.map((f) => ({ ...f }));
-  let last = null;           // { opts, plan } behind the live preview
+  let last = null;           // { opts, Z } behind the live preview
+  const sendImage = () => runner.run({ kind: "image", img: { width: img.width, height: img.height, data: img.data } });
+  let imageSent = sendImage();
 
   const isPreset = (f) => PRESETS.some((pr) => pr.name === f.name && pr.hex.toLowerCase() === String(f.hex).toLowerCase());
   const drawFils = () => {
@@ -564,6 +765,7 @@ export async function open(host) {
   for (const id of ["fp-w", "fp-px", "fp-lh", "fp-base", "fp-max", "fp-mode", "fp-inv"]) d.$(`#${id}`).addEventListener("input", () => queue());
   K.picturePicker(d, "#fp-drop", (pic) => {
     img = pic; userPicture = true;
+    imageSent = sendImage();
     fils = filamentsFromPicture(img, fils.length);
     drawFils(); queue();
   });
@@ -574,95 +776,75 @@ export async function open(host) {
     maxH: val(d, "fp-max"), mode: val(d, "fp-mode"), invert: val(d, "fp-inv"),
     filaments: fils.map((f) => ({ ...f })),
   });
-  let timer = 0;
-  function queue() { clearTimeout(timer); timer = setTimeout(refresh, 180); }
-  function refresh() {
+  // Live preview: one request in flight at a time, the newest settings win.
+  let inFlight = false, again = false;
+  function queue() { clearTimeout(timer); timer = setTimeout(refresh, 150); }
+  async function refresh() {
+    if (inFlight) { again = true; return; }
+    inFlight = true; again = false;
     const o = readOpts();
     try {
-      const full = Math.round(o.widthMm / o.pixelMm) + 1;
-      const p = plan(img, { ...o, cols: Math.min(full, 200) });
-      last = { opts: o, plan: p };
-      const cv = d.$("#fp-look"); cv.width = p.nx; cv.height = p.ny;
-      cv.getContext("2d").putImageData(new ImageData(p.look, p.nx, p.ny), 0, 0);
-      // coarse bodies for the 3D view, heights x4 so the layers read
-      const b = bodies(plan(img, { ...o, cols: Math.min(full, 90), Z: p.Z }));
-      pv.set(b.bands.filter((x) => x.used).map((x) => { const t = flatTris(x.mesh); for (let i = 2; i < t.length; i += 3) t[i] *= 4; return { tris: t, color: x.color }; }));
-      d.$("#fp-swaps").textContent = swapText(p);
-      const fullY = Math.round(((full - 1) * img.height) / img.width) + 1;
-      d.stat(`${o.widthMm.toFixed(0)} x ${p.depthMm.toFixed(0)} mm, ${(p.top * p.layerH).toFixed(2)} mm tall, ${p.swaps.filter((s) => s.used).length} filament changes.\nFull detail: ${full} x ${fullY} points.`);
+      await imageSent;
+      const r = await runner.run({ kind: "preview", opts: o });
+      last = { opts: o, Z: r.Z };
+      const cv = d.$("#fp-look"); cv.width = r.nx; cv.height = r.ny;
+      cv.getContext("2d").putImageData(new ImageData(new Uint8ClampedArray(r.look.buffer, r.look.byteOffset, r.look.length), r.nx, r.ny), 0, 0);
+      pv.set(r.bands);
+      d.$("#fp-swaps").textContent = r.swaps;
+      d.stat(`${o.widthMm.toFixed(0)} x ${r.depthMm.toFixed(0)} mm, ${r.tall.toFixed(2)} mm tall, ${r.changes} filament changes.\nFull detail: ${r.full} x ${r.fullY} points.`);
     } catch (e) {
       last = null;
       d.stat(`<span class="bad">${esc(e.message || e)}</span>`);
+    } finally {
+      inFlight = false;
+      if (again) refresh();
     }
   }
 
-  const yieldUI = () => new Promise((r) => setTimeout(r, 0));
   const busy = (on) => { for (const id of ["txt", "stl", "editor", "3mf"]) d.button(id).disabled = on; };
-  // Full-detail plan and bodies, with the band boundaries the preview showed.
-  async function build(withBodies = true) {
-    if (!last) throw new Error("fix the settings above first");
-    d.stat("Working out every height at full detail...");
-    await yieldUI();
-    const p = plan(img, { ...last.opts, Z: last.plan.Z });
-    if (!withBodies) return { p };
-    d.stat("Building the one-body mesh...");
-    await yieldUI();
-    const whole = bandMesh(p, 0, Infinity);
-    const bands = [];
-    const n = p.filaments.length;
-    for (let i = 0; i < n; i++) {
-      const lo = p.Z[i], hi = i === n - 1 ? Infinity : p.Z[i + 1], used = p.top > lo;
-      d.stat(`Building filament ${i + 1} of ${n}...`);
-      await yieldUI();
-      bands.push({ index: i, lo, hi, color: p.filaments[i].hex, name: p.filaments[i].name, used, mesh: used ? bandMesh(p, lo, hi) : null });
-    }
-    return { p, b: { whole, bands } };
-  }
   const baseName = () => (userPicture ? "filament-painting" : "filament-painting-sample");
+  // Full detail in the worker, with the band boundaries the preview showed.
+  const build = async (want) => {
+    if (!last) throw new Error("fix the settings above first");
+    await imageSent;
+    const plate = host.plate();
+    return runner.run({ kind: "build", opts: last.opts, Z: last.Z, want, name: baseName(), plate: plate ? { x: plate.x, y: plate.y } : null }, (msg) => d.stat(esc(msg)));
+  };
+  const mb = (n) => `${(n / 1048576).toFixed(1)} MB`;
   const run = async (fn) => {
     busy(true);
     try { await fn(); } catch (e) { d.stat(`<span class="bad">${esc(e.message || e)}</span>`); host.setStatus("err", `Filament painting: ${e.message || e}`); }
     finally { busy(false); }
   };
   d.button("txt").addEventListener("click", () => run(async () => {
-    const { p } = await build(false);
-    host.download(`${baseName()}-swaps.txt`, swapText(p), "text/plain");
+    const r = await build({});
+    host.download(`${baseName()}-swaps.txt`, r.swaps, "text/plain");
     d.stat('<span class="good">Swap list saved.</span>');
   }));
   d.button("stl").addEventListener("click", () => run(async () => {
-    const { p, b } = await build();
-    host.download(`${baseName()}.stl`, K.toSTL(flatTris(b.whole), "BREPcode filament painting"), "model/stl");
-    host.download(`${baseName()}-swaps.txt`, swapText(p), "text/plain");
-    d.stat(`<span class="good">Saved the STL (${(b.whole.faces.length / 3).toLocaleString()} triangles) and its swap list. Print it in filament 1 and change filament at each listed layer.</span>`);
+    const r = await build({ stl: true });
+    host.download(`${baseName()}.stl`, r.stl, "model/stl");
+    host.download(`${baseName()}-swaps.txt`, r.swaps, "text/plain");
+    d.stat(`<span class="good">Saved the STL (${r.stlTris.toLocaleString()} triangles, ${mb(r.stl.length)}) and its swap list. Print it in filament 1 and change filament at each listed layer.</span>`);
   }));
   d.button("3mf").addEventListener("click", () => run(async () => {
-    const { p, b } = await build();
-    d.stat("Writing the colour 3MF...");
-    await yieldUI();
-    const ex = await host.exporters();
-    const plate = host.plate();
-    const zip = ex.colored3MF(colourGroups(b), baseName(), plate ? { plate } : {});
-    host.download(`${baseName()}.3mf`, zip, "model/3mf");
-    const nb = b.bands.filter((x) => x.used).length;
-    const unused = p.swaps.filter((s) => !s.used).length;
-    d.stat(`<span class="good">Saved a 3MF with ${nb} bodies stacked in Z, one per filament. An AMS prints it with no manual swaps.</span>${unused ? "\nSome filaments are not needed: the picture never gets that tall." : ""}`);
+    const r = await build({ threeMF: true });
+    host.download(`${baseName()}.3mf`, r.threeMF, "model/3mf");
+    const unused = r.swapList.filter((s) => !s.used).length;
+    d.stat(`<span class="good">Saved a ${mb(r.threeMF.length)} 3MF with ${r.bodies} bodies stacked in Z, one per filament. An AMS prints it with no manual swaps.</span>${unused ? "\nSome filaments are not needed: the picture never gets that tall." : ""}`);
   }));
   d.button("editor").addEventListener("click", () => run(async () => {
-    const { p, b } = await build();
-    d.stat("Putting the bodies in the editor...");
-    await yieldUI();
-    const used = b.bands.filter((x) => x.used);
-    const hexes = distinctHexes(used.map((x) => x.color));
-    const lines = used.map((x, k) => {
+    const r = await build({ editor: true });
+    const lines = r.parts.map((x) => {
       const name = `filament-paint-${x.index + 1}.stl`;
-      host.addMesh(name, K.toSTL(flatTris(x.mesh), `filament ${x.index + 1}`));
-      return `  colorize("${hexes[k]}", importedMesh("${name}")),   // ${x.name}, from ${(x.lo * p.layerH).toFixed(2)} mm`;
+      host.addMesh(name, x.stl);            // binary STL bytes
+      return `  colorize("${x.hex}", importedMesh("${name}")),   // ${x.name}, from ${x.z.toFixed(2)} mm`;
     });
-    const swaps = p.swaps.filter((s) => s.used).map((s) => `//   layer ${s.layer} (Z ${s.z.toFixed(2)} mm): ${s.name}`);
+    const swaps = r.swapList.filter((s) => s.used).map((s) => `//   layer ${s.layer} (Z ${s.z.toFixed(2)} mm): ${s.name}`);
     const src = [
       "// Filament painting: one body per filament, stacked in Z.",
       "// Export a colour 3MF and an AMS prints it with no manual swaps.",
-      `// One nozzle: print at ${p.layerH} mm layers in ${p.filaments[0].name}, then change filament at`,
+      `// One nozzle: print at ${r.layerH} mm layers in ${r.first}, then change filament at`,
       ...swaps,
       "group(",
       ...lines,

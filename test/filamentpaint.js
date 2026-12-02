@@ -148,5 +148,46 @@ const pf = FP.plan(flat, { widthMm: 20, cols: 20, layerH: 0.1, baseLayers: 2, ma
 const bf = FP.bodies(pf);
 check("blocky picture: every body closed", [bf.whole, ...bf.bands.filter((x) => x.used).map((x) => x.mesh)].every((m) => meshCheck(m).closed));
 
+// shrinking + the worker job at default size (100 mm, 0.4 mm detail, 6 filaments)
+const { MeshoptSimplifier } = await import("../node_modules/meshoptimizer/meshopt_simplifier.js");
+await MeshoptSimplifier.ready;
+FP._setSimplifier(MeshoptSimplifier);
+const shrunk = FP.simplifyBody(MeshoptSimplifier, b.bands[1].mesh);
+const sc = meshCheck(shrunk), oc = meshCheck(b.bands[1].mesh);
+check(`a shrunk band stays closed (${b.bands[1].mesh.faces.length / 3} -> ${shrunk.faces.length / 3} triangles)`, sc.closed && sc.degenerate === 0 && shrunk.faces.length < b.bands[1].mesh.faces.length / 2);
+check("shrinking keeps the band's volume and height range", Math.abs(sc.vol - oc.vol) / oc.vol < 1e-3 && close(sc.zmin, oc.zmin, 1e-6) && close(sc.zmax, oc.zmax, 1e-6));
+const big = FP.samplePicture(1000, 700);
+// a little noise so it is not unrealistically smooth
+let seed = 3; const rnd = () => ((seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296);
+for (let i = 0; i < big.data.length; i += 4) for (let k = 0; k < 3; k++) big.data[i + k] += (rnd() - 0.5) * 16;
+await FP.compute({ kind: "image", img: big });
+const bigOpts = { ...FP.DEFAULTS, filaments: FP.filamentsFromPicture(big, 6) };
+const pre = (await FP.compute({ kind: "preview", opts: bigOpts })).result;
+check("preview job gives a look image, band tris and a swap list", pre.look.length === pre.nx * pre.ny * 4 && pre.bands.length >= 3 && /Layer \d+/.test(pre.swaps));
+t0 = performance.now();
+const job = await FP.compute({ kind: "build", opts: bigOpts, Z: pre.Z, want: { threeMF: true, stl: true, editor: true }, name: "fp" });
+const jobMs = performance.now() - t0;
+const r = job.result;
+console.log(`   default build: ${r.trianglesBefore} -> ${r.trianglesAfter} triangles, 3MF ${(r.threeMF.length / 1048576).toFixed(2)} MB, STL ${(r.stl.length / 1048576).toFixed(2)} MB, ${jobMs.toFixed(0)} ms`);
+check("the build shrank the bodies", r.shrunk && r.trianglesAfter < r.trianglesBefore / 3);
+check(`colour 3MF at defaults is under 10 MB (${(r.threeMF.length / 1048576).toFixed(2)} MB)`, r.threeMF.length < 10 * 1048576);
+const stlMesh = (bytes) => {
+  const dv = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), n = dv.getUint32(80, true);
+  if (84 + n * 50 !== bytes.length) return null;
+  const map = new Map(), vs = [], fs = [];
+  for (let t = 0; t < n; t++) for (let k = 0; k < 3; k++) {
+    const o = 84 + t * 50 + 12 + k * 12, x = dv.getFloat32(o, true), y = dv.getFloat32(o + 4, true), z = dv.getFloat32(o + 8, true);
+    const key = `${x},${y},${z}`; let id = map.get(key);
+    if (id === undefined) { id = vs.length / 3; map.set(key, id); vs.push(x, y, z); }
+    fs.push(id);
+  }
+  return { verts: new Float32Array(vs), faces: Uint32Array.from(fs) };
+};
+check("every editor part is binary STL bytes of a closed body", r.parts.length === r.bodies && r.parts.every((x) => { const m = stlMesh(x.stl); return m && meshCheck(m).closed; }));
+check("the one-body STL is binary and closed", (() => { const m = stlMesh(r.stl); return m && meshCheck(m).closed; })());
+check("the transfer list hands over the big buffers", job.transfer.includes(r.threeMF.buffer) && job.transfer.includes(r.stl.buffer));
+const buildSrc = (await import("node:fs")).readFileSync(new URL("../build-site.mjs", import.meta.url), "utf8");
+check("the site build ships the worker", buildSrc.includes('"tools/filamentpaint-worker.js"'));
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
