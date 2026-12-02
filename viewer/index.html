@@ -2018,6 +2018,9 @@
     #chat-img-chip { display: flex; align-items: center; gap: 6px; padding: 3px 10px;
       font-size: 12px; color: var(--muted3); }
     #chat-img-chip img { height: 26px; border-radius: 4px; }
+    /* Breppy's buttons in the Assistant and About headers: sized here too, so he
+       can never come in at full size even before breppy.js has added its sheet */
+    #bp-out img, #bp-home-about img { width: 16px !important; height: 20px !important; max-width: 16px; object-fit: contain; flex: none; }
     #ai-doctor-btn { background: none; border: none; color: var(--icon, var(--muted3)); cursor: pointer; padding: 4px 6px; border-radius: 6px; }
     #ai-doctor-btn:hover { color: var(--icon-hover, var(--text)); background: rgba(255,255,255,.07); }
     #ai-apply-row { gap: 6px; align-items: center; flex-wrap: wrap; }
