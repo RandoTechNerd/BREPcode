@@ -3772,6 +3772,7 @@
           <button id="scale-btn" hidden></button>
           <button id="code-dm-btn" hidden></button>
           <button id="code-qr-btn" hidden></button>
+          <button id="pictureqr-btn" hidden></button>
           <button id="fins-btn" hidden></button>
           <button id="fins-noskirt-btn" hidden></button>
           <button id="fizz-btn" hidden></button>
@@ -3897,6 +3898,13 @@
               <rect x="2" y="9.5" width="4.5" height="4.5" /><path d="M9.5 9.5h2v2h-2zM12.5 12.5h1.5v1.5h-1.5" />
             </svg>
             <span><b>QR code on a face</b><small>click a face to stamp it</small></span>
+          </button>
+          <button data-act="pictureqr-btn">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4">
+              <rect x="2" y="2" width="4" height="4" /><rect x="10" y="2" width="4" height="4" /><rect x="2" y="10" width="4" height="4" />
+              <path d="M9 13.5c1-2.5 2-3.5 2.5-3.5s1.5 1 2.5 3.5" />
+            </svg>
+            <span><b>Picture QR code</b><small>a QR whose squares draw your picture</small></span>
           </button>
           <!-- The shelf. Not a click-a-face tool like the ones above — it puts
                a ready-made part into the code — so it sits with the cutter at
@@ -13660,6 +13668,7 @@ ${c.after}`;
         qrcode: m.makeCodeOp("qrcode", () => scheduleBuild()),
         datamatrix: m.makeCodeOp("datamatrix", () => scheduleBuild()),
         barcode: m.makeCodeOp("barcode", () => scheduleBuild()),
+        pictureqr: m.makePictureQrOp(),
         text: m.makeTextOp(),
         stencil: m.makeStencilOp(),
       };
@@ -13676,6 +13685,8 @@ ${c.after}`;
       qrcode: codeOp("qrcode"),
       datamatrix: codeOp("datamatrix"),
       barcode: codeOp("barcode"),
+      // a QR whose squares draw a picture, from the Picture QR maker
+      pictureqr: codeOp("pictureqr"),
       text: codeOp("text"),
       stencil: codeOp("stencil"),
       // image("img-…", { size, height, mode: "deboss" }): a picture attached
@@ -17416,8 +17427,9 @@ ${joined}${SITE_TAIL}`), joined);
         const b = $(id);
         if (b) b.classList.toggle("active", codeArmed && id === (codeArmedKind === "qrcode" ? "code-qr-btn" : "code-dm-btn"));
       }
+      $("pictureqr-btn")?.classList.toggle("active", codeArmed && codeArmedKind === "pictureqr");
       if (codeArmed) {
-        hint.innerHTML = `▦ <b>${codeArmedKind} armed</b> — click any face and the code is stamped flat onto it, centred where you click. `
+        hint.innerHTML = `▦ <b>${codeArmedKind === "pictureqr" ? "Picture QR" : codeArmedKind} armed</b> — click any face and the code is stamped flat onto it, centred where you click. `
           + "Click the tool again or press <b>Esc</b> to cancel.";
       }
     }
@@ -18774,6 +18786,7 @@ ${joined}${SITE_TAIL}`), joined);
       const rot = `[${deg(e.x)}, ${deg(e.y)}, ${deg(e.z)}]`;
       const pt = `[${r1(p.x)}, ${r1(p.y)}, ${r1(p.z)}]`;
       const kind = codeArmedKind;
+      if (kind === "pictureqr") return pictureQrAtHit(expr, pt, rot);
       // Sized to the part, not a fixed 1.6 mm a square: at 1.6 the code was
       // 51 mm (DataMatrix) to 74 mm (QR) across, wider than a whole Benchy.
       // Up to 60% of the part's smallest dimension, over the width the default
@@ -18798,6 +18811,52 @@ ${joined}${SITE_TAIL}`), joined);
         + (tooBig ? `<b>It's still wider than this part</b> (${r1(dims[0])} mm): a shorter text${kind === "qrcode" ? ", or a DataMatrix (about 30% smaller for the same text)," : ""} makes it smaller. ` : "")
         + "The squares are tagged dark and the plate light, so a 2-colour 3MF prints it scannable.";
     }
+
+    // The Picture QR maker's finished code, waiting for the face click.
+    let pendingPictureQr = null;
+    const pictureQrCall = (o, extra = "") => `pictureqr({ text: ${JSON.stringify(o.text)}, size: ${o.size}, module: ${o.module}, base: ${o.base}, relief: ${o.relief}${extra},
+    grid: "${o.grid}" })`;
+    function pictureQrAtHit(expr, pt, rot) {
+      const o = pendingPictureQr;
+      setCodeArmed(false);
+      if (!o) return;
+      pushHistory(code.value);
+      replaceModelExpr(`union(
+  ${expr},
+  translate(${pt}, rotate(${rot},
+    ${pictureQrCall({ ...o, base: 0.6 }, ", center: true")})),
+)`);
+      pushHistory();
+      buildAfterToolEdit();
+      hint.innerHTML = `Stamped a <b>picture QR</b> on that face, ${o.module} mm a square (about ${Math.round((o.size + 8) * o.module)} mm across). `
+        + "Print the squares and the plate in two contrasting colours, and scan it with your phone before a long print.";
+    }
+    function openPictureQrMaker() {
+      if (inPreview()) { refusePreviewTool("Picture QR"); return; }
+      setStatus("busy", "Opening the Picture QR maker…");
+      import("./pictureqr.js").then((m) => {
+        setStatus("ok", "Picture QR maker open.");
+        m.openPictureQr({
+          hasModel: !!currentModelExpr() && lastSolids.length > 0,
+          defaultText: "https://brepcode.com",
+          onStamp: (o) => {
+            pendingPictureQr = o;
+            setCodeArmed(true, "pictureqr");
+          },
+          onPlaque: (o) => {
+            pushHistory(code.value);
+            code.value = `// Picture QR code: opens ${o.text.replace(/\s+/g, " ")}\n`
+              + "// Made in the Toolbox's Picture QR maker (pictoqr). The grid is the finished code.\n"
+              + "// Print the squares and the plate in two contrasting colours; scan it before a long print.\n"
+              + pictureQrCall(o) + "\n";
+            pushHistory();
+            rebuild();
+            setStatus("ok", "Picture QR plaque made. Ctrl+Z brings your old model back.");
+          },
+        });
+      }).catch((e) => setStatus("err", `Couldn't open the Picture QR maker: ${String(e?.message || e).slice(0, 90)}`));
+    }
+    $("pictureqr-btn").addEventListener("click", openPictureQrMaker);
 
     function drillAtHit(hit) {
       const expr = currentModelExpr();
@@ -24040,6 +24099,7 @@ let SIMPLIFY_TARGET = 10000;
         { id: "texture-btn", icon: "texture", label: "Surface texture", desc: "knurl, fuzzy, bumps: real geometry" },
         { id: "emboss-btn", icon: "emboss", label: "Photo emboss / label", desc: "an image as relief on a face" },
         { id: "code-qr-btn", icon: "qr", label: "QR code on a face", desc: "click a face to stamp it" },
+        { id: "pictureqr-btn", icon: "qr", label: "Picture QR code", desc: "a QR whose squares draw your picture" },
         { id: "code-dm-btn", icon: "datamatrix", label: "DataMatrix on a face", desc: "click a face to stamp it" },
       ] },
       { title: "Cut & reshape", tools: [

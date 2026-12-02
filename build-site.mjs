@@ -111,6 +111,8 @@ const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "c
   "slicer.js", "stepcode.js",
   // Open in slicer on the website: upload + one button per slicer, loaded on click
   "slicerlink.js",
+  // Picture QR maker (its solver is copied whole from viewer/vendor/pictoqr below)
+  "pictureqr.js",
   // short links. Only fetched when someone ticks the box, but leaving it out
   // ships a site where ticking it 404s — see test/shortlink.js, which checks
   // this list against every dynamic import in index.html so the next module
@@ -394,6 +396,8 @@ cpSync("node_modules/meshoptimizer/LICENSE.md", join(OUT, "vendor/meshopt/LICENS
 // ---- vendor: clipper-lib (polygon offsetting for the slicer, lazy-loaded) ----
 mkdirSync(join(OUT, "vendor", "clipper"), { recursive: true });
 cpSync("node_modules/clipper-lib/clipper.js", join(OUT, "vendor/clipper/clipper.js"));
+// pictoqr (MIT): the Picture QR solver, imported only by pictureqr.js
+cpSync("viewer/vendor/pictoqr", join(OUT, "vendor/pictoqr"), { recursive: true });
 
 // manifold-3d: the guaranteed-manifold mesher behind smoothUnion()/blob()
 // (lazy-loaded by src/organicmesh.js the first time an organic model builds).

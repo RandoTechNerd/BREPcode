@@ -508,3 +508,49 @@ export function makeCodeOp(kind, onReady) {
     throw new Error(`Generating the ${kind === "barcode" ? "barcode" : kind.toUpperCase()}… one moment.`);
   };
 }
+
+// ---------------------------------------------------------------- picture QR
+//
+// A QR code whose own squares draw a picture (pictoqr, viewer/vendor/pictoqr,
+// made in the Picture QR maker, viewer/pictureqr.js). The solving happens once,
+// in the maker; the code then carries the finished square pattern as `grid`
+// (base64, one bit per square, row by row from the top) so the model rebuilds
+// exactly, offline, with no picture and no solver. `text` rides along so a
+// reader of the code can see what it says.
+export function packGrid(modules, size) {
+  const bytes = new Uint8Array(Math.ceil((size * size) / 8));
+  for (let i = 0; i < size * size; i++) if (modules[i]) bytes[i >> 3] |= 0x80 >> (i & 7);
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s);
+}
+
+export function unpackGrid(b64, size) {
+  const bin = atob(String(b64).replace(/\s+/g, ""));
+  if (bin.length < Math.ceil((size * size) / 8)) throw new Error("the grid is shorter than size × size");
+  const grid = [];
+  for (let y = 0; y < size; y++) {
+    const row = new Uint8Array(size);
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x;
+      row[x] = (bin.charCodeAt(i >> 3) >> (7 - (i & 7))) & 1;
+    }
+    grid.push(row);
+  }
+  return { grid, w: size, h: size };
+}
+
+export function makePictureQrOp() {
+  const cache = new Map();
+  return (o = {}) => {
+    const size = Math.round(Number(o.size));
+    if (!o.grid || !(size >= 21 && size <= 177)) {
+      throw new Error('pictureqr() needs the grid and size the Picture QR maker writes, e.g. pictureqr({ text: "…", size: 49, grid: "…" }). Make one from the Toolbox: Picture QR code.');
+    }
+    const key = `${size}|${o.grid}`;
+    let g = cache.get(key);
+    if (!g) { g = unpackGrid(o.grid, size); cache.set(key, g); }
+    // a picture code reads best with a full 4-square quiet zone
+    return gridToShape(g, { border: 4 * (o.module ?? 1.2), module: 1.2, ...o });
+  };
+}
