@@ -53,7 +53,7 @@ Read `desk/phone-stand.js` and `wall/cradle-hook.js` first: they are the pattern
 | `body` | BREPcode that uses the param names and RETURNS the part |
 
 A param: `{ default, min, max, unit, label, say, more, less }`.
-`unit` is `mm`, `deg`, `count`, `ratio` or `choice` (a choice has `choices` and
+`unit` is `mm`, `deg`, `count`, `ratio`, `text` or `choice` (a choice has `choices` and
 `words: { choice: [phrases] }`, and order matters: put "no lid" before "lid").
 `say` are the words that tie a number to it ("120 mm wide" -> `say: ["wide"]`),
 `more`/`less` the comparatives that nudge it ("wider", "narrower").
@@ -124,8 +124,15 @@ use the common size and say so in `note`.
 - **Only the params become sliders.** A body `const N = 48;` turns into a
   meaningless slider: derive it (`Math.max(4, plateT)`) or make it a helper
   default (`(r, a0, a1, N = 48) =>`).
-- **No `text()`, `qrcode()` or other editor-only words**: the catalog must build
-  headless, where they do not exist.
+- **No `qrcode()` or other editor-only words**: the catalog must build
+  headless, where they do not exist. `text()` is the one exception: it draws
+  the bundled Roboto Bold exactly (viewer/codes.js), and the tests and
+  tools/shelf-art.mjs read the same font files (test/fixtures/textop.js). A
+  family that spells something takes a `unit: "text"` dial (`max` letters,
+  `upper: true` for capitals, `list: true` for "Emma, Liam, Noah") and pastes
+  `LETTERING` from `lettering.js` to size its plate from the word. Letters that
+  must be hollow or rounded use the stroke font there (`STROKES`) instead:
+  a glyph outline cannot be offset or filleted at a usable cost.
 - **Design it yourself.** Real-object SIZES are facts; other people's models are
   not. Do not copy geometry from Thingiverse, Printables or MakerWorld.
 - Mounting: countersunk holes for screws (the face the head goes on), keyholes

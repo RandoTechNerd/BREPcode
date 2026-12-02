@@ -46,8 +46,20 @@ export const CATEGORIES = {
 
 // The units a param may be in. "mm" and "deg" take unit words from a request
 // ("6 inch", "70 degrees"); "count" is a whole number ("3 cables"); "choice"
-// is one of a list ("tape" / "screws").
-export const UNITS = ["mm", "deg", "count", "ratio", "choice"];
+// is one of a list ("tape" / "screws"); "text" is a word the part spells out
+// (a name on a tag), with `max` letters at most.
+export const UNITS = ["mm", "deg", "count", "ratio", "choice", "text"];
+
+// What a text dial will hold: printable letters only, no quote or backslash
+// (it is written into the code as a plain "..." string), spaces collapsed,
+// at most p.max letters, upper case when the family says so. "" when nothing
+// usable is left, and the caller keeps what it had.
+export function cleanText(v, p = {}) {
+  let s = String(v ?? "").normalize("NFKD").replace(/[̀-ͯ]/g, "")
+    .replace(/[^ -~]/g, "").replace(/["'`\\]/g, "").replace(/\s+/g, " ").trim();
+  if (p.upper) s = s.toUpperCase();
+  return s.slice(0, Math.max(1, p.max || 16)).trim();
+}
 
 const round2 = (v) => Math.round(v * 100) / 100;
 
@@ -63,6 +75,11 @@ export function resolveParams(family, ...layers) {
       if (!p || v === undefined || v === null) continue;
       if (p.unit === "choice") {
         if (p.choices.includes(v)) values[k] = v;
+        continue;
+      }
+      if (p.unit === "text") {
+        const s = cleanText(v, p);
+        if (s) values[k] = s;
         continue;
       }
       let n = +v;
@@ -97,6 +114,7 @@ export function paramLines(family, values) {
   return names.map((k) => {
     const p = family.params[k];
     const decl = `const ${k} = ${fmt(values[k])};`;
+    if (p.unit === "text") return `${decl.padEnd(pad)}// ${p.label} (up to ${p.max} letters)`;
     const range = p.unit === "choice" ? `[${p.choices.join(", ")}]`
       : p.step ? `[${p.min}:${p.step}:${p.max}]` : `[${p.min}:${p.max}]`;
     const unit = p.unit === "mm" ? ", mm" : p.unit === "deg" ? ", degrees" : "";
@@ -141,7 +159,10 @@ export function validateFamily(f, { dslNames = [] } = {}) {
     need(UNITS.includes(p.unit), `param ${k}: unit must be one of ${UNITS.join("/")}`);
     need(typeof p.label === "string" && p.label.length > 2, `param ${k}: label`);
     if (p.fit != null) need(["H", "V", "C bar", "C clip"].includes(p.fit), `param ${k}: fit must be H, V, "C bar" or "C clip"`);
-    if (p.unit === "choice") {
+    if (p.unit === "text") {
+      need(Number.isInteger(p.max) && p.max >= 1, `param ${k}: a text dial needs max (letters)`);
+      need(typeof p.default === "string" && cleanText(p.default, p) === p.default, `param ${k}: default must be clean text within max`);
+    } else if (p.unit === "choice") {
       need(Array.isArray(p.choices) && p.choices.includes(p.default), `param ${k}: default must be one of its choices`);
     } else {
       need(Number.isFinite(p.min) && Number.isFinite(p.max) && p.min < p.max, `param ${k}: min < max`);

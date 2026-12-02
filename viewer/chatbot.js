@@ -991,6 +991,7 @@ function catalogReply(res, { refined = false } = {}) {
   const what = res.title.toLowerCase();
   const fmt = (u) => {
     const p = res.family.params[u.param];
+    if (typeof u.value === "string") return `${p.label}: ${u.value}`;
     return `${p.label} ${num1(u.value)}${unitOf(p)}`;
   };
   let reply = refined ? `Updated the ${what}` : `Here's a ${what}`;

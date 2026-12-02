@@ -17,9 +17,11 @@ import strapBuckle from "./strap-buckle.js";
 import lineTensioner from "./line-tensioner.js";
 import phoneTripodMount from "./phone-tripod-mount.js";
 import poleSleeve from "./pole-sleeve.js";
+import nameKeychain from "./name-keychain.js";
+import nameClicker from "./name-clicker.js";
 
 export const FAMILIES = [travelCase, tentStake, carabiner, strapSlider, bottleClip, campCup, strapBuckle, lineTensioner,
-  phoneTripodMount, poleSleeve];
+  phoneTripodMount, poleSleeve, nameKeychain, nameClicker];
 
 // something a case is made to carry: l x w x t, lying flat
 const item = (id, names, l, w, t, note) => ({ id, kind: "pocket-item", names, dims: { l, w, t }, label: names[0], note });

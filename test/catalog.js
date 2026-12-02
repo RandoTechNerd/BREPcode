@@ -19,6 +19,7 @@
 //   node test/catalog.js                  quick, all categories
 //   node test/catalog.js --full           everything
 //   node test/catalog.js --full --category kitchen
+//   node test/catalog.js --full --family flexi-name,name-keychain
 
 import * as dsl from "../src/dsl.js";
 import { build, toSTL } from "../index.js";
@@ -31,6 +32,7 @@ import { findParams } from "../viewer/params.js";
 const args = process.argv.slice(2);
 const FULL = args.includes("--full");
 const CAT = args.includes("--category") ? args[args.indexOf("--category") + 1] : null;
+const FAM = args.includes("--family") ? args[args.indexOf("--family") + 1].split(",") : null;
 
 let pass = 0, fail = 0;
 const check = (label, ok, detail = "") => {
@@ -39,12 +41,15 @@ const check = (label, ok, detail = "") => {
 };
 
 const vocab = Object.fromEntries(Object.entries(dsl).filter(([k, v]) => typeof v === "function" && k !== "compile"));
+// text() is the viewer's (real Roboto glyphs, exact); families that spell a
+// name use it, so it is here too, from the same font files
+vocab.text = (await import("./fixtures/textop.js")).textOp();
 const dslNames = Object.keys(vocab);
 // The viewer passes the vocabulary in as arguments, so a body that declares a
 // DSL word is a SyntaxError there. Run it the same way here, no shadowing help.
 const evalCode = (src) => new Function(...dslNames, `"use strict";\n${src}`)(...dslNames.map((n) => vocab[n]));
 
-const families = FAMILIES.filter((f) => !CAT || f.category === CAT);
+const families = FAMILIES.filter((f) => (!CAT || f.category === CAT) && (!FAM || FAM.includes(f.id)));
 
 // ---------------------------------------------------------------- shape
 
@@ -129,7 +134,7 @@ for (const q of ["Make a box with a cone on top", "plate 40 with a hole radius 5
   check(`"${q}" -> nothing`, !m, m ? `hijacked by ${m.familyId} (${m.score})` : "");
 }
 
-if (!CAT) {
+if (!CAT && !FAM) {
   console.log("\nspecs and numbers\n");
   const m1 = matchRequest("phone stand for iphone 15 pro max at 70 degrees");
   check("the longest phone alias wins", m1?.spec?.id === "iphone-15-pro-max", m1?.spec?.id);
@@ -172,7 +177,7 @@ if (!CAT) {
 // A catalog model is edited IN PLACE: the dials are read back out of the code
 // and only their const lines are rewritten, so a fillet the chat wrapped
 // round it, or a line the user typed, survives the next "wider".
-if (!CAT) {
+if (!CAT && !FAM) {
   console.log("\nfollow-ups edit the model in the editor\n");
   const { respond, topLevelReturn } = await import("../viewer/chatbot.js");
   const { catalogOf, readValues } = await import("../src/catalog/edit.js");
@@ -349,6 +354,12 @@ for (const f of families) {
     await buildCase(`${f.id} / ${t.names[0]}`, f, values, { strict: false });
   }
   for (const [k, p] of Object.entries(f.params)) {
+    if (p.unit === "text") {
+      // a long word (or a long list), with the letters that run widest and lowest
+      const long = p.list ? "AVA, QUINN, MAXIMILIAN, JO, WREN" : "WQJ8MGOB".slice(0, Math.min(p.max, 8));
+      await buildCase(`${f.id} ${k}="${long}"`, f, resolveParams(f, { [k]: long }).values, { strict: false });
+      continue;
+    }
     if (p.unit === "choice") {
       for (const c of p.choices) if (c !== p.default) await buildCase(`${f.id} ${k}=${c}`, f, resolveParams(f, { [k]: c }).values, { strict: false });
       continue;
