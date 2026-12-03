@@ -4813,6 +4813,16 @@
             community
             <a href="https://gridfinity.xyz" target="_blank" rel="noopener">Gridfinity Design Reference</a>.
           </div>
+          <!-- The Picture QR maker's solver is someone else's MIT code, copied
+               into viewer/vendor/pictoqr; the licence asks for this notice. -->
+          <div style="color: var(--muted); margin-top: 8px;">
+            <b style="color: var(--text)">Picture QR codes</b> are made with
+            <a href="https://github.com/nejcar20/picto-qr" target="_blank" rel="noopener">picto-qr</a>
+            by <a href="https://github.com/nejcar20" target="_blank" rel="noopener">@nejcar20</a>
+            (Jernej Jan Kočica), used under the
+            <a href="https://github.com/nejcar20/picto-qr/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>.
+            Its method is Russ Cox's <a href="https://research.swtch.com/qart" target="_blank" rel="noopener">QArt</a>.
+          </div>
         </details>
         <!-- Hidden model stash. Triple-tap the folder button below to reveal:
              a list of .bcode / .html models served by the SITE itself, so
@@ -18893,7 +18903,7 @@ ${joined}${SITE_TAIL}`), joined);
             const what = wifiName != null ? `joins the Wi-Fi network ${wifiName}` : `opens ${o.text.replace(/\s+/g, " ")}`;
             code.value = `// ${o.plain ? "QR code" : "Picture QR code"}: ${what}\n`
               + (o.plain ? "// Made in the Toolbox's Picture QR maker, with no picture.\n"
-                : "// Made in the Toolbox's Picture QR maker (pictoqr). The grid is the finished code.\n")
+                : "// Made in the Toolbox's Picture QR maker: picto-qr by @nejcar20 (github.com/nejcar20/picto-qr), MIT License.\n// The grid is the finished code.\n")
               + "// Print the squares and the plate in two contrasting colours; scan it before a long print.\n"
               + pictureQrCall(o) + "\n";
             pushHistory();

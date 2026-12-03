@@ -28,6 +28,16 @@ check("the maker loads on the click, never at startup", /import\("\.\/pictureqr\
 const B = readFileSync(new URL("../build-site.mjs", import.meta.url), "utf8");
 check("the site build ships the maker and its solver", /"pictureqr\.js"/.test(B) && /viewer\/vendor\/pictoqr/.test(B));
 check("the MIT licence travels with the solver", /MIT License/.test(readFileSync(new URL("../viewer/vendor/pictoqr/LICENSE", import.meta.url), "utf8")));
+// credit: the licence notice travels with the code, and the creator is named where it is used
+{
+  const M = readFileSync(new URL("../viewer/pictureqr.js", import.meta.url), "utf8");
+  check("the maker window credits picto-qr, its creator and the MIT License",
+    M.includes("github.com/nejcar20/picto-qr") && M.includes("@nejcar20") && /MIT License/.test(M));
+  check("the (i) Credits & licences section credits it too",
+    /Picture QR codes<\/b> are made with[\s\S]{0,200}github\.com\/nejcar20\/picto-qr[\s\S]{0,400}MIT License/.test(HTML));
+  check("a plaque's code names it", HTML.includes("picto-qr by @nejcar20 (github.com/nejcar20/picto-qr), MIT License"));
+}
+
 // Wi-Fi join codes: the WIFI: format phone cameras read, special characters escaped
 const { wifiText } = await import("../viewer/pictureqr.js");
 check("a WPA network", wifiText({ ssid: "Home", password: "pa55" }) === "WIFI:T:WPA;S:Home;P:pa55;;");

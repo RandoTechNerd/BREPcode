@@ -36,6 +36,8 @@ const CSS = `
 #pqr canvas{width:100%;aspect-ratio:1;background:#fff;border-radius:8px;image-rendering:pixelated}
 #pqr .pq-stat{font-size:12px;color:var(--muted,#9aa);margin-top:6px;min-height:2.6em}
 #pqr .pq-stat b.good{color:#6fd38a}#pqr .pq-stat b.bad{color:#ff8a7a}
+#pqr .pq-credit{grid-column:1/-1;margin:0;font-size:12px;color:var(--muted,#9aa)}
+#pqr .pq-credit a{color:inherit;text-decoration:underline}
 #pqr .pq-foot{grid-column:1/-1;display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 #pqr button{padding:7px 14px;border-radius:8px;border:1px solid var(--border,#3a3d44);background:var(--btn,#2a2d33);color:inherit;cursor:pointer;font:inherit}
 #pqr button.pq-go{background:var(--accent,#4f8cff);border-color:var(--accent,#4f8cff);color:#fff}
@@ -149,6 +151,8 @@ export function openPictureQr(host = {}) {
       <canvas id="pq-cv" width="8" height="8"></canvas>
       <div class="pq-stat">Pick a picture to start.</div>
     </div>
+    <p class="pq-credit">Picture QR by <a href="https://github.com/nejcar20/picto-qr" target="_blank" rel="noopener">picto-qr</a>
+      from <a href="https://github.com/nejcar20" target="_blank" rel="noopener">@nejcar20</a> (Jernej Jan Kočica), MIT License.</p>
     <div class="pq-foot">
       <button class="pq-close">Cancel</button>
       <button class="pq-plaque" disabled>New plaque</button>
