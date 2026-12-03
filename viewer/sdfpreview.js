@@ -10,28 +10,29 @@
 // ONE shader for every model: it interprets the program from a float texture,
 // so nothing compiles per model or per structure. A slider tick is one
 // texture upload.
+//
+// It should read as the model, not as a stand-in: the shader is three's OWN
+// MeshPhysicalMaterial (the one the app's solids use, same colour, roughness
+// and metalness), with the ray-march patched in where the surface position and
+// normal come from, so the scene's lights, tone mapping and colour space light
+// it exactly as they light a built part. CAD-style edge lines are drawn where
+// the surface folds sharply and along the silhouette.
 
 import { SDF_VM } from "../src/sdfgl.js";
 
-const VERT = /* glsl */ `
-out vec3 vWorld;
-void main(){
-  vec4 w = modelMatrix * vec4(position, 1.0);
-  vWorld = w.xyz;
-  gl_Position = projectionMatrix * viewMatrix * w;
-}`;
-
-const FRAG = /* glsl */ `
-precision highp float;
-precision highp int;
-in vec3 vWorld;
-out vec4 outColor;
+// The march, run first thing in main(). One loop calls sdf(): the march, four
+// normal taps, four wide taps (an edge where the two normals disagree), three
+// contact-shadow taps. Every call site inlines the whole interpreter, and the
+// Windows shader compiler (ANGLE -> HLSL) took 12-18 s over three of them.
+const MARCH = /* glsl */ `
+varying vec3 vSdfWorld;
 uniform mat4 uInvModel, uModel, uVP;
-uniform vec3 uLo, uHi, uColor, uCamDir;
-uniform float uOrtho;
+uniform vec3 uLo, uHi, uCamDir;
+uniform float uOrtho, uPix, uEdges;
 ${SDF_VM}
-void main(){
-  vec3 pw = (uInvModel * vec4(vWorld, 1.)).xyz;
+vec3 sdfVP; vec3 sdfN; float sdfAO; float sdfLine; float sdfDepth;
+bool sdfMarch(){
+  vec3 pw = (uInvModel * vec4(vSdfWorld, 1.)).xyz;
   vec3 rd, ro;
   if (uOrtho > .5) { rd = normalize((uInvModel * vec4(uCamDir, 0.)).xyz); ro = pw - rd * 1e4; }
   else { ro = (uInvModel * vec4(cameraPosition, 1.)).xyz; rd = normalize(pw - ro); }
@@ -39,70 +40,90 @@ void main(){
   vec3 a = (uLo - ro) * inv, b = (uHi - ro) * inv;
   vec3 mn = min(a, b), mx = max(a, b);
   float t0 = max(max(mn.x, mn.y), max(mn.z, 0.)), t1 = min(min(mx.x, mx.y), mx.z);
-  if (t1 <= t0) discard;
+  if (t1 <= t0) return false;
   float size = length(uHi - uLo), t = t0;
-  // ONE loop calls sdf(): the march, then four normal taps, then three
-  // contact-shadow taps. Every call site inlines the whole interpreter, and
-  // the Windows shader compiler (ANGLE -> HLSL) took 12-18 s over three.
-  float h = max(size * 1e-4, .005);
+  float h = max(size * 1e-4, .003);
   int phase = 0, k = 0;
-  vec3 p = ro, n = vec3(0.);
-  float ao = 0.;
-  for (int i = 0; i < 240; i++) {
+  vec3 p = ro, n = vec3(0.), nw = vec3(0.);
+  float ao = 0., wide = 0., near = 1e9, tNear = t0, bend = 0., dHit = 0.;
+  sdfLine = 0.;
+  for (int i = 0; i < 260; i++) {
     vec3 e = k == 0 ? vec3(1, -1, -1) : k == 1 ? vec3(-1, -1, 1) : k == 2 ? vec3(-1, 1, -1) : vec3(1, 1, 1);
     float s = size * .012 * float(k + 1);
-    vec3 q = phase == 0 ? ro + rd * t : phase == 1 ? p + e * h : p + n * s;
+    vec3 q = phase == 0 ? ro + rd * t : phase == 1 ? p + e * h : phase == 2 ? p + e * wide : p + n * s;
     float d = sdf(q);
     if (phase == 0) {
-      if (d < max(size * 2e-5, 2e-4 * (t - t0 + size * .05))) { p = q; phase = 1; continue; }
+      // the pixel's own footprint at this distance: the silhouette line's width
+      float px = uPix * (uOrtho > .5 ? 1. : t);
+      if (d / px < near) { near = d / px; tNear = t; }
+      if (d < max(size * 2e-5, px * .3)) { p = q; dHit = d; phase = 1; wide = px * 2.; continue; }
       t += d * .95;
       if (t > t1) break;
     } else if (phase == 1) {
       n += e * d;
       if (++k == 4) { n = normalize(n); phase = 2; k = 0; }
+    } else if (phase == 2) {
+      // around a flat or gently curved surface the four taps average to zero;
+      // within a tap's reach of a fold they do not (convex or concave alike)
+      nw += e * d; bend += d;
+      if (++k == 4) { nw = normalize(nw); phase = 3; k = 0; }
     } else {
       ao += (s - d) / s;
-      if (++k == 3) { phase = 3; break; }
+      if (++k == 3) { phase = 4; break; }
     }
   }
-  if (phase == 0) discard;
-  if (phase < 2) n = normalize(n + vec3(0., 0., 1e-6));
-  ao = clamp(1. - ao * .15, .55, 1.);
-  vec3 nw = normalize((uModel * vec4(n, 0.)).xyz);
-  vec3 v = normalize(-(uModel * vec4(rd, 0.)).xyz);
-  if (dot(nw, v) < 0.) nw = -nw;
-  vec3 key = normalize(vec3(.4, -.6, .8)), fill = normalize(vec3(-.6, .3, .4));
-  float dif = max(dot(nw, key), 0.) * .75 + max(dot(nw, fill), 0.) * .25;
-  float hemi = .5 + .5 * nw.z;
-  float spec = pow(max(dot(reflect(-key, nw), v), 0.), 32.) * .18;
-  vec3 col = uColor * (.28 * hemi + .8 * dif) * ao + spec;
-  outColor = vec4(pow(col, vec3(1. / 2.2)), 1.);
+  if (phase == 0) {
+    // a miss that passed within a pixel or so of the surface: the silhouette
+    if (uEdges < .5 || near > 1.6) return false;
+    sdfLine = 1. - smoothstep(.8, 1.6, near);
+    p = ro + rd * tNear;
+    n = -rd;
+  } else {
+    if (phase < 2) n = normalize(n + vec3(0., 0., 1e-6));
+    if (phase >= 3 && uEdges > .5) sdfLine = max(smoothstep(.09, .25, abs(bend - 4. * dHit) / (4. * wide)), smoothstep(.06, .2, 1. - dot(n, nw)));
+  }
+  sdfAO = clamp(1. - ao * .15, .55, 1.);
+  vec4 vp = viewMatrix * uModel * vec4(p, 1.);
+  sdfVP = -vp.xyz;                                       // as three's vViewPosition
+  sdfN = normalize((viewMatrix * uModel * vec4(n, 0.)).xyz);
+  if (dot(sdfN, normalize(sdfVP)) < 0.) sdfN = -sdfN;   // face the camera
   vec4 clip = uVP * uModel * vec4(p, 1.);
-  gl_FragDepth = clamp(clip.z / clip.w * .5 + .5, 0., 1.);
-}`;
+  sdfDepth = clamp(clip.z / clip.w * .5 + .5, 0., 1.);
+  return true;
+}
+`;
 
-export function createSdfPreview({ THREE, scene, camera, renderer, modelGroup, hideGroups = () => [], wake = () => {}, lowRes = true }) {
+export function createSdfPreview({ THREE, scene, camera, renderer, modelGroup, hideGroups = () => [], wake = () => {}, lowRes = true, edges = true }) {
   const W = 1024;
   let tex = null, texRows = 0;
-  const material = new THREE.ShaderMaterial({
-    glslVersion: THREE.GLSL3,
-    uniforms: {
-      uData: { value: null },
-      uCount: { value: 0 },
-      uInvModel: { value: new THREE.Matrix4() },
-      uModel: { value: new THREE.Matrix4() },
-      uVP: { value: new THREE.Matrix4() },
-      uLo: { value: new THREE.Vector3() },
-      uHi: { value: new THREE.Vector3() },
-      uColor: { value: new THREE.Color(0.62, 0.66, 0.72) },
-      uCamDir: { value: new THREE.Vector3() },
-      uOrtho: { value: 0 },
-    },
-    vertexShader: VERT,
-    fragmentShader: FRAG,
-    side: THREE.BackSide,          // the camera may be inside the box
-  });
-  const u = material.uniforms;
+  const u = {
+    uData: { value: null },
+    uCount: { value: 0 },
+    uInvModel: { value: new THREE.Matrix4() },
+    uModel: { value: new THREE.Matrix4() },
+    uVP: { value: new THREE.Matrix4() },
+    uLo: { value: new THREE.Vector3() },
+    uHi: { value: new THREE.Vector3() },
+    uCamDir: { value: new THREE.Vector3() },
+    uOrtho: { value: 0 },
+    uPix: { value: 0.001 },
+    uEdges: { value: edges ? 1 : 0 },
+  };
+  // the app's solid material (makeSolidMat); colour and finish copied on show
+  const material = new THREE.MeshPhysicalMaterial({ color: 0x9fa8b8, metalness: 0.1, roughness: 0.55, side: THREE.BackSide });
+  material.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, u);
+    sh.vertexShader = sh.vertexShader
+      .replace("void main() {", "varying vec3 vSdfWorld;\nvoid main() {")
+      .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\n\tvSdfWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;");
+    sh.fragmentShader = sh.fragmentShader
+      .replace("void main() {", `${MARCH}\nvoid main() {\n\tif ( !sdfMarch() ) discard;`)
+      .replace("#include <normal_fragment_begin>", "float faceDirection = 1.0;\n\tvec3 normal = sdfN;\n\tvec3 nonPerturbedNormal = normal;")
+      .replace("#include <lights_fragment_begin>", THREE.ShaderChunk.lights_fragment_begin.split("vViewPosition").join("sdfVP"))
+      .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n\treflectedLight.indirectDiffuse *= sdfAO;\n\treflectedLight.directDiffuse *= mix( 1.0, sdfAO, 0.5 );")
+      .replace("#include <dithering_fragment>", "#include <dithering_fragment>\n\tgl_FragColor.rgb = mix( gl_FragColor.rgb, vec3( 0.02 ), sdfLine );\n\tgl_FragDepth = sdfDepth;");
+  };
+  material.customProgramCacheKey = () => "brep-sdf-preview-1";
   const geo = new THREE.BoxGeometry(1, 1, 1);
   const holder = new THREE.Group();    // follows modelGroup's placement
   holder.matrixAutoUpdate = false;
@@ -119,6 +140,7 @@ export function createSdfPreview({ THREE, scene, camera, renderer, modelGroup, h
   const covered = () => [modelGroup, ...hideGroups()].filter(Boolean);
   const cover = () => { for (const g of covered()) if (g.visible) { g.visible = false; hidden.add(g); } };
 
+  const buf = new THREE.Vector2();
   mesh.onBeforeRender = (r, s, cam) => {
     // a build already in flight may land mid-drag and show the old model again
     if (covered().some((g) => g.visible)) { cover(); wake(50); }
@@ -130,6 +152,11 @@ export function createSdfPreview({ THREE, scene, camera, renderer, modelGroup, h
     u.uVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     u.uOrtho.value = cam.isOrthographicCamera ? 1 : 0;
     cam.getWorldDirection(u.uCamDir.value);
+    // world size of one pixel: at distance 1 (perspective) or anywhere (ortho)
+    r.getDrawingBufferSize(buf);
+    u.uPix.value = cam.isOrthographicCamera
+      ? (cam.top - cam.bottom) / cam.zoom / Math.max(1, buf.y)
+      : (2 * Math.tan((cam.fov * Math.PI) / 360)) / (cam.zoom || 1) / Math.max(1, buf.y);
   };
 
   function upload(data) {
@@ -146,11 +173,15 @@ export function createSdfPreview({ THREE, scene, camera, renderer, modelGroup, h
     tex.needsUpdate = true;
   }
 
-  // the colour of whatever is on screen now, so the swap is not a flash
-  function modelColor() {
-    let c = null;
-    modelGroup.traverse((o) => { if (!c && o.isMesh && o.visible && o.material?.color) c = o.material.color; });
-    return c;
+  // the finish of whatever is on screen now, so the swap is not a flash
+  function copyFinish() {
+    let src = null;
+    modelGroup.traverse((o) => { if (!src && o.isMesh && o.visible && o.material?.color && !Array.isArray(o.material)) src = o.material; });
+    if (!src) return;
+    material.color.copy(src.color);
+    if (src.roughness != null) material.roughness = src.roughness;
+    if (src.metalness != null) material.metalness = src.metalness;
+    if (src.envMapIntensity != null) material.envMapIntensity = src.envMapIntensity;
   }
 
   let warmed = null, warmMs = null, savedRatio = null;
@@ -164,7 +195,7 @@ export function createSdfPreview({ THREE, scene, camera, renderer, modelGroup, h
       const [lo, hi] = r.bounds;
       u.uLo.value.set(...lo);
       u.uHi.value.set(...hi);
-      if (!holder.visible) { const c = modelColor(); if (c) u.uColor.value.copy(c); }
+      if (!holder.visible) copyFinish();
       mesh.position.set((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2);
       mesh.scale.set(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
       if (!holder.visible && lowRes && renderer && renderer.getPixelRatio() > 1) {
@@ -186,13 +217,12 @@ export function createSdfPreview({ THREE, scene, camera, renderer, modelGroup, h
       if (savedRatio != null) { renderer.setPixelRatio(savedRatio); savedRatio = null; }
       wake(200);
     },
-    // The one compile, off the drag: a ray-marcher's first compile costs a
-    // second or more on Windows (ANGLE -> HLSL). Async where the GPU can.
+    // The one compile, off the drag. Compiled against the REAL scene: its
+    // lights and shadows are part of the program's key, and a probe compiled
+    // without them would be a different program.
     warm() {
       if (warmed || !renderer) return warmed;
       if (!tex) upload(new Float32Array(4));
-      // compiled against the REAL scene: its lights and shadows are part of the
-      // program's key, and a probe compiled without them is a different program
       const tmp = new THREE.Group();
       const probe = new THREE.Mesh(geo, material);
       probe.frustumCulled = false;

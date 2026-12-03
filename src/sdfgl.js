@@ -55,9 +55,9 @@ export function shapeToSdf(shape, opts = {}) {
       case "xform": return visit(n.child, new Matrix4().multiplyMatrices(M, n.matrix));
       case "group": return combine("UNION", n.children, M);
       case "op": return combine(n.operation, n.children, M);
-      case "edgeop": return visit(n.child, M);          // fillet / chamfer: shown sharp
-      case "prim": return leaf(...prim(n), M);
-      case "prism": return leaf(LEAF.PRISM, prismData(n), prismBox(n), M);
+      case "edgeop": return edged(n, M);
+      case "prim": return leaf(...prim(n, NO_EDGES), M);
+      case "prism": return leaf(LEAF.PRISM, prismData(n, NO_EDGES), prismBox(n), M);
       case "revolve": return leaf(LEAF.REVOLVE, revolveData(n), revolveBox(n), M);
       case "hull": return hullNode(n, M);
       default: throw new Unsupported(n.kind || "unknown shape");
@@ -98,12 +98,37 @@ export function shapeToSdf(shape, opts = {}) {
     return { code, lo, hi };
   };
 
+  // Fillets and chamfers. The common ones have an honest distance: the rim
+  // where an extrusion's side meets its top or bottom cap (a box, a cylinder,
+  // an extruded outline; edges "top", "bottom" or all), and a box's upright
+  // edges ("z"). Each leaf of those kinds carries six numbers, [kind, size]
+  // for top, bottom and upright (kind 1 fillet, 2 chamfer). Any other pick
+  // (edges by point, "x", a face set) still shows sharp.
+  const edged = (n, M) => {
+    const e = NO_EDGES.slice();
+    let c = n;
+    for (; c?.kind === "edgeop"; c = c.child) {
+      const kind = c.code === "F" ? 1 : c.code === "CH" ? 2 : 0;
+      const amt = +c.amount;
+      if (!kind || !(amt > 0) || (c.faces != null && c.faces !== "all")) continue;
+      const pick = c.edges == null || c.edges === "all" || c.edges === "convex" ? ["top", "bottom", "z"]
+        : typeof c.edges === "string" ? [c.edges] : [];
+      for (const w of pick) {
+        const i = { top: 0, bottom: 2, z: 4 }[w];
+        if (i != null && !e[i]) { e[i] = kind; e[i + 1] = amt; }
+      }
+    }
+    if (c?.kind === "prim" && (c.code === "P.CU" || c.code === "P.CY")) return leaf(...prim(c, e), M);
+    if (c?.kind === "prism") return leaf(LEAF.PRISM, prismData(c, e), prismBox(c), M);
+    return visit(c, M);                         // shown sharp
+  };
+
   // ---------------------------------------------------------- primitives
-  const prim = (n) => {
+  const prim = (n, e) => {
     const q = n.params || {};
     switch (n.code) {
-      case "P.CU": return [LEAF.BOX, push(q.sizeX, q.sizeY, q.sizeZ), [[0, 0, 0], [q.sizeX, q.sizeY, q.sizeZ]]];
-      case "P.CY": return [LEAF.CYL, push(q.radius, q.height), [[-q.radius, -q.radius, 0], [q.radius, q.radius, q.height]]];
+      case "P.CU": return [LEAF.BOX, push(q.sizeX, q.sizeY, q.sizeZ, ...e), [[0, 0, 0], [q.sizeX, q.sizeY, q.sizeZ]]];
+      case "P.CY": return [LEAF.CYL, push(q.radius, q.height, ...e), [[-q.radius, -q.radius, 0], [q.radius, q.radius, q.height]]];
       case "P.CO": {
         const r = Math.max(q.radiusBottom, q.radiusTop);
         return [LEAF.CONE, push(q.radiusBottom, q.radiusTop, q.height), [[-r, -r, 0], [r, r, q.height]]];
@@ -118,18 +143,28 @@ export function shapeToSdf(shape, opts = {}) {
     }
   };
 
-  // A region: [loops, (n, at, x0, y0, x1, y1) per loop]; the first loop is the
-  // outline, the rest are holes; each loop's points are x0, y0, x1, y1, ... and
-  // its box lets the GPU skip it from afar. Sampled curves arrive with hundreds
-  // of points and every pixel walks every point on every step, so each loop is
-  // thinned first to the fewest points that stay within a hair of it.
+  // A region: [loops, (segments, at, x0, y0, x1, y1) per loop]; the first loop
+  // is the outline, the rest are holes, and a loop's box lets the GPU skip it
+  // from afar. A loop is SEGMENTS, 8 numbers each, so arcs and circles stay
+  // true curves (sampled into chords they shade as bands):
+  //   [0, ax, ay, bx, by, 0, 0, 0]       a line a -> b
+  //   [1, ax, ay, bx, by, cx, cy, sweep] an arc about c, sweep radians (+ CCW)
+  //   [2, 0, 0, 0, 0, cx, cy, r]         a whole circle
+  // Beziers become short lines. A plain point outline of sampled curves (code
+  // that samples its own arcs) is thinned first, or every pixel walks hundreds.
   const region = (n) => {
-    const loops = [n.pts, ...(n.holes || []).map((h) => h.pts)].map((l) => (Array.isArray(l) ? thinLoop(l) : l));
-    for (const l of loops) if (!Array.isArray(l) || l.length < 3) throw new Unsupported("outline");
-    const ats = loops.map((l) => push(...l.flat()));
-    return [loops.length, ...loops.flatMap((l, i) => [l.length, ats[i], ...bbox2(l)])];
+    const loops = [{ pts: n.pts, segs: n.segs }, ...(n.holes || [])];
+    const out = [loops.length];
+    const at = [];
+    for (const l of loops) {
+      if (!Array.isArray(l?.pts) || l.pts.length < 3) throw new Unsupported("outline");
+      const sg = loopSegs(l);
+      at.push([sg.length, push(...sg.flat()), ...bbox2(l.pts)]);
+    }
+    for (const a of at) out.push(...a);
+    return out;
   };
-  const prismData = (n) => { const r = region(n); return push(n.h, ...r); };
+  const prismData = (n, e) => { const r = region(n); return push(n.h, ...e, ...r); };
   const prismBox = (n) => { const b = bbox2(n.pts); return [[b[0], b[1], 0], [b[2], b[3], n.h]]; };
 
   // revolve: the profile's x is the radius, its y the height, about world Z;
@@ -189,58 +224,112 @@ export function shapeToSdf(shape, opts = {}) {
 
 // ------------------------------------------------------- the interpreter
 
-// D(i) reads number i out of the data texture (1024 wide). uCount is the
+// sdD(i) reads number i out of the data texture (1024 wide). uCount is the
 // instruction count; the numbers start at 4 * uCount.
 export const SDF_VM = /* glsl */ `
 uniform highp sampler2D uData;
 uniform int uCount;
-float D(int i){return texelFetch(uData,ivec2(i&1023,i>>10),0).r;}
+float sdD(int i){return texelFetch(uData,ivec2(i&1023,i>>10),0).r;}
 float boxSd(vec3 q){return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.);}
-float poly(vec2 p,int o,int n){vec2 v0=vec2(D(o),D(o+1));float d=dot(p-v0,p-v0),s=1.;
-  for(int i=0,j=n-1;i<n;j=i,i++){vec2 vi=vec2(D(o+2*i),D(o+2*i+1)),vj=vec2(D(o+2*j),D(o+2*j+1));
-    vec2 e=vj-vi,w=p-vi,b=w-e*clamp(dot(w,e)/max(dot(e,e),1e-12),0.,1.);d=min(d,dot(b,b));
-    bvec3 c=bvec3(p.y>=vi.y,p.y<vj.y,e.x*w.y>e.y*w.x);if(all(c)||all(not(c)))s=-s;}
-  return s*sqrt(d);}
-float bx2(vec2 p,int k){vec2 lo=vec2(D(k),D(k+1)),hi=vec2(D(k+2),D(k+3));vec2 q=abs(p-(lo+hi)*.5)-(hi-lo)*.5;return length(max(q,0.))+min(max(q.x,q.y),0.);}
+float cr2(vec2 a,vec2 b){return a.x*b.y-a.y*b.x;}
+// a closed loop of n segments at o: distance to the nearest piece; inside by
+// crossings of the chords, flipped again inside each arc's bulge (the sliver
+// between an arc and its chord), which makes the sign exact for true arcs
+float poly(vec2 p,int o,int n){float d=1e20;bool inside=false;
+  for(int i=0;i<n;i++){int k=o+8*i;int t=int(sdD(k));vec2 A=vec2(sdD(k+1),sdD(k+2)),B=vec2(sdD(k+3),sdD(k+4)),C=vec2(sdD(k+5),sdD(k+6));float s=sdD(k+7);
+    if(t==2){float l=length(p-C);d=min(d,abs(l-s));if(l<s)inside=!inside;continue;}
+    if((A.y>p.y)!=(B.y>p.y)&&p.x<A.x+(p.y-A.y)*(B.x-A.x)/(B.y-A.y))inside=!inside;
+    if(t==0){vec2 e=B-A,w=p-A;d=min(d,length(w-e*clamp(dot(w,e)/max(dot(e,e),1e-12),0.,1.)));continue;}
+    vec2 a=A-C,v=p-C;float r=length(a),l=length(v);
+    float ang=atan(cr2(a,v),dot(a,v));if(s<0.)ang=-ang;if(ang<0.)ang+=6.2831853;
+    d=min(d,ang<=abs(s)?abs(l-r):min(length(p-A),length(p-B)));
+    if(l<r){float h=s*.5;vec2 M=C+vec2(a.x*cos(h)-a.y*sin(h),a.x*sin(h)+a.y*cos(h));if(cr2(B-A,M-A)*cr2(B-A,p-A)>0.)inside=!inside;}}
+  return inside?-d:d;}
+float bx2(vec2 p,int k){vec2 lo=vec2(sdD(k),sdD(k+1)),hi=vec2(sdD(k+2),sdD(k+3));vec2 q=abs(p-(lo+hi)*.5)-(hi-lo)*.5;return length(max(q,0.))+min(max(q.x,q.y),0.);}
 // a region at o: loops, then (n, at, box) per loop; holes cut the outline.
 // Well clear of the outline's box, the box distance is a safe step (the margin
 // keeps a ray from ever "landing" on the box itself); a hole whose box cannot
 // change the answer is skipped.
-float region(vec2 p,int o,int base){int loops=int(D(o));
-  float bd=bx2(p,o+3),m=.02*length(vec2(D(o+5)-D(o+3),D(o+6)-D(o+4)))+1e-3;
+float region(vec2 p,int o,int base){int loops=int(sdD(o));
+  float bd=bx2(p,o+3),m=.02*length(vec2(sdD(o+5)-sdD(o+3),sdD(o+6)-sdD(o+4)))+1e-3;
   if(bd>m)return bd;
-  float d=poly(p,base+int(D(o+2)),int(D(o+1)));
-  for(int k=1;k<loops;k++){int q=o+1+6*k;float hb=bx2(p,q+2);if(hb>0.&&-hb<=d)continue;d=max(d,-poly(p,base+int(D(q+1)),int(D(q))));}
+  float d=poly(p,base+int(sdD(o+2)),int(sdD(o+1)));
+  for(int k=1;k<loops;k++){int q=o+1+6*k;float hb=bx2(p,q+2);if(hb>0.&&-hb<=d)continue;d=max(d,-poly(p,base+int(sdD(q+1)),int(sdD(q))));}
   return d;}
+// an extrusion from z=0 to h of a 2D distance d2, its rim with the nearer cap
+// filleted or chamfered by the edge block at e: [kind, size] top, then bottom
+float capSd(float d2,float z,float h,int e){bool top=z>h*.5;float dz=top?z-h:-z;
+  float k=top?sdD(e):sdD(e+2),r=min(top?sdD(e+1):sdD(e+3),h*.5);
+  if(k>1.5)return max(max(d2,dz),(d2+dz+r)*.70710678);
+  vec2 w=vec2(d2,dz)+r*k;return min(max(w.x,w.y),0.)+length(max(w,0.))-r*k;}
 float leafSd(int type,vec3 p,int o,int base){
-  if(type==1){vec3 s=vec3(D(o),D(o+1),D(o+2))*.5;return boxSd(abs(p-s)-s);}
-  if(type==2){float r=D(o),h=D(o+1);vec2 d=vec2(length(p.xy)-r,abs(p.z-h*.5)-h*.5);return min(max(d.x,d.y),0.)+length(max(d,0.));}
-  if(type==3){float r1=D(o),r2=D(o+1),hh=D(o+2)*.5;vec2 q=vec2(length(p.xy),p.z-hh);vec2 k1=vec2(r2,hh),k2=vec2(r2-r1,2.*hh);
+  if(type==1){vec3 s=vec3(sdD(o),sdD(o+1),sdD(o+2))*.5;vec2 q=abs(p.xy-s.xy)-s.xy;float k=sdD(o+7),r=min(sdD(o+8),min(s.x,s.y));float d2;
+    if(k>1.5)d2=max(max(q.x,q.y),(q.x+q.y+r)*.70710678);else{q+=r*k;d2=length(max(q,0.))+min(max(q.x,q.y),0.)-r*k;}
+    return capSd(d2,p.z,sdD(o+2),o+3);}
+  if(type==2){return capSd(length(p.xy)-sdD(o),p.z,sdD(o+1),o+2);}
+  if(type==3){float r1=sdD(o),r2=sdD(o+1),hh=sdD(o+2)*.5;vec2 q=vec2(length(p.xy),p.z-hh);vec2 k1=vec2(r2,hh),k2=vec2(r2-r1,2.*hh);
     vec2 ca=vec2(q.x-min(q.x,q.y<0.?r1:r2),abs(q.y)-hh);vec2 cb=q-k1+k2*clamp(dot(k1-q,k2)/dot(k2,k2),0.,1.);
     float s=(cb.x<0.&&ca.y<0.)?-1.:1.;return s*sqrt(min(dot(ca,ca),dot(cb,cb)));}
-  if(type==4)return length(p)-D(o);
-  if(type==5){vec2 q=vec2(length(p.xy)-D(o),p.z);return length(q)-D(o+1);}
-  if(type==6){float h=D(o);float d2=region(p.xy,o+1,base);vec2 w=vec2(d2,abs(p.z-h*.5)-h*.5);return min(max(w.x,w.y),0.)+length(max(w,0.));}
-  if(type==7){float d=region(vec2(length(p.xy),p.z),o+3,base);int m=int(D(o));
-    if(m==0)return d;float wc=dot(p.xy,vec2(D(o+1),D(o+2)));return max(d,m==1?max(-p.y,wc):min(-p.y,wc));}
-  if(type==8){int n=int(D(o));float d=-1e9;for(int i=0;i<n;i++){int k=o+1+4*i;d=max(d,dot(p,vec3(D(k),D(k+1),D(k+2)))+D(k+3));}return d;}
+  if(type==4)return length(p)-sdD(o);
+  if(type==5){vec2 q=vec2(length(p.xy)-sdD(o),p.z);return length(q)-sdD(o+1);}
+  if(type==6){return capSd(region(p.xy,o+7,base),p.z,sdD(o),o+1);}
+  if(type==7){float d=region(vec2(length(p.xy),p.z),o+3,base);int m=int(sdD(o));
+    if(m==0)return d;float wc=dot(p.xy,vec2(sdD(o+1),sdD(o+2)));return max(d,m==1?max(-p.y,wc):min(-p.y,wc));}
+  if(type==8){int n=int(sdD(o));float d=-1e9;for(int i=0;i<n;i++){int k=o+1+4*i;d=max(d,dot(p,vec3(sdD(k),sdD(k+1),sdD(k+2)))+sdD(k+3));}return d;}
   return 1e9;}
 float sdf(vec3 p){
   float st[${SDF_STACK}];int sp=0;int base=uCount*4;
   for(int pc=0;pc<uCount;pc++){
-    int i4=pc*4;int op=int(D(i4));
-    if(op==1){int t=int(D(i4+1)),o=base+int(D(i4+2)),x=int(D(i4+3));vec3 q=p;float f=1.;
-      if(x>=0){int b=base+x;vec4 h=vec4(p,1.);q=vec3(dot(h,vec4(D(b),D(b+1),D(b+2),D(b+3))),dot(h,vec4(D(b+4),D(b+5),D(b+6),D(b+7))),dot(h,vec4(D(b+8),D(b+9),D(b+10),D(b+11))));f=D(b+12);}
+    int i4=pc*4;int op=int(sdD(i4));
+    if(op==1){int t=int(sdD(i4+1)),o=base+int(sdD(i4+2)),x=int(sdD(i4+3));vec3 q=p;float f=1.;
+      if(x>=0){int b=base+x;vec4 h=vec4(p,1.);q=vec3(dot(h,vec4(sdD(b),sdD(b+1),sdD(b+2),sdD(b+3))),dot(h,vec4(sdD(b+4),sdD(b+5),sdD(b+6),sdD(b+7))),dot(h,vec4(sdD(b+8),sdD(b+9),sdD(b+10),sdD(b+11))));f=sdD(b+12);}
       st[sp]=leafSd(t,q,o,base)*f;sp++;}
-    else if(op==5){int b=base+int(D(i4+1));vec3 lo=vec3(D(b),D(b+1),D(b+2)),hi=vec3(D(b+3),D(b+4),D(b+5));
+    else if(op==5){int b=base+int(sdD(i4+1));vec3 lo=vec3(sdD(b),sdD(b+1),sdD(b+2)),hi=vec3(sdD(b+3),sdD(b+4),sdD(b+5));
       float bd=boxSd(abs(p-(lo+hi)*.5)-(hi-lo)*.5);float top=st[sp-1];
-      if(D(i4+2)<.5?bd>=top:bd>=abs(top))pc+=int(D(i4+3));}
+      if(sdD(i4+2)<.5?bd>=top:bd>=abs(top))pc+=int(sdD(i4+3));}
     else{sp--;float b=st[sp],a=st[sp-1];st[sp-1]=op==2?min(a,b):op==3?max(a,-b):max(a,b);}
   }
   return sp>0?st[0]:1e9;}
 `;
 
 // ----------------------------------------------------------------- helpers
+
+const NO_EDGES = [0, 0, 0, 0, 0, 0];
+
+function loopSegs(l) {
+  const out = [];
+  const line = (a, b) => { if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 1e-9) out.push([0, a[0], a[1], b[0], b[1], 0, 0, 0]); };
+  if (Array.isArray(l.segs) && l.segs.length) {
+    for (const sg of l.segs) {
+      const [a, b] = sg.p;
+      if (sg.t === "line") line(a, b);
+      else if (sg.t === "arc") out.push([1, a[0], a[1], b[0], b[1], sg.c[0], sg.c[1], sweepOf(sg)]);
+      else if (sg.t === "circle") out.push([2, 0, 0, 0, 0, sg.c[0], sg.c[1], Math.hypot(a[0] - sg.c[0], a[1] - sg.c[1])]);
+      else if (sg.t === "bezier") {
+        const [p0, p1, p2, p3] = sg.p;
+        let prev = p0;
+        for (let k = 1; k <= 12; k++) {
+          const t = k / 12, u = 1 - t;
+          const q = [0, 1].map((j) => u * u * u * p0[j] + 3 * u * u * t * p1[j] + 3 * u * t * t * p2[j] + t * t * t * p3[j]);
+          line(prev, q); prev = q;
+        }
+      } else throw new Unsupported(`outline piece ${sg.t}`);
+    }
+  } else {
+    const pts = thinLoop(l.pts);
+    for (let i = 0; i < pts.length; i++) line(pts[i], pts[(i + 1) % pts.length]);
+  }
+  if (!out.length) throw new Unsupported("outline");
+  return out;
+}
+
+// signed sweep of an arc, radians: + counter-clockwise (as src/dsl.js)
+function sweepOf(sg) {
+  const [a, b] = sg.p, c = sg.c;
+  const a0 = Math.atan2(a[1] - c[1], a[0] - c[0]), a1 = Math.atan2(b[1] - c[1], b[0] - c[0]);
+  const ccw = (((a1 - a0) % (2 * Math.PI)) + 2 * Math.PI) % (2 * Math.PI) || 2 * Math.PI;
+  return sg.cw ? ccw - 2 * Math.PI : ccw;
+}
 
 // Douglas-Peucker on a closed loop: drop points while the outline moves less
 // than tol (a hair of its size), tightening no further than 96 points' worth.

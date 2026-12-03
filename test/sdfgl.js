@@ -18,17 +18,37 @@ function vm(r, p, { skip = true } = {}) {
   const D = r.data, base = r.count * 4;
   const len = (...v) => Math.hypot(...v);
   const boxSd = (q) => len(Math.max(q[0], 0), Math.max(q[1], 0), Math.max(q[2], 0)) + Math.min(Math.max(q[0], q[1], q[2]), 0);
+  const cr2 = (ax, ay, bx, by) => ax * by - ay * bx;
   const poly = (px, py, o, n) => {
-    let d = (px - D[o]) ** 2 + (py - D[o + 1]) ** 2, s = 1;
-    for (let i = 0, j = n - 1; i < n; j = i, i++) {
-      const vix = D[o + 2 * i], viy = D[o + 2 * i + 1], vjx = D[o + 2 * j], vjy = D[o + 2 * j + 1];
-      const ex = vjx - vix, ey = vjy - viy, wx = px - vix, wy = py - viy;
-      const t = Math.min(Math.max((wx * ex + wy * ey) / Math.max(ex * ex + ey * ey, 1e-12), 0), 1);
-      d = Math.min(d, (wx - ex * t) ** 2 + (wy - ey * t) ** 2);
-      const c = [py >= viy, py < vjy, ex * wy > ey * wx];
-      if (c.every(Boolean) || c.every((x) => !x)) s = -s;
+    let d = 1e20, inside = false;
+    for (let i = 0; i < n; i++) {
+      const k = o + 8 * i, t = D[k];
+      const A = [D[k + 1], D[k + 2]], B = [D[k + 3], D[k + 4]], C = [D[k + 5], D[k + 6]], sw = D[k + 7];
+      if (t === 2) { const l = Math.hypot(px - C[0], py - C[1]); d = Math.min(d, Math.abs(l - sw)); if (l < sw) inside = !inside; continue; }
+      if ((A[1] > py) !== (B[1] > py) && px < A[0] + (py - A[1]) * (B[0] - A[0]) / (B[1] - A[1])) inside = !inside;
+      if (t === 0) {
+        const ex = B[0] - A[0], ey = B[1] - A[1], wx = px - A[0], wy = py - A[1];
+        const tt = Math.min(Math.max((wx * ex + wy * ey) / Math.max(ex * ex + ey * ey, 1e-12), 0), 1);
+        d = Math.min(d, Math.hypot(wx - ex * tt, wy - ey * tt)); continue;
+      }
+      const a = [A[0] - C[0], A[1] - C[1]], v = [px - C[0], py - C[1]];
+      const r = Math.hypot(...a), l = Math.hypot(...v);
+      let ang = Math.atan2(cr2(...a, ...v), a[0] * v[0] + a[1] * v[1]);
+      if (sw < 0) ang = -ang; if (ang < 0) ang += 2 * Math.PI;
+      d = Math.min(d, ang <= Math.abs(sw) ? Math.abs(l - r) : Math.min(Math.hypot(px - A[0], py - A[1]), Math.hypot(px - B[0], py - B[1])));
+      if (l < r) {
+        const h = sw / 2, M = [C[0] + a[0] * Math.cos(h) - a[1] * Math.sin(h), C[1] + a[0] * Math.sin(h) + a[1] * Math.cos(h)];
+        if (cr2(B[0] - A[0], B[1] - A[1], M[0] - A[0], M[1] - A[1]) * cr2(B[0] - A[0], B[1] - A[1], px - A[0], py - A[1]) > 0) inside = !inside;
+      }
     }
-    return s * Math.sqrt(d);
+    return inside ? -d : d;
+  };
+  const capSd = (d2, z, h, e) => {
+    const top = z > h / 2, dz = top ? z - h : -z;
+    const k = top ? D[e] : D[e + 2], r = Math.min(top ? D[e + 1] : D[e + 3], h / 2);
+    if (k > 1.5) return Math.max(Math.max(d2, dz), (d2 + dz + r) * Math.SQRT1_2);
+    const w = [d2 + r * k, dz + r * k];
+    return Math.min(Math.max(...w), 0) + Math.hypot(Math.max(w[0], 0), Math.max(w[1], 0)) - r * k;
   };
   const bx2 = (px, py, k) => {
     const qx = Math.abs(px - (D[k] + D[k + 2]) / 2) - (D[k + 2] - D[k]) / 2, qy = Math.abs(py - (D[k + 1] + D[k + 3]) / 2) - (D[k + 3] - D[k + 1]) / 2;
@@ -47,8 +67,16 @@ function vm(r, p, { skip = true } = {}) {
     return d;
   };
   const leafSd = (t, [x, y, z], o) => {
-    if (t === 1) { const s = [D[o] / 2, D[o + 1] / 2, D[o + 2] / 2]; return boxSd([Math.abs(x - s[0]) - s[0], Math.abs(y - s[1]) - s[1], Math.abs(z - s[2]) - s[2]]); }
-    if (t === 2) { const r0 = D[o], h = D[o + 1]; const dx = len(x, y) - r0, dz = Math.abs(z - h / 2) - h / 2; return Math.min(Math.max(dx, dz), 0) + len(Math.max(dx, 0), Math.max(dz, 0)); }
+    if (t === 1) {
+      const s = [D[o] / 2, D[o + 1] / 2, D[o + 2] / 2];
+      let q = [Math.abs(x - s[0]) - s[0], Math.abs(y - s[1]) - s[1]];
+      const k = D[o + 7], r = Math.min(D[o + 8], s[0], s[1]);
+      let d2;
+      if (k > 1.5) d2 = Math.max(Math.max(...q), (q[0] + q[1] + r) * Math.SQRT1_2);
+      else { q = q.map((v) => v + r * k); d2 = len(Math.max(q[0], 0), Math.max(q[1], 0)) + Math.min(Math.max(...q), 0) - r * k; }
+      return capSd(d2, z, D[o + 2], o + 3);
+    }
+    if (t === 2) return capSd(len(x, y) - D[o], z, D[o + 1], o + 2);
     if (t === 3) {
       const r1 = D[o], r2 = D[o + 1], hh = D[o + 2] / 2; const qx = len(x, y), qy = z - hh;
       const k1 = [r2, hh], k2 = [r2 - r1, 2 * hh];
@@ -60,7 +88,7 @@ function vm(r, p, { skip = true } = {}) {
     }
     if (t === 4) return len(x, y, z) - D[o];
     if (t === 5) return len(len(x, y) - D[o], z) - D[o + 1];
-    if (t === 6) { const h = D[o]; const d2 = region(x, y, o + 1); const w = [d2, Math.abs(z - h / 2) - h / 2]; return Math.min(Math.max(...w), 0) + len(Math.max(w[0], 0), Math.max(w[1], 0)); }
+    if (t === 6) return capSd(region(x, y, o + 7), z, D[o], o + 1);
     if (t === 7) {
       const d = region(len(x, y), z, o + 3); const m = D[o];
       if (m === 0) return d;
@@ -142,6 +170,24 @@ check("revolve 180: kept side in, other side out", sd(half, [0, 7, 2]) < 0 && sd
   let seed = 3; const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647);
   for (let k = 0; k < 3000; k++) { const p = [rnd() * 80 - 40, rnd() * 80 - 40, rnd() * 6 - 2]; if (Math.sign(vm(r, p)) !== Math.sign(vm(r, p, { skip: false }))) bad++; }
   check("outline box skips agree with no skips", bad === 0, `${bad} disagree`);
+}
+
+// true arcs and edge rounding
+{
+  const pill = dsl.linearExtrude({ h: 4 }, dsl.path2d([0, -5], [20, -5], dsl.arcTo([20, 5], { r: 5 }), [0, 5], dsl.arcTo([0, -5], { r: 5 })));
+  const r = shapeToSdf(pill);
+  check("arc: distance off a round end is exact", near(vm(r, [28, 0, 2]), 3, 1e-4) && near(vm(r, [20 + 5 * Math.SQRT1_2 + 1, 5 * Math.SQRT1_2 + 1, 2]), Math.SQRT2, 1e-4));
+  check("arc: just inside the curve is inside (the bulge flips the chord's call)", vm(r, [24.95, 0, 2]) < 0 && vm(r, [25.05, 0, 2]) > 0);
+  const notch = dsl.linearExtrude({ h: 4 }, dsl.path2d([0, 0], [20, 0], [20, 20], [15, 20], dsl.arcTo([5, 20], { r: 5, cw: true }), [0, 20]));
+  const rn = shapeToSdf(notch);
+  check("arc bent inward: the scoop is outside, the wall beside it inside", vm(rn, [10, 17, 2]) > 0 && vm(rn, [10, 13, 2]) < 0, `${vm(rn, [10, 17, 2])} ${vm(rn, [10, 13, 2])}`);
+  const box = dsl.fillet({ r: 3, edges: "z" }, dsl.cube([20, 20, 10]));
+  check("box fillet z: the corner is rounded", near(vm(shapeToSdf(box), [20, 20, 5]), 3 * Math.SQRT2 - 3, 1e-4));
+  const cyl = dsl.fillet({ r: 2, edges: "top" }, dsl.cylinder({ r: 10, h: 10 }));
+  const rc = shapeToSdf(cyl);
+  check("cylinder fillet top: top rim rounded, bottom rim sharp", near(vm(rc, [10, 0, 10]), 2 * Math.SQRT2 - 2, 1e-4) && near(vm(rc, [10, 0, 0]), 0, 1e-4));
+  const ch = dsl.chamfer({ d: 1, edges: "top" }, dsl.linearExtrude({ h: 5 }, dsl.polygon([[0, 0], [10, 0], [10, 10], [0, 10]])));
+  check("extrude chamfer top: the corner is cut", vm(shapeToSdf(ch), [9.8, 5, 4.8]) > 0 && vm(shapeToSdf(ch), [9, 5, 4.5]) < 0);
 }
 
 // hull
