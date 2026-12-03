@@ -4,17 +4,104 @@ version = 4
 
 [[package]]
 name = "BREP_RANSAC"
-version = "0.1.5"
-source = "git+https://github.com/mmiscool/next.BREP.io_RUST_BREP_KERNEL?rev=4661b90d764a7b58c2ddba18a048f80e51463221#4661b90d764a7b58c2ddba18a048f80e51463221"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2403f1df7e02cd5e6da76624ae3a61f27305a3970e09e89050dee8e5b2cd883c"
 dependencies = [
  "serde",
  "web-time",
 ]
 
 [[package]]
-name = "BREP_kernel"
-version = "0.11.0"
-source = "git+https://github.com/mmiscool/next.BREP.io_RUST_BREP_KERNEL?rev=4661b90d764a7b58c2ddba18a048f80e51463221#4661b90d764a7b58c2ddba18a048f80e51463221"
+name = "BREP_blend"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4be7ad734718078596a7663dab85ffffaa04fdcd08a6388ac66a50a8a21e95e6"
+dependencies = [
+ "BREP_RANSAC",
+ "BREP_boolean",
+ "BREP_construction",
+ "BREP_geometry",
+ "BREP_surface_offset",
+ "BREP_topology",
+ "rayon",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "spade",
+ "wasm-bindgen",
+ "web-time",
+]
+
+[[package]]
+name = "BREP_boolean"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "184ef29b3ff34255fd07af33aabe1463d3ae87588460c34214be3cd71e966743"
+dependencies = [
+ "BREP_RANSAC",
+ "BREP_geometry",
+ "BREP_topology",
+ "rayon",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "spade",
+ "wasm-bindgen",
+ "web-time",
+]
+
+[[package]]
+name = "BREP_construction"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32141d7b6ededdc44f3d359ce8815cc6dc5db1023c6f55d7fcb02ffe20e6647a"
+dependencies = [
+ "BREP_RANSAC",
+ "BREP_boolean",
+ "BREP_geometry",
+ "BREP_topology",
+ "rayon",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "spade",
+ "wasm-bindgen",
+ "web-time",
+]
+
+[[package]]
+name = "BREP_direct_edit"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2466d5efa2ba1245dbd3ebe07480f5528e8b8ee8948ecd26810b608ac2a05a00"
+dependencies = [
+ "BREP_RANSAC",
+ "BREP_blend",
+ "BREP_boolean",
+ "BREP_construction",
+ "BREP_geometry",
+ "BREP_offset",
+ "BREP_surface_offset",
+ "BREP_topology",
+ "rayon",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "spade",
+ "wasm-bindgen",
+ "web-time",
+]
+
+[[package]]
+name = "BREP_geometry"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c83ef017739ab06898b727b562b5e540662e367bd8b72747c506c473e2f386b7"
 dependencies = [
  "BREP_RANSAC",
  "rayon",
@@ -28,13 +115,119 @@ dependencies = [
 ]
 
 [[package]]
+name = "BREP_kernel"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "02beaddc654738758bf3687fe4812217a61bd175bbc49574b86dfc6e1b0aeaf8"
+dependencies = [
+ "BREP_RANSAC",
+ "BREP_blend",
+ "BREP_boolean",
+ "BREP_construction",
+ "BREP_direct_edit",
+ "BREP_geometry",
+ "BREP_offset",
+ "BREP_solvers",
+ "BREP_surface_offset",
+ "BREP_topology",
+ "rayon",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "spade",
+ "wasm-bindgen",
+ "web-time",
+]
+
+[[package]]
+name = "BREP_offset"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ac5b4d1837608825794fe3749ad46c567527c8b5787d759cc3100153d1b371d"
+dependencies = [
+ "BREP_RANSAC",
+ "BREP_blend",
+ "BREP_boolean",
+ "BREP_construction",
+ "BREP_geometry",
+ "BREP_surface_offset",
+ "BREP_topology",
+ "rayon",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "spade",
+ "wasm-bindgen",
+ "web-time",
+]
+
+[[package]]
 name = "BREP_reconstruction"
-version = "0.8.0"
-source = "git+https://github.com/mmiscool/next.BREP.io_RUST_BREP_KERNEL?rev=4661b90d764a7b58c2ddba18a048f80e51463221#4661b90d764a7b58c2ddba18a048f80e51463221"
+version = "0.32.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d3ec34d41a79762e72f712e881d46a3e852520a2727e0bb2890b3e4dac97446"
 dependencies = [
  "BREP_RANSAC",
  "BREP_kernel",
  "serde",
+ "web-time",
+]
+
+[[package]]
+name = "BREP_solvers"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "73f4b69faaf2f83ff066ccb7cbae96fb39ed7ccc2fd65317f724efc3323fed9a"
+dependencies = [
+ "BREP_RANSAC",
+ "BREP_geometry",
+ "BREP_topology",
+ "rayon",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "spade",
+ "wasm-bindgen",
+ "web-time",
+]
+
+[[package]]
+name = "BREP_surface_offset"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63c0724354e5b115735ddc26efc08c6fe83f133fc4d220eeba08b667a3607c73"
+dependencies = [
+ "BREP_RANSAC",
+ "BREP_geometry",
+ "BREP_topology",
+ "rayon",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "spade",
+ "wasm-bindgen",
+ "web-time",
+]
+
+[[package]]
+name = "BREP_topology"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "246741e8b9854d1440e7f79085fe2eb9b572c5b0af1dbc9e865d9328f40d54ee"
+dependencies = [
+ "BREP_RANSAC",
+ "BREP_geometry",
+ "rayon",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "spade",
+ "wasm-bindgen",
  "web-time",
 ]
 
@@ -67,7 +260,7 @@ checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
 name = "brepcode_native"
-version = "0.11.0-brepcode.1"
+version = "0.35.0-brepcode.1"
 dependencies = [
  "BREP_kernel",
  "BREP_reconstruction",

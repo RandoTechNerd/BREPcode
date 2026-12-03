@@ -3015,9 +3015,9 @@ export function parameter_point_in_face_json(request_json) {
 }
 
 /**
- * The current library in the `partsLibrary` block shape — what SAVE must
- * serialize into the document (never the loaded block: this copy carries
- * healed snapshots, refreshes, and GC).
+ * The current library in the `partsLibrary` block shape — what
+ * SAVE must serialize into the document (never the loaded block: this copy
+ * carries healed snapshots, refreshes, and GC).
  * @returns {string}
  */
 export function parts_library_json() {
@@ -3769,7 +3769,8 @@ export function split_solid_by_face_surface_json(request_json) {
 /**
  * Cut a solid by a plane (Golovanov §6.4). Returns `{ "below": <solid>,
  * "above": <solid> }` — the −n and +n pieces of the split. Errors with
- * "plane does not intersect the solid" when the plane misses the body.
+ * "plane does not intersect the solid" when the plane misses the body, and
+ * with the boolean's own refusal when the cut fails.
  * @param {string} request_json
  * @returns {string}
  */
@@ -4368,7 +4369,7 @@ function __wbg_get_imports() {
         __wbg___wbindgen_throw_4c88d8bf264fd984: function(arg0, arg1) {
             throw new Error(getStringFromWasm0(arg0, arg1));
         },
-        __wbg_error_94aebed9c253fd63: function(arg0, arg1) {
+        __wbg_error_f01f905f59d4ecdd: function(arg0, arg1) {
             let deferred0_0;
             let deferred0_1;
             try {
@@ -4379,7 +4380,7 @@ function __wbg_get_imports() {
                 wasm.__wbindgen_free(deferred0_0, deferred0_1, 1);
             }
         },
-        __wbg_new_2e82cff2e3c1a947: function() {
+        __wbg_new_f4a595cba4eccc63: function() {
             const ret = new Error();
             return ret;
         },
@@ -4391,7 +4392,7 @@ function __wbg_get_imports() {
             const ret = arg0.performance;
             return ret;
         },
-        __wbg_stack_e3a6ca9ae3f870ab: function(arg0, arg1) {
+        __wbg_stack_f109a2bf8f968369: function(arg0, arg1) {
             const ret = arg1.stack;
             const ptr1 = passStringToWasm0(ret, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len1 = WASM_VECTOR_LEN;
