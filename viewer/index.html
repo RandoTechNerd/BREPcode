@@ -12498,6 +12498,7 @@ ${c.after}`;
         unit.className = "prm-unit";
         unit.textContent = p.unit || "";
 
+        slider.addEventListener("pointerdown", dialDragStart);
         slider.addEventListener("input", () => {
           num.value = P.formatNumber(slider.value);
           setParam(p.name, +slider.value);
@@ -13993,6 +13994,58 @@ ${joined}${SITE_TAIL}`), joined);
     // exploded view re-read the model): returns a function that unhooks it
     const builtEvery = new Set();
     const onBuilt = (fn) => { builtEvery.add(fn); return () => builtEvery.delete(fn); };
+
+    // ---------------------------------------------------- instant dial preview
+    // While a slider is dragged the kernel waits: the same shape tree becomes a
+    // small distance-field program (src/sdfgl.js) that one GPU shader
+    // ray-marches every frame (viewer/sdfpreview.js), so the model follows the
+    // dial live, about 1 ms of JS and one texture upload per tick. On
+    // release one exact build runs and replaces the preview when it lands.
+    // A tree with no distance field (imports, textures, tubes) builds the old
+    // way. ?sdfpreview=0 turns it off.
+    const SDF_PREVIEW_ON = new URLSearchParams(location.search).get("sdfpreview") !== "0";
+    let dialDragging = false, lastRebuildText = null, sdfPv = null, sdfMods = null, sdfModsSync = null, sdfLast = null;
+    async function sdfModules() {
+      sdfMods ??= Promise.all([import("../src/sdfgl.js"), import("./sdfpreview.js")]).then(([g, v]) => {
+        sdfPv = v.createSdfPreview({ THREE, scene, camera, renderer, modelGroup, wake,
+          hideGroups: () => [outlineGroup, highlightGroup, emphasisGroup, handleGroup, dimsGroup] });
+        sdfPv.warm();                  // the one shader compile, long before the first drag
+        sdfModsSync = g;
+        return g;
+      });
+      return sdfMods;
+    }
+    if (SDF_PREVIEW_ON) setTimeout(() => sdfModules().catch(() => {}), 1500);   // warm, off the first paint
+    // true when the preview is on screen for the code as it is now
+    function sdfPreviewNow() {
+      if (!SDF_PREVIEW_ON || !sdfPv || !sdfModsSync) return false;
+      const t0 = performance.now();
+      let src = stripFences(code.value.trim());
+      if (!exact.checked) src = autoFix(src).code;
+      let r;
+      try { r = sdfModsSync.shapeToSdf(evaluate(src)); } catch (e) { r = { ok: false, reason: String(e?.message || e) }; }
+      sdfLast = { ...r, ms: performance.now() - t0, data: undefined };
+      if (!r.ok) { sdfPv.hide(); return false; }
+      return sdfPv.show(r);
+    }
+    function dialDragStart() {
+      if (!SDF_PREVIEW_ON) return;
+      dialDragging = true;
+      sdfModules().catch(() => { dialDragging = false; });
+    }
+    function dialDragEnd() {
+      if (!dialDragging) return;
+      dialDragging = false;
+      // the exact model, now: no debounce, the dial has stopped
+      if (sdfPv?.active) scheduleBuild(true);
+    }
+    window.addEventListener("pointerup", dialDragEnd);
+    window.addEventListener("pointercancel", dialDragEnd);
+    onBuilt((ok) => {
+      // hand back to the exact model once the build of THIS text lands (or fails, so its error shows)
+      if (sdfPv?.active && !dialDragging && lastRebuildText === code.value) sdfPv.hide();
+    });
+    window.__brepSdfPreview = () => ({ on: SDF_PREVIEW_ON, active: !!sdfPv?.active, dragging: dialDragging, warmMs: sdfPv?.warmMs ?? null, last: sdfLast });
     // `ok` says whether a model actually reached the plate.
     //
     // It matters because the failure paths below call this too — they have to,
@@ -14369,6 +14422,7 @@ ${joined}${SITE_TAIL}`), joined);
 
       const mine = ++token;
       const t0 = performance.now();
+      lastRebuildText = code.value;    // the dial preview hands over when this text's build lands
 
       // a sketch() with a named dim must be solved before it is built: wait
       // for the solver the first time (it comes with the kernel)
@@ -19130,7 +19184,9 @@ ${joined}${SITE_TAIL}`), joined);
       // than when the rebuild lands seconds later — until then the dot would
       // be promising a blueprint of a model the user has already changed.
       paintBlueprintBtn();
-      scheduleBuild(paramWriting);
+      // a dial being dragged previews on the GPU and holds the kernel until release
+      if (!(paramWriting && dialDragging && sdfPreviewNow())) scheduleBuild(paramWriting);
+      else { clearTimeout(timer); setStatus("", "live preview — release to build exact"); }
       // The dials follow the text, whoever typed it — including us. Guarded
       // inside refreshParams so our own slider write cannot re-render the
       // slider being dragged, and debounced because reading the parameters out

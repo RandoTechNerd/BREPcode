@@ -127,6 +127,8 @@ const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "c
   "shave.js", "stagefit.js", "logbook.js", "webmcp.js",
   // FizzCore bubble infill + the drop menu, loaded on first drop / toolbox use
   "fizz.js",
+  // the instant dial preview's GPU ray-marcher (src/sdfgl.js rides along with src/)
+  "sdfpreview.js",
   // the first-visit welcome and the ?tool= link cards
   "welcome.js",
   // the quick door (/make): one question over the loading cube
