@@ -10,8 +10,9 @@
 // writes carries the finished squares (pictureqr({ grid })), so building it
 // later needs neither the picture nor this file.
 
-import { createArtQR } from "./vendor/pictoqr/art/create.js";
-import { packGrid } from "./codes.js";
+import { createArtQR, KIND } from "./vendor/pictoqr/art/create.js";
+import { rgbToOklab, oklabToRgb, clampLightness, kmeans, toHex } from "./vendor/pictoqr/art/color.js";
+import { packGrid, packTones } from "./codes.js";
 
 const NOISE = [
   ["light", "Light", "sparse around the picture, so it stands out"],
@@ -59,16 +60,42 @@ async function imageToRGBA(file, max = 512) {
   } finally { URL.revokeObjectURL(url); }
 }
 
-// The code as black and white pixels with a quiet zone, for the preview and
-// for reading it back.
-function paint(cv, r, scale = 8) {
+// Colours for the print, the way pictoqr's "picture" look picks them: the
+// dark squares inside the picture take its colours, held dark enough to read
+// (Oklab lightness <= 0.35) and grouped into a few filaments by k-means; the
+// finder, timing and other dark squares stay the main dark colour, and the
+// plate is the light colour. Returns { palette: [hex], tones: Uint8Array }
+// with tones[i] an index into palette for every square.
+const DARK_MAX_L = 0.35;
+export function printColours(r, { mode = "mono", dark = "#111111", light = "#f2f2f2", filaments = 3 } = {}) {
+  const n = r.size * r.size, tones = new Uint8Array(n);
+  if (mode !== "picture" || !r.analysis?.rgb) return { palette: [dark], light, tones };
+  const A = r.analysis, ids = [], pts = [];
+  for (let i = 0; i < n; i++) {
+    if (!r.modules[i] || r.kind?.[i] !== KIND.data || A.figure[i] < 0.5) continue;
+    const rgb = clampLightness([A.rgb[i * 3], A.rgb[i * 3 + 1], A.rgb[i * 3 + 2]], 0, DARK_MAX_L);
+    ids.push(i); pts.push(rgbToOklab(rgb));
+  }
+  const k = Math.max(1, Math.min(7, filaments - 1));          // one filament is the main dark colour
+  if (!ids.length) return { palette: [dark], light, tones };
+  const { centers, assign } = kmeans(pts, pts.map(() => 1), Math.min(k, ids.length));
+  const palette = [dark, ...centers.map((c) => toHex(clampLightness(oklabToRgb(c), 0, DARK_MAX_L)))];
+  ids.forEach((i, m) => { tones[i] = 1 + assign[m]; });
+  return { palette, light, tones };
+}
+
+// The code as pixels with a quiet zone, in the print's colours, for the
+// preview and for reading it back.
+function paint(cv, r, colours = null, scale = 8) {
   const q = 4, n = r.size + 2 * q;
   cv.width = cv.height = n * scale;
   const c = cv.getContext("2d");
-  c.fillStyle = "#fff"; c.fillRect(0, 0, cv.width, cv.height);
-  c.fillStyle = "#000";
+  c.fillStyle = colours?.light || "#fff"; c.fillRect(0, 0, cv.width, cv.height);
   for (let y = 0; y < r.size; y++) for (let x = 0; x < r.size; x++) {
-    if (r.modules[y * r.size + x]) c.fillRect((x + q) * scale, (y + q) * scale, scale, scale);
+    const i = y * r.size + x;
+    if (!r.modules[i]) continue;
+    c.fillStyle = colours ? colours.palette[colours.tones[i]] || colours.palette[0] : "#000";
+    c.fillRect((x + q) * scale, (y + q) * scale, scale, scale);
   }
 }
 
@@ -146,6 +173,14 @@ export function openPictureQr(host = {}) {
         <div><label for="pq-rel">Squares raised (mm)</label><input id="pq-rel" type="number" min="0.2" max="5" step="0.1" value="0.8" /></div>
       </div>
       <label><input id="pq-inv" type="checkbox" /> Swap light and dark in the picture</label>
+      <label for="pq-col">Colours (each is its own filament)</label>
+      <select id="pq-col"><option value="mono">Two colours: dark squares on a light plate</option><option value="picture">Picture colours: the squares take the picture's colours</option></select>
+      <div class="pq-row">
+        <div><label for="pq-dark">Squares</label><input id="pq-dark" type="color" value="#111111" /></div>
+        <div><label for="pq-light">Plate</label><input id="pq-light" type="color" value="#f2f2f2" /></div>
+        <div id="pq-nf-box" hidden><label for="pq-nf">Filaments in all</label><select id="pq-nf"><option>3</option><option selected>4</option><option>5</option><option>6</option><option>8</option></select></div>
+      </div>
+      <button type="button" id="pq-frompic" style="margin-top:6px" disabled>Pick the two colours from the picture</button>
     </div>
     <div>
       <canvas id="pq-cv" width="8" height="8"></canvas>
@@ -210,6 +245,17 @@ export function openPictureQr(host = {}) {
   });
   const later = () => { clearTimeout(timer); timer = setTimeout(solve, 250); };
   for (const el of [text, $("#pq-noise"), $("#pq-inv")]) el.addEventListener(el === text ? "input" : "change", later);
+  // colours change the look, not the code: repaint and read it back again
+  const colourOpts = () => ({ mode: $("#pq-col").value, dark: $("#pq-dark").value, light: $("#pq-light").value, filaments: Number($("#pq-nf").value) || 4 });
+  const recolour = () => { $("#pq-nf-box").hidden = $("#pq-col").value !== "picture"; if (result) recheck(); };
+  for (const id of ["#pq-col", "#pq-dark", "#pq-light", "#pq-nf"]) $(id).addEventListener("input", recolour);
+  $("#pq-frompic").addEventListener("click", () => {
+    const p = result?.analysis?.palette;
+    if (!p) return;
+    $("#pq-dark").value = toHex(clampLightness(p.dark, 0, DARK_MAX_L));
+    $("#pq-light").value = toHex(p.light);
+    recolour();
+  });
   for (const el of [$("#pq-mod"), $("#pq-base"), $("#pq-rel")]) el.addEventListener("input", paintStat);
 
   function paintStat() {
@@ -239,7 +285,9 @@ export function openPictureQr(host = {}) {
       const r = createArtQR({ text: o.text, image, noise: $("#pq-noise").value, invert: $("#pq-inv").checked, ecl: "L" });
       if (my !== gen) return;
       result = { ...r, read: "checking" };
-      paint(cv, r);
+      $("#pq-frompic").disabled = !r.analysis?.palette;
+      result.colours = printColours(r, colourOpts());
+      paint(cv, r, result.colours);
       paintStat();
       $(".pq-plaque").disabled = $(".pq-stamp").disabled = true;
       const read = await readBack(cv, o.text);
@@ -256,12 +304,28 @@ export function openPictureQr(host = {}) {
     }
   }
 
+  // a new look from the same code: repaint in the colours and read it back
+  async function recheck() {
+    const my = ++gen, r = result;
+    r.colours = printColours(r, colourOpts());
+    paint(cv, r, r.colours);
+    r.read = "checking"; paintStat();
+    $(".pq-plaque").disabled = $(".pq-stamp").disabled = true;
+    const read = await readBack(cv, opts().text);
+    if (my !== gen) return;
+    r.read = read; paintStat();
+    $(".pq-plaque").disabled = $(".pq-stamp").disabled = !(read === "ok" || read === "unknown");
+  }
+
   const handOver = (fn) => {
     if (!fn) return;
     const o = opts();
     if (!o.text) return;
-    if (!result) { fn({ plain: true, text: o.text, module: o.module, base: o.base, relief: o.relief }); close(); return; }
-    fn({ text: o.text, size: result.size, grid: packGrid(result.modules, result.size), module: o.module, base: o.base, relief: o.relief });
+    if (!result) { fn({ plain: true, text: o.text, module: o.module, base: o.base, relief: o.relief, dark: $("#pq-dark").value, light: $("#pq-light").value }); close(); return; }
+    const col = result.colours || printColours(result, colourOpts());
+    const coloured = col.palette.length > 1;
+    fn({ text: o.text, size: result.size, grid: packGrid(result.modules, result.size), module: o.module, base: o.base, relief: o.relief,
+      dark: col.palette[0], light: col.light, ...(coloured ? { palette: col.palette, tones: packTones(col.tones, result.size) } : {}) });
     close();
   };
   $(".pq-plaque").addEventListener("click", () => handOver(host.onPlaque));

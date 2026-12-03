@@ -28,6 +28,38 @@ check("the maker loads on the click, never at startup", /import\("\.\/pictureqr\
 const B = readFileSync(new URL("../build-site.mjs", import.meta.url), "utf8");
 check("the site build ships the maker and its solver", /"pictureqr\.js"/.test(B) && /viewer\/vendor\/pictoqr/.test(B));
 check("the MIT licence travels with the solver", /MIT License/.test(readFileSync(new URL("../viewer/vendor/pictoqr/LICENSE", import.meta.url), "utf8")));
+// colours: picture colours come out as a few dark filaments, survive the trip
+// through the code, and become one colour per filament in the model
+{
+  const { printColours } = await import("../viewer/pictureqr.js");
+  const { packTones, unpackTones } = await import("../viewer/codes.js");
+  const { rgbToOklab } = await import("../viewer/vendor/pictoqr/art/color.js");
+  // a two-colour picture: a red ring and a blue dot on white
+  const P = new Uint8ClampedArray(W * W * 4);
+  for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
+    const d = Math.hypot(x - 64, y - 64), i = (y * W + x) * 4;
+    const [cr, cg, cb] = d < 12 ? [30, 60, 220] : d > 22 && d < 42 ? [220, 40, 40] : [255, 255, 255];
+    P[i] = cr; P[i + 1] = cg; P[i + 2] = cb; P[i + 3] = 255;
+  }
+  const rc = createArtQR({ text: "https://brepcode.com", image: { width: W, height: W, data: P } });
+  const col = printColours(rc, { mode: "picture", filaments: 4 });
+  check(`picture colours give the main dark plus picture filaments (${col.palette.join(" ")})`, col.palette.length >= 2 && col.palette.length <= 4);
+  const darkEnough = col.palette.every((h) => rgbToOklab([1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16)))[0] <= 0.351);
+  check("every square colour stays dark enough to scan", darkEnough);
+  const mono = printColours(rc, { mode: "mono", dark: "#202020" });
+  check("two-colour mode is one square colour", mono.palette.length === 1 && mono.palette[0] === "#202020");
+  const t = unpackTones(packTones(col.tones, rc.size), rc.size);
+  let same = true;
+  for (let y = 0; y < rc.size; y++) for (let x = 0; x < rc.size; x++) if (t[y][x] !== col.tones[y * rc.size + x]) same = false;
+  check("the colour per square survives the trip through the code", same);
+  const shape = makePictureQrOp()({ size: rc.size, grid: packGrid(rc.modules, rc.size), palette: col.palette, tones: packTones(col.tones, rc.size), baseColor: "#f2f2f2" });
+  const seen = new Set();
+  const walk = (n) => { if (!n || typeof n !== "object" || seen.has(n)) return; seen.add(n); for (const v of Object.values(n)) if (v && typeof v === "object") walk(v); };
+  walk(shape);
+  const colours = new Set([...seen].map((n) => n.color).filter((c) => typeof c === "string"));
+  check(`the model has one colour per filament plus the plate (${colours.size})`, colours.size === col.palette.length + 1);
+}
+
 // credit: the licence notice travels with the code, and the creator is named where it is used
 {
   const M = readFileSync(new URL("../viewer/pictureqr.js", import.meta.url), "utf8");

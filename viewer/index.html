@@ -18866,10 +18866,14 @@ ${joined}${SITE_TAIL}`), joined);
     // The Picture QR maker's finished code, waiting for the face click.
     let pendingPictureQr = null;
     // (no picture: a plain QR from the app's own engine, same sizes)
+    // Colours ride along as filament colours: color (the squares), baseColor
+    // (the plate), and for picture colours a palette plus a colour per square.
+    const qrColours = (o) => (o.dark ? `, color: "${o.dark}"` : "") + (o.light ? `, baseColor: "${o.light}"` : "");
     const pictureQrCall = (o, extra = "") => o.plain
-      ? `qrcode({ text: ${JSON.stringify(o.text)}, module: ${o.module}, base: ${o.base}, relief: ${o.relief}${extra} })`
-      : `pictureqr({ text: ${JSON.stringify(o.text)}, size: ${o.size}, module: ${o.module}, base: ${o.base}, relief: ${o.relief}${extra},
-    grid: "${o.grid}" })`;
+      ? `qrcode({ text: ${JSON.stringify(o.text)}, module: ${o.module}, base: ${o.base}, relief: ${o.relief}${qrColours(o)}${extra} })`
+      : `pictureqr({ text: ${JSON.stringify(o.text)}, size: ${o.size}, module: ${o.module}, base: ${o.base}, relief: ${o.relief}${qrColours(o)}${extra},`
+        + (o.palette ? `\n    palette: ${JSON.stringify(o.palette)},\n    tones: "${o.tones}",` : "")
+        + `\n    grid: "${o.grid}" })`;
     function pictureQrAtHit(expr, pt, rot) {
       const o = pendingPictureQr;
       setCodeArmed(false);
@@ -18904,7 +18908,8 @@ ${joined}${SITE_TAIL}`), joined);
             code.value = `// ${o.plain ? "QR code" : "Picture QR code"}: ${what}\n`
               + (o.plain ? "// Made in the Toolbox's Picture QR maker, with no picture.\n"
                 : "// Made in the Toolbox's Picture QR maker: picto-qr by @nejcar20 (github.com/nejcar20/picto-qr), MIT License.\n// The grid is the finished code.\n")
-              + "// Print the squares and the plate in two contrasting colours; scan it before a long print.\n"
+              + (o.palette ? `// ${o.palette.length + 1} filaments: each square colour and the plate print in their own (export a colour 3MF). Scan it before a long print.\n`
+                : "// Print the squares and the plate in two contrasting colours; scan it before a long print.\n")
               + pictureQrCall(o) + "\n";
             pushHistory();
             rebuild();
