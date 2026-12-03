@@ -5513,7 +5513,7 @@
     // what an AI is told when it asks for a lab feature with Developer mode off
     const labNote = (what, instead) => `${what} is a lab feature, on only in Developer mode (Settings > Developer mode). ${instead} If the user wants it, tell them to turn Developer mode on; do not turn it on yourself.`;
     import * as mgeom from "../src/measuregeom.js";
-    import { fromOpenSCAD, looksLikeOpenSCAD, getWarnings, setPolygonOffsetter } from "../src/openscad.js";
+    import { fromOpenSCAD, looksLikeOpenSCAD, getWarnings, getUnsupported, setPolygonOffsetter } from "../src/openscad.js";
     import { fromPython, looksLikePython } from "../src/py123d.js";
     // On-demand modules: the default shape never needs the curved-STEP kernel,
     // the image tracer, or the key-locker, so they load the first time you use
@@ -13798,6 +13798,11 @@ ${c.after}`;
     const SITE_TAIL = `\n//# sourceURL=${codemap.SITE_URL}`;
 
     let lastLang = "brepscript";
+    // What the last good build left out or only approximated (an OpenSCAD
+    // module the translator lacks, a call that made nothing, a library shim's
+    // ignored argument). Reported to an agent as get_state.unsupported with a
+    // "warn" status: a model missing a part must never read as a clean "ok".
+    let lastUnsupported = [];
     let autoReturned = false;   // set when evaluate() had to insert a missing `return`
     let autoGrouped = false;    // ...and it found SEVERAL bare shapes and grouped them
 
@@ -14312,6 +14317,7 @@ ${joined}${SITE_TAIL}`), joined);
     // null when there is none. See showCloseMap.
     let closeMapFor = null;
     async function rebuild() {
+      lastUnsupported = [];            // this build's own list replaces it once it lands
       dsl.beginFinishing?.();          // smoothSpot() requests are this run's, not a failed one's before it
       // The close map marks where ONE piece of code differs from the file. It
       // used to go only when someone typed in the editor, so a Design step, an
@@ -14778,6 +14784,10 @@ ${joined}${SITE_TAIL}`), joined);
         fireBuilt();
         logEvent("build", "ok", { ms: Math.round(lastBuildMs), solids: solids.length, tris,
           lang: lastLang || "brepcode", chars: code.value.length });
+        lastUnsupported = lastLang === "openscad" ? getUnsupported() : [];
+        if (lastUnsupported.length) {
+          lastGoodStatus += ` · ⚠ ${lastUnsupported.length} thing${lastUnsupported.length === 1 ? "" : "s"} not built as written (see the note)`;
+        }
         setStatus("ok", lastGoodStatus);
         blueprintStale();     // the drawing on hand is now of the previous model
 
@@ -14794,7 +14804,12 @@ ${joined}${SITE_TAIL}`), joined);
         // shapes written one after another look like a model to the person who
         // typed them, and only the returned one is built — so when we have just
         // rescued one of a pile, say what happened to the rest.
-        const loose = looseShapeCount(code.value);
+        //
+        // BREPcode only: the count reads JavaScript statements. On OpenSCAD it
+        // counted the body of a brace-less `module brim() translate(...) ...;`
+        // (and any line break inside a statement) as a loose shape, and told
+        // the user "the other 1 is ignored" about a model that was built whole.
+        const loose = transLang ? 0 : looseShapeCount(code.value);
         if (loose > 1 && !autoGrouped) {
           parts.push(`only the returned shape was built — the other ${loose - 1} `
             + `${loose === 2 ? "is" : "are"} ignored. Combine them with union(…) or group(…)`);
@@ -33957,7 +33972,10 @@ ${SC.describeSelectionContext(anchor)}` : "");
           code: code.value,
           name: modelName || "",
           devMode: isDev(),                           // Settings > Developer mode: the lab features (viewer/devmode.js LAB) on or off
-          status: { kind: status.className || "", text: statusText.textContent || "" },
+          // "warn" = it built, but something in the code was skipped or only
+          // approximated: unsupported says what. Treat it as not done.
+          status: { kind: status.className === "ok" && lastUnsupported.length ? "warn" : status.className || "", text: statusText.textContent || "" },
+          unsupported: status.className === "ok" ? lastUnsupported : [],
           built: !!lastSolids.length,
           size: modelSizeNow(),                       // [x,y,z] mm, or null
           params,

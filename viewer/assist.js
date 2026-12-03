@@ -328,6 +328,7 @@ export const DIALECTS = [
       "minkowski() { part(); sphere(r); } — the rounding form, translated to roundedGrow",
       "translate, rotate, scale, mirror",
       "union, difference, intersection",
+      "polyhedron(points, faces), built as a triangle-mesh solid (either winding)",
       "module and function definitions, children()",
       "for / if / let, list comprehensions, $fn",
       "a little BOSL2: cuboid (with rounding), prismoid, xcopies/ycopies/zcopies, grid_copies",
@@ -336,7 +337,7 @@ export const DIALECTS = [
     limits: [
       "rotate_extrude — only linear_extrude is wired",
       "text() — not wired into the DSL yet",
-      "minkowski with anything but a sphere; projection, surface, polyhedron",
+      "minkowski with anything but a sphere; projection, surface",
       "import(), multmatrix(), resize()",
     ],
     sample: `difference() {

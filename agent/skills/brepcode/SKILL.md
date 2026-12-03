@@ -191,7 +191,7 @@ const bracket = difference(
 return group(post, bracket);
 ```
 
-WHEN A BUILD FAILS: status.kind is "err" and status.text says why. Fix that line with edit_code and build again; never report a failed build as done.
+WHEN A BUILD FAILS: status.kind is "err" and status.text says why. Fix that line with edit_code and build again; never report a failed build as done. status.kind "warn" is a build that left something out (translated OpenSCAD: get_state.unsupported says what): treat it the same way.
     "x is not defined"                      that verb does not exist here. color -> colorize. circle -> circle2d. square -> polygon or cube. rotate_extrude -> revolve. roundedCuboid -> fillet({ r, edges: "z" }, cube(...)). offset -> draw the outline at its final size.
     "x is not a function"   a const of yours is named after the verb x, which took the word over: rename the const (slotCut, not slot).
     "Cannot access 'x' before initialization"   the same thing on one line: const tube = tube(...). Rename the const (bowdenTube).
