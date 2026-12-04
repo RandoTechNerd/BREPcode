@@ -161,8 +161,9 @@ console.log("\na build that FAILED is not the model arriving\n");
   // The success path passes no argument, so `ok` defaults to true. Matched
   // loosely across the lines between: the logbook writes its build entry in
   // that gap, and more may follow.
+  // (window 400 -> 600: the OpenSCAD "not built as written" note sits in the gap too)
   check("...and the success path still means success",
-    /\n        fireBuilt\(\);\n[\s\S]{0,400}?setStatus\("ok", lastGoodStatus\);/.test(html));
+    /\n        fireBuilt\(\);\n[\s\S]{0,600}?setStatus\("ok", lastGoodStatus\);/.test(html));
 
   const boot = /function bootScreen\(\)[\s\S]*?\}\)\(\);/.exec(html)?.[0] ?? "";
   check("the cover waits through a failed pass", /if \(ok \|\| \+\+attempts >= 3\) return finish\(\)/.test(boot));

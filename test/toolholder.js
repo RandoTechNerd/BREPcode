@@ -93,9 +93,10 @@ console.log("\nthe always-on prompt did not grow to pay for it\n");
   // while a catalog design is the model on screen; 36800 -> 37600 for #edits,
   // ~750 chars sent only when there is a real model on screen to edit;
   // 37600 -> 37800 for the one-line pointer to the thread verbs;
-  // 37800 -> 38000 for the ten see-through spool names filament() takes.)
+  // 37800 -> 38000 for the ten see-through spool names filament() takes;
+  // 38000 -> 38200 for the Picture QR, Print Lab and polyhedron lines.)
   check("...and the whole harness under its own",
-    DEFAULT_HARNESS.length < 38000, `${DEFAULT_HARNESS.length} chars`);
+    DEFAULT_HARNESS.length < 38200, `${DEFAULT_HARNESS.length} chars`);
 
   // The saving is the point of the split: if these ever converge, gating has
   // silently stopped working and every message is paying full price again.
