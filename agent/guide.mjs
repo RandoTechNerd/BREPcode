@@ -172,7 +172,7 @@ const bracket = difference(
 return group(post, bracket);
 \`\`\`
 
-WHEN A BUILD FAILS: status.kind is "err" and status.text says why. Fix that line with edit_code and build again; never report a failed build as done.
+WHEN A BUILD FAILS: status.kind is "err" and status.text says why. Fix that line with edit_code and build again; never report a failed build as done. status.kind "warn" is a build that left something out (translated OpenSCAD: get_state.unsupported says what): treat it the same way.
     "x is not defined"                      that verb does not exist here. color -> colorize. circle -> circle2d. square -> polygon or cube. rotate_extrude -> revolve. roundedCuboid -> fillet({ r, edges: "z" }, cube(...)). offset -> draw the outline at its final size.
     "x is not a function"   a const of yours is named after the verb x, which took the word over: rename the const (slotCut, not slot).
     "Cannot access 'x' before initialization"   the same thing on one line: const tube = tube(...). Rename the const (bowdenTube).
@@ -639,6 +639,8 @@ A MESH FILE (kind "imported-mesh": importedMesh("name.stl"), from an STL, OBJ or
 More, and everything about cutting a fused mesh apart: guide("mesh").
 
 OPENSCAD, JSCAD OR PYTHON (kind "openscad", "jscad", "python"). The editor builds these as they are. Keep editing in the language that is there; do not paste BREPcode calls into it, and do not translate it unless they ask.
+- OpenSCAD goes through a translator, not OpenSCAD itself. polyhedron(points, faces) WORKS: it becomes a triangle-mesh solid (engine lane "mesh"), quads and n-gons are triangulated, either winding is accepted and turned outward, and booleans with the exact parts take the mesh path. It must be CLOSED (every edge shared by two faces) or it is flagged. It is slower than primitives: use it for a surface primitives cannot make (a saddle, a warped brim).
+- Absent: the modules text, import, projection, surface, multmatrix and resize; linear_extrude refuses twist and scale. Anything the translator skips or only approximates (those, an unknown module or function, a library shim's ignored argument) still builds, but status.kind comes back "warn" and get_state.unsupported names each one: the model on screen is NOT what the code says, so a part may simply be missing. Rewrite that piece with what works, and never report a "warn" build as done.
 
 NOTHING YET (kind "empty", or the starter cube). A real thing: catalog_find with apply: true first. Otherwise write it: guide(), then guide("craft").
 
@@ -646,7 +648,7 @@ WHEN THEY POINT AT SOMETHING without pinning it ("the left hole", "the top edge"
 
 A HOLE ASKED FOR BY SIZE ("a 6 mm hole") is cut at that size, in a const so it is a dial. If something has to pass through or fit in it, say in your answer that printed holes come out about 0.2 small and which number to turn.
 
-AFTER ANY CHANGE: status.kind must be "ok"; get_state.size should have changed the way the request implies (wider means x or y grew, and nothing else did); then look at a screenshot from the side that shows the change.`;
+AFTER ANY CHANGE: status.kind must be "ok" ("warn" means get_state.unsupported lists code that was skipped or approximated: fix it first); get_state.size should have changed the way the request implies (wider means x or y grew, and nothing else did); then look at a screenshot from the side that shows the change.`;
 
 const CHAT = `The app's own chat. When they say "listen to BREPcode" (or want to type in the app instead of here), work from its chat:
 

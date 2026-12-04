@@ -16,6 +16,7 @@
 import * as dsl from "./dsl.js";
 import { Euler, Quaternion, Vector3, MathUtils } from "three";
 import { exactMinkowski, exactRing, roundedPrism, convexOutline } from "./exactshapes.js";
+import { polyhedronSolid, describeRepair } from "./polymesh.js";
 
 // ------------------------------------------------------------------ tokenizer
 
@@ -374,7 +375,6 @@ export const UNSUPPORTED = {
   projection: "projection() isn't implemented",
   surface: "surface() isn't implemented",
   import: "import() isn't implemented",
-  polyhedron: "polyhedron() isn't implemented",
   multmatrix: "multmatrix() isn't implemented",
   resize: "resize() isn't implemented",
 };
@@ -397,7 +397,7 @@ export const MODULES = [
   "square", "circle", "polygon", "linear_extrude", "rotate_extrude",
   "translate", "rotate", "scale", "mirror",
   "union", "difference", "intersection", "hull", "minkowski", "offset",
-  "color", "render", "group", "children", "echo", "assert",
+  "color", "render", "group", "children", "echo", "assert", "polyhedron",
 ];
 
 // ------------------------------------------------------------- 2D profiles
@@ -655,6 +655,16 @@ const WARNINGS = [];
 export function getWarnings() { return [...WARNINGS]; }
 function warn(msg) { if (!WARNINGS.includes(msg)) WARNINGS.push(msg); }
 
+// The subset of those warnings where the model on screen is NOT what the code
+// says: a module skipped, a call that produced nothing, an argument ignored,
+// a library approximation. A build like that used to report a plain "ok", and
+// the only clue was a note line, so an agent (or a person) took a model with a
+// whole part missing as done. The app reports this list as get_state.unsupported
+// and a "warn" status, so it cannot be mistaken for a clean build.
+const DROPPED = [];
+export function getUnsupported() { return [...DROPPED]; }
+function dropped(msg) { warn(msg); if (!DROPPED.includes(msg)) DROPPED.push(msg); }
+
 // Evaluate one list-comprehension element to a flat array of values.
 function evalComp(node, scope) {
   switch (node.k) {
@@ -707,7 +717,7 @@ function evalExpr(node, scope) {
       // fetch) becomes undef with a warning instead of killing the build — an
       // unused one then costs nothing, and a used one surfaces as a clear note.
       if (v === undefined && !scope.has(node.name) && !node.name.startsWith("$")) {
-        warn(`"${node.name}" isn't defined (missing include?) — treated as undef`);
+        dropped(`"${node.name}" isn't defined (missing include?) — treated as undef`);
         return undefined;
       }
       return v;
@@ -772,7 +782,7 @@ function evalExpr(node, scope) {
       // through — layer_height_fit(1.2) -> 1.2 — and warn. That lets a model whose
       // only missing piece is a utility include still build with sane numbers.
       if (!fn) {
-        warn(`function ${node.name}() isn't available (missing include?) — using its first argument as-is`);
+        dropped(`function ${node.name}() isn't available (missing include?) — using its first argument as-is`);
         return typeof args[0] === "number" ? args[0] : (Array.isArray(args[0]) ? args[0] : undefined);
       }
       return fn(...args);
@@ -909,7 +919,7 @@ function evalCall(stmt, scope) {
   // Forgiving: a not-yet-supported operation (minkowski, resize, rotate_extrude…)
   // renders its child instead of failing — an approximation, flagged with a warning.
   if (UNSUPPORTED[name]) {
-    warn(`${name}(): ${UNSUPPORTED[name]} — showing its contents un-${name === "minkowski" ? "rounded" : "changed"}`);
+    dropped(`${name}(): ${UNSUPPORTED[name]} — ${stmt.child ? `showing its contents un-${name === "minkowski" ? "rounded" : "changed"}` : "NOT BUILT, the model is missing this part"}`);
     return stmt.child ? childShape(stmt, scope) : null;
   }
 
@@ -935,7 +945,8 @@ function evalCall(stmt, scope) {
     }
     case "echo": return null;
     case "__warn__": {
-      warn(String(arg(args, scope, 0) ?? "library warning"));
+      // the library shims' own admissions (rounding ignored, attach() a no-op)
+      dropped(String(arg(args, scope, 0) ?? "library warning"));
       return null;
     }
     case "assert": {
@@ -1186,6 +1197,23 @@ function evalCall(stmt, scope) {
       return profileLeaf(ordered.map((p) => [p[0], p[1]]));
     }
 
+    // A raw mesh solid. The faces become an outward-facing triangle mesh
+    // (src/polymesh.js: quads and n-gons ear-clipped, either winding accepted,
+    // inconsistent faces flipped to agree) and go in through the mesh lane, so
+    // a boolean with exact solids takes the existing mesh path. It used to be
+    // dropped with a note, and a model built "ok" with its brim missing.
+    case "polyhedron": {
+      const points = arg(args, scope, 0, "points");
+      // `triangles` is the pre-2014 name for faces; OpenSCAD still reads it
+      const faces = arg(args, scope, 1, "faces") ?? arg(args, scope, null, "triangles");
+      const { shape, report } = polyhedronSolid(dsl, points, faces);
+      const note = describeRepair(report);
+      // an open or non-manifold mesh is shown, but it is not a solid the
+      // booleans and the slicer can trust: that counts as not built right
+      if (note) (report.openEdges || report.badEdges ? dropped : warn)(note);
+      return shape;
+    }
+
     case "linear_extrude": {
       const h = arg(args, scope, 0, "height", "h") ?? 100;
       const center = arg(args, scope, null, "center") ?? false;
@@ -1269,7 +1297,7 @@ function evalCall(stmt, scope) {
       else if (positional.length) out = dslFn(...positional, opts);   // thread("M12x1.75", turns = 5)
       else out = dslFn(opts);
       if (out && (out.__brepscript || out.__brepscript2d)) return out;
-      warn(`${name}() ran but returned no shape`);
+      dropped(`${name}() ran but returned no shape`);
       return null;
     } catch (e) {
       // A real error from a real function — say what it said, rather than
@@ -1281,7 +1309,7 @@ function evalCall(stmt, scope) {
   // Forgiving: an unknown module (an unsupported library call, or a typo) should
   // not kill the whole model. Warn, and pass its children through so wrapping
   // modules still render their contents — one bad call just gets skipped.
-  warn(`${name}() isn't a known module — skipped${stmt.child ? " (its contents still render)" : ""}`);
+  dropped(`${name}() isn't a known module — skipped${stmt.child ? " (its contents still render)" : ", NOT BUILT"}`);
   return childShape(stmt, scope);
 }
 
@@ -1409,6 +1437,7 @@ const LIBRARIES = [
 /** Parse and evaluate OpenSCAD source into a BrepScript shape. */
 export function fromOpenSCAD(source) {
   WARNINGS.length = 0;
+  DROPPED.length = 0;
 
   // include/use directives come out before tokenizing (a <path> isn't a token
   // stream). Known libraries prepend their shim; unknown ones warn and continue,

@@ -78,6 +78,7 @@ console.log("\nand every module the prompt advertises really translates\n");
     children: "module m() { children(); } m() cube(2);",
     echo: 'echo("hi"); cube(2);',
     assert: "assert(true); cube(2);",
+    polyhedron: "polyhedron(points=[[0,0,0],[4,0,0],[0,4,0],[0,0,4]], faces=[[0,1,2],[0,3,1],[0,2,3],[1,3,2]]);",
   };
   for (const name of MODULES) {
     const src = SNIPPET[name] ?? `${name}();`;

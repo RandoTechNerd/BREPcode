@@ -12,6 +12,7 @@
 import * as dsl from "./dsl.js";
 import { isProfile, profileOp, profileToSolid, offsetPolygon, fixedAxisRotation, roundedLeaf } from "./openscad.js";
 import { convexOutline } from "./exactshapes.js";
+import { polyhedronSolid } from "./polymesh.js";
 
 const RAD2DEG = 180 / Math.PI;
 const vec3 = (v, fallback = 0) =>
@@ -140,43 +141,18 @@ export function geodesicSphere({ radius = 1, frequency = 6, center = [0, 0, 0] }
 }
 
 // polyhedron({points, faces}) — exact, including concave shapes: the faces are
-// triangulated into an ASCII STL and handed to the mesh importer. hull() would
+// triangulated into an STL and handed to the mesh importer. hull() would
 // have silently convexified anything non-convex, which is worse than slower.
-let polySeq = 0;
+// src/polymesh.js does the work (shared with the OpenSCAD translator): n-gons
+// are ear-clipped, and the solid is turned outward whichever way it was wound.
+// `orientation: "inward"` is still read, as the starting guess for a mesh that
+// is not closed (a closed one has only one outward, and finds it either way).
 export function polyhedron({ points = [], faces = [], orientation = "outward" } = {}) {
   if (points.length < 4 || !faces.length) {
     throw new Error("polyhedron() needs at least 4 points and one face, e.g. polyhedron({ points: [...], faces: [[0,1,2], ...] })");
   }
-  const P = points.map((p) => [Number(p[0]) || 0, Number(p[1]) || 0, Number(p[2]) || 0]);
-  const flip = orientation !== "outward";
-  const tris = [];
-  for (const f of faces) {
-    if (!Array.isArray(f) || f.length < 3) continue;
-    for (let i = 1; i < f.length - 1; i++) {          // fan-triangulate n-gons
-      const t = [P[f[0]], P[f[i]], P[f[i + 1]]];
-      if (t.some((v) => !v)) throw new Error("polyhedron(): a face references a point index that doesn't exist");
-      tris.push(flip ? [t[0], t[2], t[1]] : t);
-    }
-  }
-  if (!tris.length) throw new Error("polyhedron(): no usable faces");
-  const body = tris.map((t) => {
-    const [a, b, c] = t;
-    const u = [b[0]-a[0], b[1]-a[1], b[2]-a[2]], v = [c[0]-a[0], c[1]-a[1], c[2]-a[2]];
-    const n = [u[1]*v[2]-u[2]*v[1], u[2]*v[0]-u[0]*v[2], u[0]*v[1]-u[1]*v[0]];
-    const L = Math.hypot(...n) || 1;
-    return `  facet normal ${n[0]/L} ${n[1]/L} ${n[2]/L}\n    outer loop\n`
-      + t.map((p) => `      vertex ${p[0]} ${p[1]} ${p[2]}`).join("\n")
-      + "\n    endloop\n  endfacet";
-  }).join("\n");
-  // deterministic name: identical geometry across rebuilds reuses one entry
-  let hash = 0;
-  for (let i = 0; i < body.length; i++) hash = (hash * 31 + body.charCodeAt(i)) | 0;
-  const name = `__polyhedron_${(hash >>> 0).toString(36)}_${tris.length}.stl`;
-  if (!dsl.listImports().includes(name)) {
-    dsl.registerImport(name, `solid poly\n${body}\nendsolid poly\n`);
-    polySeq++;
-  }
-  return dsl.importedMesh(name);
+  const F = orientation === "outward" ? faces : faces.map((f) => (Array.isArray(f) ? f.slice().reverse() : f));
+  return polyhedronSolid(dsl, points, F).shape;
 }
 
 // -------------------------------------------------------------- 2D + extrude
