@@ -4017,6 +4017,19 @@
                OrcaSlicer's tab this is the way to it; its Send to plate goes
                through the same bridge as the editor's. The thumbnail is the
                last tray this visitor designed there. -->
+          <!-- Drawer organizer: Gridfinity or plain bins sized to a drawer (its own
+               page is brepcode.com/bins, its files public/brep/bins/); the layout stays in the window, the
+               baseplates and bins are drawn on this plate. -->
+          <button id="drawer-row" data-toolapp="bins">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+                 stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="1.5" y="3" width="13" height="10" rx="1.4" />
+              <rect x="3.6" y="5.1" width="3.6" height="5.8" rx=".6" />
+              <rect x="8.8" y="5.1" width="3.6" height="2.4" rx=".6" />
+              <rect x="8.8" y="8.5" width="3.6" height="2.4" rx=".6" />
+            </svg>
+            <span><b>Drawer organizer <small class="beta">new</small></b><small>Gridfinity or plain bins, sized to your drawer</small></span>
+          </button>
           <button id="makeup-row">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
                  stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
@@ -24730,8 +24743,9 @@ let SIMPLIFY_TARGET = 10000;
       funnel: { title: "Trash can funnel holder", sub: "hooks over the rim, holds your funnel", plateSub: "built on the plate as you change it" },
       tuberack: { title: "Lab tube rack", sub: "mix tube sizes row by row, four styles", plateSub: "built on the plate as you change it" },
       cap: { title: "Easy cap", menu: "Accessible models", sub: "an easy-open cap with a handle, sized to your lid", plateSub: "built on the plate as you change it" },
+      bins: { title: "Drawer organizer", menu: "", sub: "Gridfinity or plain bins, sized to your drawer", plateSub: "lay out the bins here, they are built on the plate" },
     };
-    // ?funnel=1 / ?tuberack=1 / ?cap=1 (or #funnel / #tuberack / #cap): which tool to open at once
+    // ?funnel=1 / ?tuberack=1 / ?cap=1 / ?bins=1 (or #funnel ... #bins): which tool to open at once
     function toolAppRequested() {
       for (const L of hostLocations()) {
         for (const key of Object.keys(TOOLAPPS)) {
@@ -24744,13 +24758,24 @@ let SIMPLIFY_TARGET = 10000;
     // side window, and draws what it builds on this plate as an assembly, the
     // way the makeup tray does. Without it (?funnel=1, ?tuberack=1) the whole
     // app opens full size with its own view.
-    function openToolApp(key, { plate = false } = {}) {
+    // ?<key>=1&plate=1 opens it docked beside the plate (the app's own
+    // "See it in BREPcode" button), and a #d=<design> in the address is
+    // handed on to the app, so it opens on the design it came from.
+    function toolAppDesign() {
+      for (const L of hostLocations()) {
+        const m = /[#&]d=([A-Za-z0-9_-]+)/.exec(L.hash);
+        if (m) return m[1];
+      }
+      return "";
+    }
+    const toolAppPlateWanted = () => hostLocations().some((L) => /[?&]plate=1(&|$)/.test(L.search));
+    function openToolApp(key, { plate = false, design = "" } = {}) {
       const t = TOOLAPPS[key];
       if (!t) return;
       const card = $("toolapp"), frame = $("toolapp-frame");
       const local = /^https?:$/.test(location.protocol);
-      const src = (local ? new URL(`${key}/index.html`, location.href).href : `https://brepcode.com/brep/${key}/index.html`) + (plate ? "?embed=1" : "");
-      const want = `${key}${plate ? ":plate" : ""}`;
+      const src = (local ? new URL(`${key}/index.html`, location.href).href : `https://brepcode.com/brep/${key}/index.html`) + (plate ? "?embed=1" : "") + (design ? `#d=${design}` : "");
+      const want = `${key}${plate ? ":plate" : ""}${design ? `#${design}` : ""}`;
       const reopen = frame.dataset.tool === want && !card.classList.contains("open");
       $("toolapp-title").textContent = t.title;
       $("toolapp-sub").textContent = plate ? t.plateSub : t.sub;
@@ -24773,7 +24798,7 @@ let SIMPLIFY_TARGET = 10000;
       const rows = m.parts.map((p, i) => `  ${JSON.stringify(String(p.name || `Part ${i + 1}`).slice(0, 60))}: { shape: importedMesh(${JSON.stringify(p.file)}), color: "${String(p.color).replace(/[^#\w]/g, "")}" },`);
       const spool = m.parts.find((p) => typeof p.spool === "string" && /^[\w-]+$/.test(p.spool))?.spool;
       return `// ${String(m.title || t.title).replace(/\s+/g, " ").slice(0, 80)}\n${spool ? `// filament: ${spool}\n` : ""}`
-        + `// Made in Toolbox › ${t.menu || "Lab"} › ${t.title}, which rewrites this as you change it.\n`
+        + `// Made in Toolbox › ${t.menu === "" ? "" : `${t.menu || "Lab"} › `}${t.title}, which rewrites this as you change it.\n`
         + `return assembly({\n${rows.join("\n")}\n});\n`;
     };
     async function showToolAppModel(m) {
@@ -24798,7 +24823,7 @@ let SIMPLIFY_TARGET = 10000;
     }
     window.addEventListener("message", (e) => {
       const frame = $("toolapp-frame");
-      if (!frame || e.source !== frame.contentWindow || !frame.dataset.tool?.endsWith(":plate")) return;
+      if (!frame || e.source !== frame.contentWindow || !/:plate(#|$)/.test(frame.dataset.tool || "")) return;
       const d = e.data || {};
       if (!TOOLAPPS[d.key]) return;
       if (d.type === "toolapp:hello") {
@@ -33937,7 +33962,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
       openSqueezer();
     } else if (!urlCarriesModel() && toolAppRequested()) {
       // ?funnel=1 or ?tuberack=1: that tool's window is the front door
-      openToolApp(toolAppRequested());
+      openToolApp(toolAppRequested(), { plate: toolAppPlateWanted(), design: toolAppDesign() });
     } else if (!urlCarriesModel() && caseRequested()) {
       // brepcode.com/case: the builder is the front door for this visitor
       openCaseBuilder();
