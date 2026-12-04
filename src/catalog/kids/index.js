@@ -15,9 +15,11 @@ import marbleRun from "./marble-run.js";
 import boomerang from "./boomerang.js";
 import toyWheels from "./toy-wheels.js";
 import bubbleWand from "./bubble-wand.js";
+import flexiName from "./flexi-name.js";
+import jigsawPuzzle from "./jigsaw-puzzle.js";
 
 export const FAMILIES = [fidgetSpinner, spinningTop, ringToy, buildingBrick, tangram, mazePuzzle, blockPuzzle,
-  gameDice, marbleRun, boomerang, toyWheels, bubbleWand];
+  gameDice, marbleRun, boomerang, toyWheels, bubbleWand, flexiName, jigsawPuzzle];
 
 // ---- real objects the kids families are sized from
 //

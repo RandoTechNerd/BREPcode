@@ -20,9 +20,10 @@ import bottleCage from "./bottle-cage.js";
 import tireLever from "./tire-lever.js";
 import wheelChock from "./wheel-chock.js";
 import hitchCover from "./hitch-cover.js";
+import plateFrame from "./plate-frame.js";
 
 export const FAMILIES = [ventPhoneMount, cupHolderAdapter, coinHolder, headrestHook, visorClip, bikeHanger, handlebarMount,
-  bottleCage, tireLever, wheelChock, hitchCover];
+  bottleCage, tireLever, wheelChock, hitchCover, plateFrame];
 
 const bar = (id, names, d, note) => ({ id, kind: "bar", names, dims: { d }, label: names[0], note });
 const bottle = (id, names, d, note, len) => ({ id, kind: "round", names, dims: len ? { d, len } : { d }, label: names[0], note });

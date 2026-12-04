@@ -19,6 +19,10 @@ export function _setSimplifier(s) {
 const getSimp = () => (simpReady ??= import("/node_modules/meshoptimizer/meshopt_simplifier.js")
   .then(async (m) => { await m.MeshoptSimplifier.ready; return m.MeshoptSimplifier; }));
 
+// The set-up simplifier itself, for callers that need their own budget and
+// error settings (the Print Lab's low-poly tool decimates far past 1% drift).
+export const getSimplifier = () => getSimp();
+
 // objects: [{ positions: flat triangle soup, ...anything else }] — the shape
 // the 3MF/STL parsers already produce. Returns the same shape, decimated to
 // ~targetTris across ALL parts, each part keeping its proportional share so

@@ -14,9 +14,12 @@ import hexShelf from "./hex-shelf.js";
 import christmasTree from "./christmas-tree.js";
 import lampShade from "./lamp-shade.js";
 import lightClip from "./light-clip.js";
+import shadowLamp from "./shadow-lamp.js";
+import bubbleLetters from "./bubble-letters.js";
+import lightboxLetter from "./lightbox-letter.js";
 
 export const FAMILIES = [vase, candleHolder, coaster, ornament, napkinRing, cardStand, trinketDish,
-  hexShelf, christmasTree, lampShade, lightClip];
+  hexShelf, christmasTree, lampShade, lightClip, shadowLamp, bubbleLetters, lightboxLetter];
 
 // Real objects the decor families are sized for.
 //

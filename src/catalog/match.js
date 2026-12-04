@@ -194,6 +194,66 @@ export function findSpec(text, { kinds = null } = {}) {
   return best?.spec || null;
 }
 
+// ---------------------------------------------------------------- words to spell
+//
+// A family with a text dial (a name tag, a flexi name, a lightbox letter)
+// spells what the request says: "a name tag that says EMMA", "flexi name
+// \"Leo\"", "lightbox letter B", "keychain with the name Ava", "names Emma,
+// Liam and Noah". The words are read from the request AS TYPED (case kept)
+// and taken OUT of it before anything else reads it, so "a sign that says
+// HOOK 2024" neither routes to a hook nor makes anything 2024 mm.
+// Returns { value, rest } or null.
+const QUOTED = /["\u201c\u201d]([^"\u201c\u201d]{1,60})["\u201c\u201d]|(?:^|\s)'([^']{1,40})'(?=$|[\s.,!?])/;
+const SAYS = /\b(?:that\s+|which\s+|to\s+|it\s+)?(?:says|saying|say|spells|spelling|spell|spelled|spelt)\s+(?:the\s+(?:name|word|text)\s+|out\s+)?([^\s,.;!?][^,.;!?]*?)(?=$|[.;!?]|\s+(?:with|in|at|on|please|for|and)\b|\s+\d+(?:\.\d+)?\s*(?:mm|cm|in|inch|inches|deg|degrees|x|by|wide|long|tall|high)\b)/i;
+const NAMED = /\b(?:named|called|initials?|monogram)\s+(?:of\s+|is\s+)?([A-Za-z0-9&#@!?+\-]{1,20})\b/i;
+const NAME_IS = /\b(?:name|word|text|letters?)\s*(?:is|:|=|of)\s*([A-Za-z0-9&#@!?+\-]{1,20})/i;
+const NAME_THE = /\b(?:the|a|with)\s+(?:name|word|letter)\s+([A-Za-z0-9&#@!?+\-]{1,20})\b/i;
+const LETTER = /\bletters?\s+([A-Z0-9](?:[A-Z0-9]{0,3})|[a-z])(?=$|[\s.,!?])/;
+const TO = /\b(?:change|rename|switch|swap|set|turn|make)\s+(?:it|the\s+(?:name|word|text|letters?))?\s*(?:to|into)\s+([^\s,.;!?][^,.;!?]*?)(?=$|[.;!?]|\s+(?:with|in|at|on|please|and)\b|\s+\d)/i;
+// several names: "names Emma, Liam and Noah", "for Emma, Liam and Noah"
+const LIST = /\b(?:names?|for)\s*(?:are|:|of)?\s+([A-Za-z0-9][A-Za-z0-9\-]*(?:\s*(?:,|\band\b|&)\s*[A-Za-z0-9][A-Za-z0-9\-]*)+)/i;
+
+// words that are part of asking, never the thing to spell
+let vocab = null;
+function asked(word) {
+  vocab ??= new Set([...STOP, ...FAMILIES.flatMap((f) => [...f.names, ...(f.nouns || []), ...(f.keywords || []),
+    ...(f.things || []).flatMap((t) => t.names)]).flatMap((n) => allTokens(n))]);
+  return allTokens(word).every((w) => vocab.has(w) || /^\d+(\.\d+)?$/.test(w));
+}
+const cut = (text, m) => (text.slice(0, m.index) + " " + text.slice(m.index + m[0].length)).replace(/\s+/g, " ").trim();
+
+export function findWords(text, { list = false, followUp = false } = {}) {
+  const t = String(text || "");
+  const tries = [QUOTED, ...(list ? [LIST] : []), SAYS, ...(followUp ? [TO] : []), NAMED, NAME_IS, NAME_THE, LETTER];
+  for (const re of tries) {
+    const m = re.exec(t);
+    if (!m) continue;
+    let value = (m[1] ?? m[2] ?? "").trim();
+    if (re === LIST) value = value.split(/\s*(?:,|\band\b|&)\s*/).filter(Boolean).join(", ");
+    // "the name tag" is not a name: a word the catalog itself uses is only
+    // taken when the request plainly quotes or spells it
+    if (!value || ([NAMED, NAME_IS, NAME_THE].includes(re) && asked(value))) continue;
+    // "lightbox letter B" keeps "lightbox letter": only the words go
+    if ([LETTER, NAME_THE, NAME_IS, NAMED].includes(re)) {
+      const at = m.index + m[0].length - m[1].length;
+      return { value, rest: (t.slice(0, at) + " " + t.slice(at + m[1].length)).replace(/\s+/g, " ").trim() };
+    }
+    return { value, rest: cut(t, m) };
+  }
+  return null;
+}
+
+// "a name tag for Emma": a capitalised word after "for" that is no object
+// the catalog knows. Only for a family that spells something, and only when
+// nothing more explicit said the words.
+function forName(text) {
+  const m = /\bfor\s+([A-Z][A-Za-z\-]{1,19})(?:\s+([A-Z][A-Za-z\-]{1,19}))?\b/.exec(String(text || ""));
+  if (!m) return null;
+  const value = [m[1], m[2]].filter(Boolean).join(" ");
+  if (asked(value) || findSpecs(value).length) return null;
+  return value;
+}
+
 // ---------------------------------------------------------------- scoring
 
 // The reading the user actually typed counts a little more than the one
@@ -309,7 +369,7 @@ export function readNumbers(text, { skip = [] } = {}) {
 // `fresh` is a first request: only then does a loose "150 mm" fall to the
 // family's primary dial. On a follow-up a number that ties to nothing is
 // left alone (it is probably a face edit or a hole size for another handler).
-function numbersToParams(f, text, { spec = null, thing = null, fresh = true } = {}) {
+function numbersToParams(f, text, { spec = null, thing = null, fresh = true, words = null, raw = text } = {}) {
   const specDigits = spec ? (phrasesOf(spec, "names", specTokens)
     .find((p) => findRun(specTokens(text), p) >= 0) || []).filter((w) => /^\d/.test(w)) : [];
   const nums = readNumbers(text, { skip: specDigits });
@@ -374,6 +434,15 @@ function numbersToParams(f, text, { spec = null, thing = null, fresh = true } = 
     over[k] = n.value;
     used.push({ param: k, value: n.value });
   }
+  // text dials: the words the request spells (findWords, read before)
+  for (const [k, p] of entries) {
+    if (p.unit !== "text" || taken.has(k)) continue;
+    const said = (p.list ? findWords(raw, { list: true, followUp: !fresh }) : words)?.value ?? (fresh ? forName(raw) : null);
+    if (!said) continue;
+    over[k] = said; taken.add(k);
+    used.push({ param: k, value: said });
+    break;
+  }
   // choice params: a word that names a choice selects it, unless the word is
   // part of the matched thing's own name ("lidless box" already says no lid)
   const toks = keyTokens(text);
@@ -434,7 +503,11 @@ function assemble(f, { thingIdx = null, spec = null, over = {}, base = null, lay
 const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // A fresh request. null when nothing in the catalog is a confident match.
-export function matchRequest(text) {
+export function matchRequest(request) {
+  // the words to spell come out first (findWords), so they are never read as
+  // what to make or as a size
+  const words = findWords(request);
+  const text = words ? words.rest : request;
   const ranked = rankFamilies(text);
   const top = ranked[0];
   if (!top || top.score < THRESHOLD) return null;
@@ -452,7 +525,7 @@ export function matchRequest(text) {
     const i = (f.things || []).findIndex((t) => t.spec === spec.id);
     if (i >= 0) thingIdx = i;
   }
-  const { over, used } = numbersToParams(f, text, { spec, thing: thingIdx == null ? null : f.things[thingIdx] });
+  const { over, used } = numbersToParams(f, text, { spec, thing: thingIdx == null ? null : f.things[thingIdx], words, raw: request });
   const res = assemble(f, { thingIdx, spec, over });
   res.score = top.score;
   res.named = !!top.named;        // a name phrase or a thing, not just a noun
@@ -468,15 +541,18 @@ export function matchRequest(text) {
 // A follow-up to something the catalog made: "for a Pixel 9", "75 degrees",
 // "wider". null when the message says nothing this family can use, so other
 // handlers get their turn.
-export function refineRequest(memo, text) {
+export function refineRequest(memo, request) {
   const f = familyById(memo?.familyId);
   if (!f) return null;
+  const spells = Object.values(f.params).some((p) => p.unit === "text");
+  const words = spells ? findWords(request, { followUp: true }) : null;
+  const text = words ? words.rest : request;
   const spec = findSpec(text, { kinds: f.fits || [] });
   const thing = memo.thingIdx == null ? null : f.things[memo.thingIdx];
   // a message that is only a size ("80 mm", "3 inch") means the main dial;
   // one with other words in it ties by those words or not at all
   const bare = keyTokens(text).every((w) => /^\d/.test(w) || unitOf(w));
-  const { over, used } = numbersToParams(f, text, { spec, thing, fresh: bare });
+  const { over, used } = numbersToParams(f, text, { spec, thing, fresh: bare, words, raw: request });
   const nudge = nudges(f, text, memo.values);
   if (!spec && !used.length && !Object.keys(over).length && !Object.keys(nudge).length) return null;
   const memoSpec = memo.specId ? specFor(memo.specId) : null;

@@ -21,9 +21,10 @@ import ladderHook from "./ladder-hook.js";
 import benchDog from "./bench-dog.js";
 import batteryHolder from "./battery-holder.js";
 import foldingRule from "./folding-rule.js";
+import zipTie from "./zip-tie.js";
 
 export const FAMILIES = [broomHolder, toolRack, bitIndex, socketRail, hoseAdapter, ropeWinder, sandingBlock, bladePeg,
-  ladderHook, benchDog, batteryHolder, foldingRule];
+  ladderHook, benchDog, batteryHolder, foldingRule, zipTie];
 
 // socket drive squares: w = the square across its flats, p = a rail spacing that clears that drive's sockets
 const drive = (id, names, w, p, note) => ({ id, kind: "socket-drive", names, dims: { w, p }, label: names[0], note });

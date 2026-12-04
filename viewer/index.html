@@ -2018,6 +2018,9 @@
     #chat-img-chip { display: flex; align-items: center; gap: 6px; padding: 3px 10px;
       font-size: 12px; color: var(--muted3); }
     #chat-img-chip img { height: 26px; border-radius: 4px; }
+    /* Breppy's buttons in the Assistant and About headers: sized here too, so he
+       can never come in at full size even before breppy.js has added its sheet */
+    #bp-out img, #bp-home-about img { width: 16px !important; height: 20px !important; max-width: 16px; object-fit: contain; flex: none; }
     #ai-doctor-btn { background: none; border: none; color: var(--icon, var(--muted3)); cursor: pointer; padding: 4px 6px; border-radius: 6px; }
     #ai-doctor-btn:hover { color: var(--icon-hover, var(--text)); background: rgba(255,255,255,.07); }
     #ai-apply-row { gap: 6px; align-items: center; flex-wrap: wrap; }
@@ -3772,6 +3775,7 @@
           <button id="scale-btn" hidden></button>
           <button id="code-dm-btn" hidden></button>
           <button id="code-qr-btn" hidden></button>
+          <button id="pictureqr-btn" hidden></button>
           <button id="fins-btn" hidden></button>
           <button id="fins-noskirt-btn" hidden></button>
           <button id="fizz-btn" hidden></button>
@@ -3897,6 +3901,51 @@
               <rect x="2" y="9.5" width="4.5" height="4.5" /><path d="M9.5 9.5h2v2h-2zM12.5 12.5h1.5v1.5h-1.5" />
             </svg>
             <span><b>QR code on a face</b><small>click a face to stamp it</small></span>
+          </button>
+          <button data-act="pictureqr-btn">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4">
+              <rect x="2" y="2" width="4" height="4" /><rect x="10" y="2" width="4" height="4" /><rect x="2" y="10" width="4" height="4" />
+              <path d="M9 13.5c1-2.5 2-3.5 2.5-3.5s1.5 1 2.5 3.5" />
+            </svg>
+            <span><b>Picture QR code</b><small>a QR whose squares draw your picture</small></span>
+          </button>
+          <!-- Print Lab: each loads its own file (viewer/tools/) only when clicked -->
+          <div class="tm-head" style="font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted3);padding:8px 10px 2px">Print Lab</div>
+          <button data-act="lab:giantprint">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 13 13 3M9 3h4v4" /><rect x="2" y="9" width="5" height="5" /></svg>
+            <span><b>Giant print</b><small>cut it into bed-sized pieces that peg together</small></span>
+          </button>
+          <button data-act="lab:looseparts">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 13 13 3M9 3h4v4" /><rect x="2" y="9" width="5" height="5" /></svg>
+            <span><b>Separate loose parts</b><small>one part per piece that isn't touching</small></span>
+          </button>
+          <button data-act="lab:hollow">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 13 13 3M9 3h4v4" /><rect x="2" y="9" width="5" height="5" /></svg>
+            <span><b>Hollow it out</b><small>walls of a set thickness, drain holes</small></span>
+          </button>
+          <button data-act="lab:colorsplit">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 13 13 3M9 3h4v4" /><rect x="2" y="9" width="5" height="5" /></svg>
+            <span><b>Colour split</b><small>cut it into parts printed in different colours</small></span>
+          </button>
+          <button data-act="lab:lithophane">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 13 13 3M9 3h4v4" /><rect x="2" y="9" width="5" height="5" /></svg>
+            <span><b>Lithophane</b><small>a photo that shows when light shines through</small></span>
+          </button>
+          <button data-act="lab:moldmaker">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 13 13 3M9 3h4v4" /><rect x="2" y="9" width="5" height="5" /></svg>
+            <span><b>Mold maker</b><small>a two-part mold with keys and a pour hole</small></span>
+          </button>
+          <button data-act="lab:relief">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 13 13 3M9 3h4v4" /><rect x="2" y="9" width="5" height="5" /></svg>
+            <span><b>Relief plaque</b><small>press the model into a plaque</small></span>
+          </button>
+          <button data-act="lab:meshfx">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 13 13 3M9 3h4v4" /><rect x="2" y="9" width="5" height="5" /></svg>
+            <span><b>Low-poly & wireframe</b><small>faceted, or a printable wire cage</small></span>
+          </button>
+          <button data-act="lab:filamentpaint">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 13 13 3M9 3h4v4" /><rect x="2" y="9" width="5" height="5" /></svg>
+            <span><b>Filament painting</b><small>a photo printed in stacked colour layers</small></span>
           </button>
           <!-- The shelf. Not a click-a-face tool like the ones above — it puts
                a ready-made part into the code — so it sits with the cutter at
@@ -4763,6 +4812,16 @@
             standard, and must be shared alike. Dimensions here follow the
             community
             <a href="https://gridfinity.xyz" target="_blank" rel="noopener">Gridfinity Design Reference</a>.
+          </div>
+          <!-- The Picture QR maker's solver is someone else's MIT code, copied
+               into viewer/vendor/pictoqr; the licence asks for this notice. -->
+          <div style="color: var(--muted); margin-top: 8px;">
+            <b style="color: var(--text)">Picture QR codes</b> are made with
+            <a href="https://github.com/nejcar20/picto-qr" target="_blank" rel="noopener">picto-qr</a>
+            by <a href="https://github.com/nejcar20" target="_blank" rel="noopener">@nejcar20</a>
+            (Jernej Jan Kočica), used under the
+            <a href="https://github.com/nejcar20/picto-qr/blob/main/LICENSE" target="_blank" rel="noopener">MIT License</a>.
+            Its method is Russ Cox's <a href="https://research.swtch.com/qart" target="_blank" rel="noopener">QArt</a>.
           </div>
         </details>
         <!-- Hidden model stash. Triple-tap the folder button below to reveal:
@@ -13661,6 +13720,7 @@ ${c.after}`;
         qrcode: m.makeCodeOp("qrcode", () => scheduleBuild()),
         datamatrix: m.makeCodeOp("datamatrix", () => scheduleBuild()),
         barcode: m.makeCodeOp("barcode", () => scheduleBuild()),
+        pictureqr: m.makePictureQrOp(),
         text: m.makeTextOp(),
         stencil: m.makeStencilOp(),
       };
@@ -13677,6 +13737,8 @@ ${c.after}`;
       qrcode: codeOp("qrcode"),
       datamatrix: codeOp("datamatrix"),
       barcode: codeOp("barcode"),
+      // a QR whose squares draw a picture, from the Picture QR maker
+      pictureqr: codeOp("pictureqr"),
       text: codeOp("text"),
       stencil: codeOp("stencil"),
       // image("img-…", { size, height, mode: "deboss" }): a picture attached
@@ -17470,8 +17532,9 @@ ${joined}${SITE_TAIL}`), joined);
         const b = $(id);
         if (b) b.classList.toggle("active", codeArmed && id === (codeArmedKind === "qrcode" ? "code-qr-btn" : "code-dm-btn"));
       }
+      $("pictureqr-btn")?.classList.toggle("active", codeArmed && codeArmedKind === "pictureqr");
       if (codeArmed) {
-        hint.innerHTML = `▦ <b>${codeArmedKind} armed</b> — click any face and the code is stamped flat onto it, centred where you click. `
+        hint.innerHTML = `▦ <b>${codeArmedKind === "pictureqr" ? "Picture QR" : codeArmedKind} armed</b> — click any face and the code is stamped flat onto it, centred where you click. `
           + "Click the tool again or press <b>Esc</b> to cancel.";
       }
     }
@@ -18828,6 +18891,7 @@ ${joined}${SITE_TAIL}`), joined);
       const rot = `[${deg(e.x)}, ${deg(e.y)}, ${deg(e.z)}]`;
       const pt = `[${r1(p.x)}, ${r1(p.y)}, ${r1(p.z)}]`;
       const kind = codeArmedKind;
+      if (kind === "pictureqr") return pictureQrAtHit(expr, pt, rot);
       // Sized to the part, not a fixed 1.6 mm a square: at 1.6 the code was
       // 51 mm (DataMatrix) to 74 mm (QR) across, wider than a whole Benchy.
       // Up to 60% of the part's smallest dimension, over the width the default
@@ -18851,6 +18915,143 @@ ${joined}${SITE_TAIL}`), joined);
         + "<code>module</code> is mm per square (1.2+ scans most reliably), <code>base</code> the backing plate. "
         + (tooBig ? `<b>It's still wider than this part</b> (${r1(dims[0])} mm): a shorter text${kind === "qrcode" ? ", or a DataMatrix (about 30% smaller for the same text)," : ""} makes it smaller. ` : "")
         + "The squares are tagged dark and the plate light, so a 2-colour 3MF prints it scannable.";
+    }
+
+    // The Picture QR maker's finished code, waiting for the face click.
+    let pendingPictureQr = null;
+    // (no picture: a plain QR from the app's own engine, same sizes)
+    // Colours ride along as filament colours: color (the squares), baseColor
+    // (the plate), and for picture colours a palette plus a colour per square.
+    const qrColours = (o) => (o.dark ? `, color: "${o.dark}"` : "") + (o.light ? `, baseColor: "${o.light}"` : "");
+    const pictureQrCall = (o, extra = "") => o.plain
+      ? `qrcode({ text: ${JSON.stringify(o.text)}, module: ${o.module}, base: ${o.base}, relief: ${o.relief}${qrColours(o)}${extra} })`
+      : `pictureqr({ text: ${JSON.stringify(o.text)}, size: ${o.size}, module: ${o.module}, base: ${o.base}, relief: ${o.relief}${qrColours(o)}${extra},`
+        + (o.palette ? `\n    palette: ${JSON.stringify(o.palette)},\n    tones: "${o.tones}",` : "")
+        + `\n    grid: "${o.grid}" })`;
+    function pictureQrAtHit(expr, pt, rot) {
+      const o = pendingPictureQr;
+      setCodeArmed(false);
+      if (!o) return;
+      pushHistory(code.value);
+      replaceModelExpr(`union(
+  ${expr},
+  translate(${pt}, rotate(${rot},
+    ${pictureQrCall({ ...o, base: 0.6 }, ", center: true")})),
+)`);
+      pushHistory();
+      buildAfterToolEdit();
+      hint.innerHTML = `Stamped a <b>${o.plain ? "QR code" : "picture QR"}</b> on that face, ${o.module} mm a square${o.plain ? "" : ` (about ${Math.round((o.size + 8) * o.module)} mm across)`}. `
+        + "Print the squares and the plate in two contrasting colours, and scan it with your phone before a long print.";
+    }
+    function openPictureQrMaker() {
+      if (inPreview()) { refusePreviewTool("Picture QR"); return; }
+      setStatus("busy", "Opening the Picture QR maker…");
+      import("./pictureqr.js").then((m) => {
+        setStatus("ok", "Picture QR maker open.");
+        m.openPictureQr({
+          hasModel: !!currentModelExpr() && lastSolids.length > 0,
+          defaultText: "https://brepcode.com",
+          onStamp: (o) => {
+            pendingPictureQr = o;
+            setCodeArmed(true, "pictureqr");
+          },
+          onPlaque: (o) => {
+            pushHistory(code.value);
+            const wifiName = /^WIFI:/.test(o.text) ? (/S:((?:\\.|[^;])*)/.exec(o.text)?.[1] || "").replace(/\\(.)/g, "$1") : null;
+            const what = wifiName != null ? `joins the Wi-Fi network ${wifiName}` : `opens ${o.text.replace(/\s+/g, " ")}`;
+            code.value = `// ${o.plain ? "QR code" : "Picture QR code"}: ${what}\n`
+              + (o.plain ? "// Made in the Toolbox's Picture QR maker, with no picture.\n"
+                : "// Made in the Toolbox's Picture QR maker: picto-qr by @nejcar20 (github.com/nejcar20/picto-qr), MIT License.\n// The grid is the finished code.\n")
+              + (o.palette ? `// ${o.palette.length + 1} filaments: each square colour and the plate print in their own (export a colour 3MF). Scan it before a long print.\n`
+                : "// Print the squares and the plate in two contrasting colours; scan it before a long print.\n")
+              + pictureQrCall(o) + "\n";
+            pushHistory();
+            rebuild();
+            setStatus("ok", "Picture QR plaque made. Ctrl+Z brings your old model back.");
+          },
+        });
+      }).catch((e) => setStatus("err", `Couldn't open the Picture QR maker: ${String(e?.message || e).slice(0, 90)}`));
+    }
+    $("pictureqr-btn").addEventListener("click", openPictureQrMaker);
+
+    // ---------------------------------------------------------- Print Lab
+    //
+    // Tools that only load when someone opens one: viewer/tools/<id>.js, each
+    // exporting open(host). Nothing here is fetched at startup, so the app's
+    // first paint and first build cost exactly what they did before. Every
+    // tool talks to the app through this one small host object, so a tool can
+    // never reach into the editor's internals (and breaking one cannot break
+    // the rest).
+    const LAB_TOOLS = {
+      giantprint: () => import("./tools/giantprint.js"),
+      looseparts: () => import("./tools/looseparts.js"),
+      hollow: () => import("./tools/hollow.js"),
+      colorsplit: () => import("./tools/colorsplit.js"),
+      lithophane: () => import("./tools/lithophane.js"),
+      moldmaker: () => import("./tools/moldmaker.js"),
+      relief: () => import("./tools/relief.js"),
+      meshfx: () => import("./tools/meshfx.js"),
+      filamentpaint: () => import("./tools/filamentpaint.js"),
+    };
+    // World-space triangles of what is on screen, as one Float32Array of
+    // x,y,z × 3 per triangle (the same meshes the colour 3MF export reads).
+    function labTriangles() {
+      const out = [];
+      for (const g of colorGroupsForExport()) {
+        for (const [a, b, c] of g.tris) out.push(...g.verts[a], ...g.verts[b], ...g.verts[c]);
+      }
+      return new Float32Array(out);
+    }
+    function labHost() {
+      return {
+        THREE,
+        hasModel: () => lastSolids.length > 0,
+        triangles: labTriangles,
+        colorGroups: () => colorGroupsForExport(),
+        modelName: () => safeModelName(),
+        plate: () => currentPlate(),
+        getCode: () => code.value,
+        modelExpr: () => currentModelExpr(),
+        // a mesh the tool made, under a name its code can use: importedMesh(name)
+        addMesh: (name, bytes) => dsl.registerImport(String(name), bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes)),
+        // put new code in the editor (undoable with Ctrl+Z) and build it
+        showCode: async (src, { name } = {}) => {
+          if (code.value.trim()) pushHistory(code.value);
+          if (name) { modelName = String(name).slice(0, 60); paintName(); }
+          framedRadius = 0;
+          await applyGeneratedCode(src, { show: "none" });
+          frameModel(modelGroup, { grow: 1.12 });
+        },
+        // wrap the model that is there now, e.g. difference(<expr>, …)
+        wrapModel: async (fn) => {
+          const expr = currentModelExpr();
+          if (!expr) throw new Error("this needs a single model expression in the editor");
+          pushHistory(code.value);
+          replaceModelExpr(fn(expr));
+          pushHistory();
+          await buildAfterToolEdit();
+        },
+        download: (name, data, type) => download(name, data, type),
+        exporters: () => getExporters(),
+        setStatus: (kind, msg) => setStatus(kind, msg),
+        // a picture of the scene as it is now (data URL), for previews
+        snapshot: () => { renderer.render(scene, camera); return renderer.domElement.toDataURL("image/png"); },
+        // which way the user is looking now (Relief plaque's "this view")
+        camera: () => ({ direction: camera.getWorldDirection(new THREE.Vector3()).toArray(), up: camera.up.toArray() }),
+      };
+    }
+    async function openLabTool(id) {
+      const load = LAB_TOOLS[id];
+      if (!load) return;
+      if (inPreview()) { refusePreviewTool("This tool"); return; }
+      setStatus("busy", "Opening the tool…");
+      try {
+        const m = await load();
+        setStatus("ok", "");
+        await m.open(labHost());
+      } catch (e) {
+        setStatus("err", `Couldn't open that tool: ${String(e?.message || e).slice(0, 100)}`);
+      }
     }
 
     function drillAtHit(hit) {
@@ -20963,7 +21164,40 @@ ${joined}${SITE_TAIL}`), joined);
       });
     }
 
+    // The website has no bridge to the slicer, so it hands the file over the
+    // way MakerWorld does: upload it for a day, then a slicer link
+    // (orcaslicer://open?file=...). viewer/slicerlink.js, loaded on the click.
+    const webSlicer = !orcaTab && !window.brepcodeDesktop?.openInSlicer && /^https?:$/.test(location.protocol);
+    async function openInSlicerWeb() {
+      if (!lastSolids.length) { setStatus("err", "Nothing to send — build a model first."); return; }
+      setStatus("busy", "Packing the model for the slicer…");
+      try {
+        const [exp, SL] = await Promise.all([getExporters(), import("./slicerlink.js")]);
+        const base = safeModelName();
+        const groups = colorGroupsForExport();
+        const distinct = new Set(groups.map((g) => g.color)).size;
+        const slicerPrinter = $("mf-printer")?.value || "";
+        const opts = {
+          source: code.value.trim(), printer: slicerPrinter, nozzle: $("mf-nozzle")?.value || "0.4",
+          plate: plateFor(slicerPrinter, exp) ?? currentPlate(),
+          scene: currentScene(), history: hist.stack,
+        };
+        const bytes = distinct > 1 || isBambu(slicerPrinter, exp) ? exp.colored3MF(groups, base, opts)
+                                   : exp.stlTo3MF(await exportSTL(), base, opts);
+        const name = `${base}.3mf`;
+        setStatus("ok", "Pick your slicer in the window that opened.");
+        SL.openSlicerPicker({
+          bytes, name,
+          download: () => download(name, bytes, "model/3mf"),
+          onDone: (s) => setStatus("ok", s.download ? `Saved ${name} for ${s.name}.` : `Sent ${name} to ${s.name}.`),
+        });
+      } catch (e) {
+        setStatus("err", `Couldn't open the slicer: ${String(e?.message || e).slice(0, 90)}`);
+      }
+    }
+
     async function openInSlicer() {
+      if (webSlicer) return openInSlicerWeb();
       if (!window.brepcodeDesktop?.openInSlicer && !orcaTab) return;
       if (!lastSolids.length) { setStatus("err", "Nothing to send — build a model first."); return; }
       setStatus("busy", "Packing the model for the slicer…");
@@ -21069,6 +21303,13 @@ ${joined}${SITE_TAIL}`), joined);
         // (a new window of any other kind would replace the tab just the same)
         return null;
       };
+    }
+    // The website: offered everywhere, it hands the file to whichever slicer
+    // the visitor picks.
+    else if (webSlicer) {
+      const btn = $("slicer-btn");
+      btn.style.display = "";
+      btn.querySelector("small").textContent = "Bambu, Orca, Cura, Creality…";
     }
     // Desktop only — and only worth offering once we know something can open it.
     else if (window.brepcodeDesktop?.slicerInfo) {
@@ -21773,7 +22014,8 @@ ${joined}${SITE_TAIL}`), joined);
       bcode: { kind: "code", desc: "The project itself - your source as editable text, with the scene and undo history riding inside. The one export that can come back and be changed." },
       share: { kind: "code", opts: ["short-row"], desc: "A link that IS the model. The whole recipe is compressed into the URL, so anyone who opens it gets your part - no upload, no account, nothing stored. Copied to your clipboard, ready to send." },
       slicer: { kind: "color", desc: orcaTab ? "Writes a colour 3MF that carries its BREPcode and puts it on this OrcaSlicer's plate (the Prepare tab)."
-        : "Writes a colour 3MF and hands it straight to OrcaSlicer." },
+        : window.brepcodeDesktop?.openInSlicer ? "Writes a colour 3MF and hands it straight to OrcaSlicer."
+        : "Writes a colour 3MF and opens it in your slicer: Bambu Studio, OrcaSlicer, Snapmaker Orca, Creality Print, Elegoo Slicer or Cura. The file waits on brepcode.com for one day so the slicer can fetch it, then it is deleted. PrusaSlicer only accepts links from Printables, so for it this saves the file to drag in." },
       publish: { kind: "color", desc: "Puts this model on the site at brepcode.com/<name> (source, thumbnail and a viewer page) and adds it to the stashed gallery. The stash lives on the site itself, not in this browser: it survives clearing local data, and anyone who unlocks the stash sees it there. The mesh travels with the page, so it works for anyone you send it to. Private until you share the link.", opts: ["publish-row"] },
       stl: { kind: "mono", ext: ".stl", opts: ["mesh-variant-row"], desc: "Triangles, one material. The universal 3D-print interchange - geometry only, so any colours are dropped." },
       obj: { kind: "mono", ext: ".obj", opts: ["mesh-variant-row"], desc: "Mesh for DCC and game tools (Blender, Maya, engines). Geometry only." },
@@ -24055,6 +24297,7 @@ let SIMPLIFY_TARGET = 10000;
         { id: "texture-btn", icon: "texture", label: "Surface texture", desc: "knurl, fuzzy, bumps: real geometry" },
         { id: "emboss-btn", icon: "emboss", label: "Photo emboss / label", desc: "an image as relief on a face" },
         { id: "code-qr-btn", icon: "qr", label: "QR code on a face", desc: "click a face to stamp it" },
+        { id: "pictureqr-btn", icon: "qr", label: "Picture QR code", desc: "a QR whose squares draw your picture" },
         { id: "code-dm-btn", icon: "datamatrix", label: "DataMatrix on a face", desc: "click a face to stamp it" },
       ] },
       { title: "Cut & reshape", tools: [
@@ -28203,6 +28446,7 @@ let SIMPLIFY_TARGET = 10000;
       const act = e.target.closest("[data-act]");
       if (!act) return;
       toolsMenu.classList.remove("open");
+      if (act.dataset.act.startsWith("lab:")) return openLabTool(act.dataset.act.slice(4));
       $(act.dataset.act).click();
     });
     addEventListener("pointerdown", (e) => {

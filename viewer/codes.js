@@ -254,13 +254,17 @@ export function gridToShape(g, o) {
     const row = g.grid[y];
     for (let x = 0; x < g.w; x++) {
       if (!row[x]) continue;
+      // a coloured picture code (g.tone + o.palette) merges a run only while
+      // its squares share a filament, so each colour prints as its own part
+      const tone = g.tone?.[y];
       let x2 = x;
-      while (x2 + 1 < g.w && row[x2 + 1]) x2++;     // merge the run
+      while (x2 + 1 < g.w && row[x2 + 1] && (!tone || tone[x2 + 1] === tone[x])) x2++;     // merge the run
       const runW = (x2 - x + 1) * module;
       const yPos = border + (oneD ? 0 : (g.h - 1 - y) * module);  // row 0 = top, read upright
       const barD = oneD ? barH : module;
+      const hex = tone && Array.isArray(o.palette) ? toHexColor(o.palette[tone[x]] ?? o.palette[0]) : darkHex;
       bars.push(dsl.translate([border + x * module, yPos, baseT],
-        tint(dsl.cube([runW, barD, relief]), darkHex)));
+        tint(dsl.cube([runW, barD, relief]), hex)));
       x = x2;
     }
   }
@@ -506,5 +510,82 @@ export function makeCodeOp(kind, onReady) {
       })());
     }
     throw new Error(`Generating the ${kind === "barcode" ? "barcode" : kind.toUpperCase()}… one moment.`);
+  };
+}
+
+// ---------------------------------------------------------------- picture QR
+//
+// A QR code whose own squares draw a picture (pictoqr, viewer/vendor/pictoqr,
+// made in the Picture QR maker, viewer/pictureqr.js). The solving happens once,
+// in the maker; the code then carries the finished square pattern as `grid`
+// (base64, one bit per square, row by row from the top) so the model rebuilds
+// exactly, offline, with no picture and no solver. `text` rides along so a
+// reader of the code can see what it says.
+export function packGrid(modules, size) {
+  const bytes = new Uint8Array(Math.ceil((size * size) / 8));
+  for (let i = 0; i < size * size; i++) if (modules[i]) bytes[i >> 3] |= 0x80 >> (i & 7);
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s);
+}
+
+export function unpackGrid(b64, size) {
+  const bin = atob(String(b64).replace(/\s+/g, ""));
+  if (bin.length < Math.ceil((size * size) / 8)) throw new Error("the grid is shorter than size × size");
+  const grid = [];
+  for (let y = 0; y < size; y++) {
+    const row = new Uint8Array(size);
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x;
+      row[x] = (bin.charCodeAt(i >> 3) >> (7 - (i & 7))) & 1;
+    }
+    grid.push(row);
+  }
+  return { grid, w: size, h: size };
+}
+
+// A colour per square for a coloured picture code: 4 bits each (palette
+// index 0-15), row by row from the top, base64. Only dark squares use it.
+export function packTones(tones, size) {
+  const bytes = new Uint8Array(Math.ceil((size * size) / 2));
+  for (let i = 0; i < size * size; i++) bytes[i >> 1] |= (tones[i] & 15) << (i & 1 ? 0 : 4);
+  let s = "";
+  for (const b of bytes) s += String.fromCharCode(b);
+  return btoa(s);
+}
+
+export function unpackTones(b64, size) {
+  const bin = atob(String(b64).replace(/\s+/g, ""));
+  if (bin.length < Math.ceil((size * size) / 2)) throw new Error("the colours are shorter than size × size");
+  const rows = [];
+  for (let y = 0; y < size; y++) {
+    const row = new Uint8Array(size);
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x;
+      row[x] = (bin.charCodeAt(i >> 1) >> (i & 1 ? 0 : 4)) & 15;
+    }
+    rows.push(row);
+  }
+  return rows;
+}
+
+export function makePictureQrOp() {
+  const cache = new Map();
+  return (o = {}) => {
+    const size = Math.round(Number(o.size));
+    if (!o.grid || !(size >= 21 && size <= 177)) {
+      throw new Error('pictureqr() needs the grid and size the Picture QR maker writes, e.g. pictureqr({ text: "…", size: 49, grid: "…" }). Make one from the Toolbox: Picture QR code.');
+    }
+    // colours: a palette of filament colours plus a 4-bit index per square
+    const tones = o.tones && Array.isArray(o.palette) && o.palette.length ? o.tones : null;
+    const key = `${size}|${o.grid}|${tones || ""}`;
+    let g = cache.get(key);
+    if (!g) {
+      g = unpackGrid(o.grid, size);
+      if (tones) g.tone = unpackTones(tones, size);
+      cache.set(key, g);
+    }
+    // a picture code reads best with a full 4-square quiet zone
+    return gridToShape(g, { border: 4 * (o.module ?? 1.2), module: 1.2, ...o });
   };
 }
