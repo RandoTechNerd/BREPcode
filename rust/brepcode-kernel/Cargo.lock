@@ -4,17 +4,100 @@ version = 4
 
 [[package]]
 name = "BREP_RANSAC"
-version = "0.1.5"
-source = "git+https://github.com/mmiscool/next.BREP.io_RUST_BREP_KERNEL?rev=4661b90d764a7b58c2ddba18a048f80e51463221#4661b90d764a7b58c2ddba18a048f80e51463221"
+version = "0.2.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2403f1df7e02cd5e6da76624ae3a61f27305a3970e09e89050dee8e5b2cd883c"
 dependencies = [
  "serde",
  "web-time",
 ]
 
 [[package]]
-name = "BREP_kernel"
-version = "0.11.0"
-source = "git+https://github.com/mmiscool/next.BREP.io_RUST_BREP_KERNEL?rev=4661b90d764a7b58c2ddba18a048f80e51463221#4661b90d764a7b58c2ddba18a048f80e51463221"
+name = "BREP_blend"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4be7ad734718078596a7663dab85ffffaa04fdcd08a6388ac66a50a8a21e95e6"
+dependencies = [
+ "BREP_RANSAC",
+ "BREP_boolean",
+ "BREP_construction",
+ "BREP_geometry",
+ "BREP_surface_offset",
+ "BREP_topology",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "spade",
+ "wasm-bindgen",
+ "web-time",
+]
+
+[[package]]
+name = "BREP_boolean"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "184ef29b3ff34255fd07af33aabe1463d3ae87588460c34214be3cd71e966743"
+dependencies = [
+ "BREP_RANSAC",
+ "BREP_geometry",
+ "BREP_topology",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "spade",
+ "wasm-bindgen",
+ "web-time",
+]
+
+[[package]]
+name = "BREP_construction"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "32141d7b6ededdc44f3d359ce8815cc6dc5db1023c6f55d7fcb02ffe20e6647a"
+dependencies = [
+ "BREP_RANSAC",
+ "BREP_boolean",
+ "BREP_geometry",
+ "BREP_topology",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "spade",
+ "wasm-bindgen",
+ "web-time",
+]
+
+[[package]]
+name = "BREP_direct_edit"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2466d5efa2ba1245dbd3ebe07480f5528e8b8ee8948ecd26810b608ac2a05a00"
+dependencies = [
+ "BREP_RANSAC",
+ "BREP_blend",
+ "BREP_boolean",
+ "BREP_construction",
+ "BREP_geometry",
+ "BREP_offset",
+ "BREP_surface_offset",
+ "BREP_topology",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "spade",
+ "wasm-bindgen",
+ "web-time",
+]
+
+[[package]]
+name = "BREP_geometry"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c83ef017739ab06898b727b562b5e540662e367bd8b72747c506c473e2f386b7"
 dependencies = [
  "BREP_RANSAC",
  "rustc-hash",
@@ -27,9 +110,57 @@ dependencies = [
 ]
 
 [[package]]
+name = "BREP_kernel"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "02beaddc654738758bf3687fe4812217a61bd175bbc49574b86dfc6e1b0aeaf8"
+dependencies = [
+ "BREP_RANSAC",
+ "BREP_blend",
+ "BREP_boolean",
+ "BREP_construction",
+ "BREP_direct_edit",
+ "BREP_geometry",
+ "BREP_offset",
+ "BREP_solvers",
+ "BREP_surface_offset",
+ "BREP_topology",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "spade",
+ "wasm-bindgen",
+ "web-time",
+]
+
+[[package]]
+name = "BREP_offset"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7ac5b4d1837608825794fe3749ad46c567527c8b5787d759cc3100153d1b371d"
+dependencies = [
+ "BREP_RANSAC",
+ "BREP_blend",
+ "BREP_boolean",
+ "BREP_construction",
+ "BREP_geometry",
+ "BREP_surface_offset",
+ "BREP_topology",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "spade",
+ "wasm-bindgen",
+ "web-time",
+]
+
+[[package]]
 name = "BREP_reconstruction"
-version = "0.8.0"
-source = "git+https://github.com/mmiscool/next.BREP.io_RUST_BREP_KERNEL?rev=4661b90d764a7b58c2ddba18a048f80e51463221#4661b90d764a7b58c2ddba18a048f80e51463221"
+version = "0.32.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d3ec34d41a79762e72f712e881d46a3e852520a2727e0bb2890b3e4dac97446"
 dependencies = [
  "BREP_RANSAC",
  "BREP_kernel",
@@ -38,10 +169,63 @@ dependencies = [
 ]
 
 [[package]]
-name = "allocator-api2"
-version = "0.2.21"
+name = "BREP_solvers"
+version = "0.35.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
+checksum = "73f4b69faaf2f83ff066ccb7cbae96fb39ed7ccc2fd65317f724efc3323fed9a"
+dependencies = [
+ "BREP_RANSAC",
+ "BREP_geometry",
+ "BREP_topology",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "spade",
+ "wasm-bindgen",
+ "web-time",
+]
+
+[[package]]
+name = "BREP_surface_offset"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "63c0724354e5b115735ddc26efc08c6fe83f133fc4d220eeba08b667a3607c73"
+dependencies = [
+ "BREP_RANSAC",
+ "BREP_geometry",
+ "BREP_topology",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "spade",
+ "wasm-bindgen",
+ "web-time",
+]
+
+[[package]]
+name = "BREP_topology"
+version = "0.35.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "246741e8b9854d1440e7f79085fe2eb9b572c5b0af1dbc9e865d9328f40d54ee"
+dependencies = [
+ "BREP_RANSAC",
+ "BREP_geometry",
+ "rustc-hash",
+ "serde",
+ "serde_json",
+ "slotmap",
+ "spade",
+ "wasm-bindgen",
+ "web-time",
+]
+
+[[package]]
+name = "allocator-api2"
+version = "0.2.22"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
 
 [[package]]
 name = "autocfg"
@@ -51,7 +235,7 @@ checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
 
 [[package]]
 name = "brep_kernel"
-version = "0.11.0-brepcode.1"
+version = "0.35.0-brepcode.1"
 dependencies = [
  "BREP_kernel",
  "BREP_reconstruction",
@@ -61,9 +245,9 @@ dependencies = [
 
 [[package]]
 name = "bumpalo"
-version = "3.20.3"
+version = "3.20.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
+checksum = "87a0cf66fd1eb2fb7b822cb78370d82303750809bc6ba855f3f58e517d3238db"
 
 [[package]]
 name = "cfg-if"
@@ -120,9 +304,9 @@ dependencies = [
 
 [[package]]
 name = "hashbrown"
-version = "0.17.1"
+version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ed5909b6e89a2db4456e54cd5f673791d7eca6732202bbf2a9cc504fe2f9b84a"
+checksum = "735eaa21a6a5ffb2e84362faaeb90c05ba8e19797ca30428478cb6ea3a4921bc"
 
 [[package]]
 name = "indexmap"
@@ -131,14 +315,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cc4e190f5d26ca7051642629da2c52fc03bde85a03197c99408dcd291734c855"
 dependencies = [
  "equivalent",
- "hashbrown 0.17.1",
+ "hashbrown 0.17.2",
 ]
 
 [[package]]
 name = "itoa"
-version = "1.0.18"
+version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f42a60cbdf9a97f5d2305f08a87dc4e09308d1276d28c869c684d7777685682"
+checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "js-sys"
@@ -168,9 +352,9 @@ dependencies = [
 
 [[package]]
 name = "pin-project-lite"
-version = "0.2.17"
+version = "0.2.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+checksum = "c938015719552d665fd0553b90d96cd7ff58e83e4c061ca99e6bb78865a72752"
 
 [[package]]
 name = "proc-macro2"
@@ -270,9 +454,9 @@ dependencies = [
 
 [[package]]
 name = "smallvec"
-version = "1.16.4"
+version = "1.16.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d0d5d4b1981b8bbbb7aed204cae5726d683d5d6ac7e74ec54122ea28f315e7c8"
+checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
 name = "spade"
@@ -288,9 +472,9 @@ dependencies = [
 
 [[package]]
 name = "syn"
-version = "3.0.9"
+version = "3.0.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d78c8dee4c7bf0e14673097256fed6142ce9d3b85a408189d07482442145823b"
+checksum = "4ae9ccbea3a7b0b09443036490c8f34a8b1b760fd345e5c0dae0aac718faea79"
 dependencies = [
  "proc-macro2",
  "quote",

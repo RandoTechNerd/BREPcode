@@ -499,9 +499,9 @@ export function parabola_curve_json(request_json: string): string;
 export function parameter_point_in_face_json(request_json: string): string;
 
 /**
- * The current library in the `partsLibrary` block shape — what SAVE must
- * serialize into the document (never the loaded block: this copy carries
- * healed snapshots, refreshes, and GC).
+ * The current library in the `partsLibrary` block shape — what
+ * SAVE must serialize into the document (never the loaded block: this copy
+ * carries healed snapshots, refreshes, and GC).
  */
 export function parts_library_json(): string;
 
@@ -645,7 +645,8 @@ export function split_solid_by_face_surface_json(request_json: string): string;
 /**
  * Cut a solid by a plane (Golovanov §6.4). Returns `{ "below": <solid>,
  * "above": <solid> }` — the −n and +n pieces of the split. Errors with
- * "plane does not intersect the solid" when the plane misses the body.
+ * "plane does not intersect the solid" when the plane misses the body, and
+ * with the boolean's own refusal when the cut fails.
  */
 export function split_solid_by_plane_json(request_json: string): string;
 
