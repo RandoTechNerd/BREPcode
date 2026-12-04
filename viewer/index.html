@@ -18910,6 +18910,76 @@ ${joined}${SITE_TAIL}`), joined);
     // Stamp a scannable code onto the face you clicked. Same shape as the drill
     // tool, but a union rather than a cut: the code is built flat in XY, so it
     // gets turned to stand on the face's normal and centred on the click.
+    // How the clicked face curves under a code `span` mm across: a least-squares
+    // shape operator from the face's own vertex normals near the click (how the
+    // normal turns as you move along the surface), its eigenvectors the
+    // directions of greatest and least bend. Returns the frame the code should
+    // lie in ({ t1, t2, n }: its X, Y and up) and the radius each way, 0 where
+    // the face is flat that way, + convex (a bottle), - concave (inside a
+    // ring). Null for a flat face: the code stamps flat as before.
+    function faceBend(hit, n, span) {
+      const obj = hit.object, geo = obj?.geometry;
+      const P = geo?.attributes?.position, Nn = geo?.attributes?.normal;
+      if (!P || !Nn) return null;
+      const nm = new THREE.Matrix3().getNormalMatrix(obj.matrixWorld);
+      const t1 = Math.abs(n.z) < 0.9 ? new THREE.Vector3(0, 0, 1).cross(n).normalize() : new THREE.Vector3(1, 0, 0).cross(n).normalize();
+      const t2 = n.clone().cross(t1);
+      const reach = Math.max(span * 0.6, 2);
+      const p = new THREE.Vector3(), q = new THREE.Vector3();
+      let sxx = 0, sxy = 0, syy = 0, b1x = 0, b1y = 0, b2x = 0, b2y = 0, used = 0;
+      const step = Math.max(1, Math.floor(P.count / 6000));
+      const near = [];
+      for (let i = 0; i < P.count; i += step) {
+        p.fromBufferAttribute(P, i).applyMatrix4(obj.matrixWorld).sub(hit.point);
+        const dist = p.length();
+        if (dist > reach * 4) continue;
+        q.fromBufferAttribute(Nn, i).applyMatrix3(nm).normalize();
+        if (q.dot(n) < 0.3) continue;            // the other side of an edge
+        const x = p.dot(t1), y = p.dot(t2);
+        q.sub(n);
+        near.push([dist, x, y, q.dot(t1), q.dot(t2)]);
+      }
+      // the face's vertices within reach; a coarse face (a cylinder is vertices
+      // on its two rims only) lends its nearest ones instead
+      near.sort((A, B) => A[0] - B[0]);
+      const inReach = near.filter((v) => v[0] <= reach);
+      for (const [, x, y, u, v] of inReach.length >= 8 ? inReach : near.slice(0, 32)) {
+        sxx += x * x; sxy += x * y; syy += y * y;
+        b1x += u * x; b1y += u * y; b2x += v * x; b2y += v * y;
+        used++;
+      }
+      if (used < 6 || sxx + syy < 1e-6) return null;
+      // fit S = [[a, b], [b, c]] to (u, v) = S (x, y), least squares
+      const M = [[sxx, sxy, 0], [sxy, sxx + syy, sxy], [0, sxy, syy]];
+      const r = [b1x, b1y + b2x, b2y];
+      const det = (m) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+      const D0 = det(M);
+      if (Math.abs(D0) < 1e-12) return null;
+      const col = (k) => M.map((row, i) => row.map((v, j) => (j === k ? r[i] : v)));
+      const [a, b, c] = [0, 1, 2].map((k) => det(col(k)) / D0);
+      const mid = (a + c) / 2, dev = Math.hypot((a - c) / 2, b);
+      const k1 = mid + dev, k2 = mid - dev;
+      const ang = 0.5 * Math.atan2(2 * b, a - c);
+      const e1 = t1.clone().multiplyScalar(Math.cos(ang)).addScaledVector(t2, Math.sin(ang)).normalize();
+      const e2 = n.clone().cross(e1);
+      // a bend that moves the surface less than 0.05 mm across the code is flat
+      const radius = (k) => (Math.abs(k) * span * span / 8 < 0.05 ? 0 : Math.round(10 / k) / 10);
+      const rx = radius(k1), ry = radius(k2);
+      if (!rx && !ry) return null;
+      return { t1: e1, t2: e2, n, rx, ry };
+    }
+    // rotate([...]) taking the code's X, Y, Z onto t1, t2, n (degrees, XYZ order)
+    function frameRotation(t1, t2, n) {
+      const m = new THREE.Matrix4().makeBasis(t1, t2, n);
+      const e = new THREE.Euler().setFromRotationMatrix(m, "XYZ");
+      const d = (rad) => Math.round((rad * 1800) / Math.PI) / 10;
+      return `[${d(e.x)}, ${d(e.y)}, ${d(e.z)}]`;
+    }
+    const wrapArg = (bend) => (bend ? `, wrap: { ${[bend.rx ? `rx: ${bend.rx}` : "", bend.ry ? `ry: ${bend.ry}` : ""].filter(Boolean).join(", ")} }` : "");
+    const wrapNote = (bend) => (!bend ? ""
+      : bend.rx && bend.ry ? ` It is <b>wrapped</b> onto the curved face (radius ${bend.rx} mm one way, ${bend.ry} mm the other).`
+      : ` It is <b>wrapped</b> round the curved face (radius ${Math.abs(bend.rx || bend.ry)} mm${(bend.rx || bend.ry) < 0 ? ", inside" : ""}).`);
+
     function codeAtHit(hit) {
       const expr = currentModelExpr();
       if (!expr) { setCodeArmed(false); return; }
@@ -18920,10 +18990,14 @@ ${joined}${SITE_TAIL}`), joined);
       const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
       const e = new THREE.Euler().setFromQuaternion(q, "XYZ");
       const deg = (rad) => r1((rad * 180) / Math.PI);
-      const rot = `[${deg(e.x)}, ${deg(e.y)}, ${deg(e.z)}]`;
+      let rot = `[${deg(e.x)}, ${deg(e.y)}, ${deg(e.z)}]`;
       const pt = `[${r1(p.x)}, ${r1(p.y)}, ${r1(p.z)}]`;
       const kind = codeArmedKind;
-      if (kind === "pictureqr") return pictureQrAtHit(expr, pt, rot);
+      if (kind === "pictureqr") {
+        const o = pendingPictureQr;
+        const bend = o ? faceBend(hit, n, ((o.size || 25) + 8) * (o.module || 1.2)) : null;
+        return pictureQrAtHit(expr, pt, bend ? frameRotation(bend.t1, bend.t2, n) : rot, bend);
+      }
       // Sized to the part, not a fixed 1.6 mm a square: at 1.6 the code was
       // 51 mm (DataMatrix) to 74 mm (QR) across, wider than a whole Benchy.
       // Up to 60% of the part's smallest dimension, over the width the default
@@ -18933,9 +19007,12 @@ ${joined}${SITE_TAIL}`), joined);
       const across = kind === "qrcode" ? 46 : 32;
       const module = dims[0] > 0 ? Math.min(1.6, Math.max(0.8, r1((0.6 * dims[0]) / across))) : 1.6;
       const tooBig = dims[0] > 0 && module * across > dims[0];
+      // on a curved face the code wraps round it instead of standing off it
+      const bend = faceBend(hit, n, module * across);
+      if (bend) rot = frameRotation(bend.t1, bend.t2, n);
       pushHistory(code.value);
       replaceModelExpr(`union(\n  ${expr},\n  translate(${pt}, rotate(${rot},\n`
-        + `    ${kind}({ text: "BREPCODE", module: ${module}, base: 0.6, center: true }))),\n)`);
+        + `    ${kind}({ text: "BREPCODE", module: ${module}, base: 0.6, center: true${wrapArg(bend)} }))),\n)`);
       setCodeArmed(false);
       code.focus();
       // select the text so it can be typed over straight away
@@ -18943,7 +19020,7 @@ ${joined}${SITE_TAIL}`), joined);
       if (m) code.setSelectionRange(m.index + m[0].length - m[1].length - 1, m.index + m[0].length - 1);
       pushHistory();
       buildAfterToolEdit();
-      hint.innerHTML = `Stamped a <b>${kind}</b> on that face, ${module} mm a square (about ${Math.round(module * across)} mm across). Type to replace the text; `
+      hint.innerHTML = `Stamped a <b>${kind}</b> on that face, ${module} mm a square (about ${Math.round(module * across)} mm across).${wrapNote(bend)} Type to replace the text; `
         + "<code>module</code> is mm per square (1.2+ scans most reliably), <code>base</code> the backing plate. "
         + (tooBig ? `<b>It's still wider than this part</b> (${r1(dims[0])} mm): a shorter text${kind === "qrcode" ? ", or a DataMatrix (about 30% smaller for the same text)," : ""} makes it smaller. ` : "")
         + "The squares are tagged dark and the plate light, so a 2-colour 3MF prints it scannable.";
@@ -18960,7 +19037,7 @@ ${joined}${SITE_TAIL}`), joined);
       : `pictureqr({ text: ${JSON.stringify(o.text)}, size: ${o.size}, module: ${o.module}, base: ${o.base}, relief: ${o.relief}${qrColours(o)}${extra},`
         + (o.palette ? `\n    palette: ${JSON.stringify(o.palette)},\n    tones: "${o.tones}",` : "")
         + `\n    grid: "${o.grid}" })`;
-    function pictureQrAtHit(expr, pt, rot) {
+    function pictureQrAtHit(expr, pt, rot, bend = null) {
       const o = pendingPictureQr;
       setCodeArmed(false);
       if (!o) return;
@@ -18968,11 +19045,11 @@ ${joined}${SITE_TAIL}`), joined);
       replaceModelExpr(`union(
   ${expr},
   translate(${pt}, rotate(${rot},
-    ${pictureQrCall({ ...o, base: 0.6 }, ", center: true")})),
+    ${pictureQrCall({ ...o, base: 0.6 }, `, center: true${wrapArg(bend)}`)})),
 )`);
       pushHistory();
       buildAfterToolEdit();
-      hint.innerHTML = `Stamped a <b>${o.plain ? "QR code" : "picture QR"}</b> on that face, ${o.module} mm a square${o.plain ? "" : ` (about ${Math.round((o.size + 8) * o.module)} mm across)`}. `
+      hint.innerHTML = `Stamped a <b>${o.plain ? "QR code" : "picture QR"}</b> on that face, ${o.module} mm a square${o.plain ? "" : ` (about ${Math.round((o.size + 8) * o.module)} mm across)`}.${wrapNote(bend)} `
         + "Print the squares and the plate in two contrasting colours, and scan it with your phone before a long print.";
     }
     function openPictureQrMaker() {

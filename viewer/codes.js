@@ -269,12 +269,70 @@ export function gridToShape(g, o) {
     }
   }
   if (!bars.length) throw new Error("empty code — nothing to build");
+  if (o.wrap) return wrapCode(g, o, { module, border, baseT, relief, barH, oneD, codeW, codeH, darkHex, baseHex });
   const shape = dsl.group(base, ...bars);
   // center:true puts the plate's middle on the origin, which is what placing a
   // code on a face needs: the click point becomes the code's centre.
   if (!o.center) return shape;
   const plateW = codeW + 2 * border, plateH = codeH + 2 * border;
   return dsl.translate([-plateW / 2, -plateH / 2, 0], shape);
+}
+
+// ------------------------------------------------------------- wrapped codes
+//
+// wrap: { rx, ry } lays the code ON a curved face instead of a flat plate
+// standing off it: rx bends it along its own X (the radius of the surface
+// that way, + convex like a bottle, - concave like the inside of a ring), ry
+// along its own Y; leave one out for a cylinder, give both for a sphere or a
+// saddle. The Toolbox measures them off the face you click.
+//
+// The plate and the squares become small flat pieces, each turned onto the
+// curve about the centre of curvature (0, 0, -r) and sunk by its own sag so it
+// fuses with the surface. Pieces stay boxes, so the code stays on the exact
+// kernel; a piece is cut no wider than keeps its chord within 0.03 mm of the
+// curve. The code's centre sits on the origin, +Z out of the surface (as
+// center: true), which is where the face click puts it.
+function wrapCode(g, o, k) {
+  const { module, border, baseT, relief, barH, oneD, codeW, codeH, darkHex, baseHex } = k;
+  const radius = (v) => { const r = Number(v); return Number.isFinite(r) && Math.abs(r) > 1e-6 ? r : 0; };
+  const rx = radius(o.wrap.rx ?? o.wrap.r), ry = radius(o.wrap.ry);
+  const plateW = codeW + 2 * border, plateH = codeH + 2 * border;
+  const TOL = 0.03;
+  const span = (r) => (r ? Math.max(module * 0.5, Math.sqrt(8 * Math.abs(r) * TOL)) : Infinity);
+  const wx = span(rx), wy = span(ry);
+  const sag = (w, r) => (r ? (w * w) / (8 * Math.abs(r)) : 0);
+  const out = [];
+  const DEG = 180 / Math.PI;
+  // one flat box from (x0, y0, z0) to (x1, y1, z1) in plate coordinates, cut and bent
+  const piece = (x0, x1, y0, y1, z0, z1, hex) => {
+    const nx = Math.max(1, Math.ceil((x1 - x0) / wx - 1e-9)), ny = Math.max(1, Math.ceil((y1 - y0) / wy - 1e-9));
+    const w = (x1 - x0) / nx, h = (y1 - y0) / ny;
+    const sink = sag(w, rx) + sag(h, ry) + (z0 <= 0 ? 0.1 : 0.02);
+    for (let i = 0; i < nx; i++) for (let j = 0; j < ny; j++) {
+      const cx = x0 + (i + 0.5) * w - plateW / 2, cy = y0 + (j + 0.5) * h - plateH / 2;
+      let s = dsl.translate([-w / 2, -h / 2, z0 - sink], dsl.cube([w, h, z1 - z0 + sink]));
+      s = ry ? dsl.translate([0, 0, -ry], dsl.rotate([-(cy / ry) * DEG, 0, 0], dsl.translate([0, 0, ry], s))) : dsl.translate([0, cy, 0], s);
+      s = rx ? dsl.translate([0, 0, -rx], dsl.rotate([0, (cx / rx) * DEG, 0], dsl.translate([0, 0, rx], s))) : dsl.translate([cx, 0, 0], s);
+      out.push(tint(s, hex));
+    }
+  };
+  if (baseT > 0) piece(0, plateW, 0, plateH, 0, baseT, baseHex);
+  for (let y = 0; y < g.h; y++) {
+    const row = g.grid[y];
+    for (let x = 0; x < g.w; x++) {
+      if (!row[x]) continue;
+      const tone = g.tone?.[y];
+      let x2 = x;
+      while (x2 + 1 < g.w && row[x2 + 1] && (!tone || tone[x2 + 1] === tone[x])) x2++;
+      const yPos = border + (oneD ? 0 : (g.h - 1 - y) * module);
+      const hex = tone && Array.isArray(o.palette) ? toHexColor(o.palette[tone[x]] ?? o.palette[0]) : darkHex;
+      piece(border + x * module, border + (x2 + 1) * module, yPos, yPos + (oneD ? barH : module), baseT, baseT + relief, hex);
+      x = x2;
+    }
+  }
+  const shape = dsl.group(...out);
+  // center: false keeps the plate's corner at the origin, as a flat code does
+  return o.center ? shape : dsl.translate([plateW / 2, plateH / 2, 0], shape);
 }
 
 // Letters -> solids. `size` = cap height in mm; run-merged per row. Centred in
