@@ -46,11 +46,27 @@ export function shapeToSdf(shape, opts = {}) {
   const nums = [];
   let count = 0;
   const push = (...v) => { const at = nums.length; for (const x of v) nums.push(+x || 0); return at; };
+  // Colours, as colorize() threads them down the tree (a piece takes its own
+  // colour, else its nearest coloured ancestor's): palette slot 1-15, 0 the
+  // model's default. The slot rides in the LEAF opcode's high bits.
+  const palette = [];
+  const slot = (c) => {
+    if (typeof c !== "string" || !c) return 0;
+    let i = palette.indexOf(c);
+    if (i < 0) { if (palette.length >= 15) return 0; palette.push(c); i = palette.length - 1; }
+    return i + 1;
+  };
+  let col = null;                       // the colour in force while visiting
 
   // Each visit returns { code: [[op,a,b,c], ...], lo, hi }: postfix code and world box.
   const visit = (n, M) => {
     if (!n || typeof n !== "object") throw new Unsupported("empty shape");
     if (++count > maxNodes) throw new Unsupported(`more than ${maxNodes} pieces`);
+    const outer = col;
+    if (n.color) col = n.color;
+    try { return visitKind(n, M); } finally { col = outer; }
+  };
+  const visitKind = (n, M) => {
     switch (n.kind) {
       case "xform": return visit(n.child, new Matrix4().multiplyMatrices(M, n.matrix));
       case "group": return combine("UNION", n.children, M);
@@ -73,18 +89,27 @@ export function shapeToSdf(shape, opts = {}) {
       const e = inv.elements;           // column-major
       xf = push(e[0], e[4], e[8], e[12], e[1], e[5], e[9], e[13], e[2], e[6], e[10], e[14], stretch(inv));
     }
-    return { code: [[OP.LEAF, type, at, xf]], ...transformBox(lo, hi, M) };
+    return { code: [[OP.LEAF + 16 * slot(col), type, at, xf]], ...transformBox(lo, hi, M) };
   };
 
   const combine = (operation, children, M) => {
     const kids = children.filter(Boolean).map((c) => visit(c, M));
     if (!kids.length) throw new Unsupported("empty boolean");
     if (kids.length === 1) return kids[0];
+    const op = { UNION: OP.UNION, SUBTRACT: OP.SUB, INTERSECT: OP.INTER }[operation];
+    if (!op) throw new Unsupported(`boolean ${operation}`);
+    // Many pieces (a QR's squares, a grid of holes): a box tree, so one box
+    // test skips a whole cluster instead of every piece being tested in turn.
+    // A union is regrouped as a tree of unions; many cutters become one union
+    // of cutters (a - b - c = a - (b | c)), then one cut.
+    if (op === OP.UNION && kids.length > 6) return boxTree(kids);
+    if (op === OP.SUB && kids.length > 7) {
+      const tools = boxTree(kids.slice(1));
+      return joinPair(kids[0], tools, OP.SUB);
+    }
     const [head, ...rest] = kids;
     const code = [...head.code];
     const lo = head.lo.slice(), hi = head.hi.slice();
-    const op = { UNION: OP.UNION, SUBTRACT: OP.SUB, INTERSECT: OP.INTER }[operation];
-    if (!op) throw new Unsupported(`boolean ${operation}`);
     for (const k of rest) {
       // a child's box is a lower bound on its distance: when it says the child
       // cannot change the answer, skip its code and the combine (patterns of holes)
@@ -108,6 +133,7 @@ export function shapeToSdf(shape, opts = {}) {
     const e = NO_EDGES.slice();
     let c = n;
     for (; c?.kind === "edgeop"; c = c.child) {
+      if (c.color) col = c.color;
       const kind = c.code === "F" ? 1 : c.code === "CH" ? 2 : 0;
       const amt = +c.amount;
       if (!kind || !(amt > 0) || (c.faces != null && c.faces !== "all")) continue;
@@ -118,9 +144,31 @@ export function shapeToSdf(shape, opts = {}) {
         if (i != null && !e[i]) { e[i] = kind; e[i + 1] = amt; }
       }
     }
+    if (c?.color) col = c.color;
     if (c?.kind === "prim" && (c.code === "P.CU" || c.code === "P.CY")) return leaf(...prim(c, e), M);
     if (c?.kind === "prism") return leaf(LEAF.PRISM, prismData(c, e), prismBox(c), M);
     return visit(c, M);                         // shown sharp
+  };
+
+  // a then b, joined by op, with b skipped when its box says it cannot matter
+  const joinPair = (a, b, op) => {
+    const code = [...a.code];
+    if (op !== OP.INTER) code.push([OP.TEST, push(...b.lo, ...b.hi), op === OP.UNION ? 0 : 1, b.code.length + 1]);
+    code.push(...b.code, [op, 0, 0, 0]);
+    const lo = a.lo.slice(), hi = a.hi.slice();
+    if (op === OP.UNION) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], b.lo[i]); hi[i] = Math.max(hi[i], b.hi[i]); }
+    return { code, lo, hi };
+  };
+  // pieces split in halves along their spread's longest axis, unioned as a tree
+  const boxTree = (list) => {
+    if (list.length === 1) return list[0];
+    if (list.length <= 3) return list.slice(1).reduce((acc, k) => joinPair(acc, k, OP.UNION), list[0]);
+    const c = list.map((k) => k.lo.map((v, i) => (v + k.hi[i]) / 2));
+    const span = [0, 1, 2].map((i) => Math.max(...c.map((p) => p[i])) - Math.min(...c.map((p) => p[i])));
+    const ax = span.indexOf(Math.max(...span));
+    const order = list.map((k, i) => [c[i][ax], k]).sort((x, y) => x[0] - y[0]).map((x) => x[1]);
+    const half = order.length >> 1;
+    return joinPair(boxTree(order.slice(0, half)), boxTree(order.slice(half)), OP.UNION);
   };
 
   // ---------------------------------------------------------- primitives
@@ -200,14 +248,14 @@ export function shapeToSdf(shape, opts = {}) {
     const at = push(planes.length, ...planes.flat());
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     for (const p of pts) for (let i = 0; i < 3; i++) { lo[i] = Math.min(lo[i], p.getComponent(i)); hi[i] = Math.max(hi[i], p.getComponent(i)); }
-    return { code: [[OP.LEAF, LEAF.PLANES, at, -1]], lo, hi };
+    return { code: [[OP.LEAF + 16 * slot(col), LEAF.PLANES, at, -1]], lo, hi };
   };
 
   try {
     const root = visit(shape, new Matrix4());
     // the stack the program needs (each LEAF pushes, each combine pops one)
     let sp = 0, deep = 0;
-    for (const [op] of root.code) { if (op === OP.LEAF) deep = Math.max(deep, ++sp); else if (op !== OP.TEST) sp--; }
+    for (const [op] of root.code) { if ((op & 15) === OP.LEAF) deep = Math.max(deep, ++sp); else if (op !== OP.TEST) sp--; }
     if (deep > SDF_STACK) return { ok: false, reason: `nested ${deep} deep` };
     const pad = 0.02 * Math.max(...root.hi.map((h, i) => h - root.lo[i]), 1) + 0.5;
     const bounds = [root.lo.map((v) => v - pad), root.hi.map((v) => v + pad)];
@@ -215,7 +263,7 @@ export function shapeToSdf(shape, opts = {}) {
     const data = new Float32Array(root.code.length * 4 + nums.length);
     root.code.forEach((ins, i) => data.set(ins, i * 4));
     data.set(nums, root.code.length * 4);
-    return { ok: true, data, count: root.code.length, bounds, nodes: count };
+    return { ok: true, data, count: root.code.length, bounds, nodes: count, palette };
   } catch (e) {
     if (e instanceof Unsupported) return { ok: false, reason: e.message };
     return { ok: false, reason: String(e?.message || e) };
@@ -277,18 +325,23 @@ float leafSd(int type,vec3 p,int o,int base){
     if(m==0)return d;float wc=dot(p.xy,vec2(sdD(o+1),sdD(o+2)));return max(d,m==1?max(-p.y,wc):min(-p.y,wc));}
   if(type==8){int n=int(sdD(o));float d=-1e9;for(int i=0;i<n;i++){int k=o+1+4*i;d=max(d,dot(p,vec3(sdD(k),sdD(k+1),sdD(k+2)))+sdD(k+3));}return d;}
   return 1e9;}
+// the palette slot (0 = the model's own colour) of the surface nearest the
+// last point sdf() looked at: a union takes the nearer piece's, a cut or a
+// crossing keeps the body's (the cutter's walls are the body's faces)
+int sdfSlot;
 float sdf(vec3 p){
-  float st[${SDF_STACK}];int sp=0;int base=uCount*4;
+  float st[${SDF_STACK}];int cs[${SDF_STACK}];int sp=0;int base=uCount*4;
   for(int pc=0;pc<uCount;pc++){
-    int i4=pc*4;int op=int(sdD(i4));
+    int i4=pc*4;int op=int(sdD(i4));int slot=op>>4;op&=15;
     if(op==1){int t=int(sdD(i4+1)),o=base+int(sdD(i4+2)),x=int(sdD(i4+3));vec3 q=p;float f=1.;
       if(x>=0){int b=base+x;vec4 h=vec4(p,1.);q=vec3(dot(h,vec4(sdD(b),sdD(b+1),sdD(b+2),sdD(b+3))),dot(h,vec4(sdD(b+4),sdD(b+5),sdD(b+6),sdD(b+7))),dot(h,vec4(sdD(b+8),sdD(b+9),sdD(b+10),sdD(b+11))));f=sdD(b+12);}
-      st[sp]=leafSd(t,q,o,base)*f;sp++;}
+      st[sp]=leafSd(t,q,o,base)*f;cs[sp]=slot;sp++;}
     else if(op==5){int b=base+int(sdD(i4+1));vec3 lo=vec3(sdD(b),sdD(b+1),sdD(b+2)),hi=vec3(sdD(b+3),sdD(b+4),sdD(b+5));
       float bd=boxSd(abs(p-(lo+hi)*.5)-(hi-lo)*.5);float top=st[sp-1];
       if(sdD(i4+2)<.5?bd>=top:bd>=abs(top))pc+=int(sdD(i4+3));}
-    else{sp--;float b=st[sp],a=st[sp-1];st[sp-1]=op==2?min(a,b):op==3?max(a,-b):max(a,b);}
+    else{sp--;float b=st[sp],a=st[sp-1];if(op==2&&b<a)cs[sp-1]=cs[sp];st[sp-1]=op==2?min(a,b):op==3?max(a,-b):max(a,b);}
   }
+  sdfSlot=sp>0?cs[0]:0;
   return sp>0?st[0]:1e9;}
 `;
 

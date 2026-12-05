@@ -29,8 +29,9 @@ varying vec3 vSdfWorld;
 uniform mat4 uInvModel, uModel, uVP;
 uniform vec3 uLo, uHi, uCamDir;
 uniform float uOrtho, uPix, uEdges;
+uniform vec3 uPalette[16];
 ${SDF_VM}
-vec3 sdfVP; vec3 sdfN; float sdfAO; float sdfLine; float sdfDepth;
+vec3 sdfVP; vec3 sdfN; float sdfAO; float sdfLine; float sdfDepth; int sdfHitSlot = 0;
 bool sdfMarch(){
   vec3 pw = (uInvModel * vec4(vSdfWorld, 1.)).xyz;
   vec3 rd, ro;
@@ -56,7 +57,7 @@ bool sdfMarch(){
       // the pixel's own footprint at this distance: the silhouette line's width
       float px = uPix * (uOrtho > .5 ? 1. : t);
       if (d / px < near) { near = d / px; tNear = t; }
-      if (d < max(size * 2e-5, px * .3)) { p = q; dHit = d; phase = 1; wide = px * 2.; continue; }
+      if (d < max(size * 2e-5, px * .3)) { p = q; dHit = d; sdfHitSlot = sdfSlot; phase = 1; wide = px * 1.6; continue; }
       t += d * .95;
       if (t > t1) break;
     } else if (phase == 1) {
@@ -69,20 +70,20 @@ bool sdfMarch(){
       if (++k == 4) { nw = normalize(nw); phase = 3; k = 0; }
     } else {
       ao += (s - d) / s;
-      if (++k == 3) { phase = 4; break; }
+      if (++k == 2) { phase = 4; break; }
     }
   }
   if (phase == 0) {
     // a miss that passed within a pixel or so of the surface: the silhouette
-    if (uEdges < .5 || near > 1.6) return false;
-    sdfLine = 1. - smoothstep(.8, 1.6, near);
+    if (uEdges < .5 || near > 1.35) return false;
+    sdfLine = 1. - smoothstep(.65, 1.35, near);
     p = ro + rd * tNear;
     n = -rd;
   } else {
     if (phase < 2) n = normalize(n + vec3(0., 0., 1e-6));
-    if (phase >= 3 && uEdges > .5) sdfLine = max(smoothstep(.09, .25, abs(bend - 4. * dHit) / (4. * wide)), smoothstep(.06, .2, 1. - dot(n, nw)));
+    if (phase >= 3 && uEdges > .5) sdfLine = max(smoothstep(.1, .2, abs(bend - 4. * dHit) / (4. * wide)), smoothstep(.06, .14, 1. - dot(n, nw)));
   }
-  sdfAO = clamp(1. - ao * .15, .55, 1.);
+  sdfAO = clamp(1. - ao * .22, .55, 1.);
   vec4 vp = viewMatrix * uModel * vec4(p, 1.);
   sdfVP = -vp.xyz;                                       // as three's vViewPosition
   sdfN = normalize((viewMatrix * uModel * vec4(n, 0.)).xyz);
@@ -96,6 +97,8 @@ bool sdfMarch(){
 export function createSdfPreview({ THREE, scene, camera, renderer, modelGroup, hideGroups = () => [], wake = () => {}, lowRes = true, edges = true }) {
   const W = 1024;
   let tex = null, texRows = 0;
+  let savedRatio = null;
+  let needLow = false;
   const u = {
     uData: { value: null },
     uCount: { value: 0 },
@@ -107,6 +110,7 @@ export function createSdfPreview({ THREE, scene, camera, renderer, modelGroup, h
     uCamDir: { value: new THREE.Vector3() },
     uOrtho: { value: 0 },
     uPix: { value: 0.001 },
+    uPalette: { value: Array.from({ length: 16 }, () => new THREE.Color()) },
     uEdges: { value: edges ? 1 : 0 },
   };
   // the app's solid material (makeSolidMat); colour and finish copied on show
@@ -118,12 +122,14 @@ export function createSdfPreview({ THREE, scene, camera, renderer, modelGroup, h
       .replace("#include <worldpos_vertex>", "#include <worldpos_vertex>\n\tvSdfWorld = ( modelMatrix * vec4( transformed, 1.0 ) ).xyz;");
     sh.fragmentShader = sh.fragmentShader
       .replace("void main() {", `${MARCH}\nvoid main() {\n\tif ( !sdfMarch() ) discard;`)
+      // each piece in its own colorize() colour; slot 0 is the model's own
+      .replace("vec4 diffuseColor = vec4( diffuse, opacity );", "vec4 diffuseColor = vec4( sdfHitSlot > 0 ? uPalette[ sdfHitSlot ] : diffuse, opacity );")
       .replace("#include <normal_fragment_begin>", "float faceDirection = 1.0;\n\tvec3 normal = sdfN;\n\tvec3 nonPerturbedNormal = normal;")
       .replace("#include <lights_fragment_begin>", THREE.ShaderChunk.lights_fragment_begin.split("vViewPosition").join("sdfVP"))
       .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n\treflectedLight.indirectDiffuse *= sdfAO;\n\treflectedLight.directDiffuse *= mix( 1.0, sdfAO, 0.5 );")
       .replace("#include <dithering_fragment>", "#include <dithering_fragment>\n\tgl_FragColor.rgb = mix( gl_FragColor.rgb, vec3( 0.02 ), sdfLine );\n\tgl_FragDepth = sdfDepth;");
   };
-  material.customProgramCacheKey = () => "brep-sdf-preview-1";
+  material.customProgramCacheKey = () => "brep-sdf-preview-4";
   const geo = new THREE.BoxGeometry(1, 1, 1);
   const holder = new THREE.Group();    // follows modelGroup's placement
   holder.matrixAutoUpdate = false;
@@ -141,6 +147,7 @@ export function createSdfPreview({ THREE, scene, camera, renderer, modelGroup, h
   const cover = () => { for (const g of covered()) if (g.visible) { g.visible = false; hidden.add(g); } };
 
   const buf = new THREE.Vector2();
+  let lastFrame = 0, frameMs = 16;
   mesh.onBeforeRender = (r, s, cam) => {
     // a build already in flight may land mid-drag and show the old model again
     if (covered().some((g) => g.visible)) { cover(); wake(50); }
@@ -152,11 +159,24 @@ export function createSdfPreview({ THREE, scene, camera, renderer, modelGroup, h
     u.uVP.value.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse);
     u.uOrtho.value = cam.isOrthographicCamera ? 1 : 0;
     cam.getWorldDirection(u.uCamDir.value);
-    // world size of one pixel: at distance 1 (perspective) or anywhere (ortho)
+    // world size of one CSS pixel, at distance 1 (perspective) or anywhere
+    // (ortho): edge lines are sized in screen pixels like the app's own, so
+    // they stay thin and crisp on a high-DPI screen
     r.getDrawingBufferSize(buf);
+    const cssH = Math.max(1, buf.y / r.getPixelRatio());
     u.uPix.value = cam.isOrthographicCamera
-      ? (cam.top - cam.bottom) / cam.zoom / Math.max(1, buf.y)
-      : (2 * Math.tan((cam.fov * Math.PI) / 360)) / (cam.zoom || 1) / Math.max(1, buf.y);
+      ? (cam.top - cam.bottom) / cam.zoom / cssH
+      : (2 * Math.tan((cam.fov * Math.PI) / 360)) / (cam.zoom || 1) / cssH;
+    // full resolution while the GPU keeps up; 1x only if frames get slow, and
+    // remembered, so a later drag starts at 1x instead of resizing mid-drag
+    const now = performance.now();
+    if (lastFrame && now - lastFrame < 500) frameMs = frameMs * 0.8 + (now - lastFrame) * 0.2;
+    lastFrame = now;
+    if (lowRes && savedRatio == null && frameMs > 60 && r.getPixelRatio() > 1) {
+      savedRatio = r.getPixelRatio();
+      needLow = true;
+      setTimeout(() => { if (holder.visible && savedRatio != null) { r.setPixelRatio(1); wake(100); } }, 0);   // not mid-frame
+    }
   };
 
   function upload(data) {
@@ -184,7 +204,7 @@ export function createSdfPreview({ THREE, scene, camera, renderer, modelGroup, h
     if (src.envMapIntensity != null) material.envMapIntensity = src.envMapIntensity;
   }
 
-  let warmed = null, warmMs = null, savedRatio = null;
+  let warmed = null, warmMs = null;
   return {
     get active() { return holder.visible; },
     get warmMs() { return warmMs; },
@@ -198,12 +218,12 @@ export function createSdfPreview({ THREE, scene, camera, renderer, modelGroup, h
       if (!holder.visible) copyFinish();
       mesh.position.set((lo[0] + hi[0]) / 2, (lo[1] + hi[1]) / 2, (lo[2] + hi[2]) / 2);
       mesh.scale.set(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]);
-      if (!holder.visible && lowRes && renderer && renderer.getPixelRatio() > 1) {
-        // a ray-march costs per pixel: while it stands in, draw at 1x (a sharp
-        // exact model replaces it on release)
-        savedRatio = renderer.getPixelRatio();
-        renderer.setPixelRatio(1);
+      if (!holder.visible) {
+        lastFrame = 0; frameMs = 16;
+        if (needLow && lowRes && renderer && renderer.getPixelRatio() > 1) { savedRatio = renderer.getPixelRatio(); renderer.setPixelRatio(1); }
       }
+      // the palette: slot 0 stays the material's own colour
+      (r.palette || []).forEach((c, i) => { try { u.uPalette.value[i + 1].set(c); } catch { /* an odd colour name keeps the default */ } });
       holder.visible = true;
       cover();
       wake(300);

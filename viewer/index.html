@@ -19037,6 +19037,9 @@ ${joined}${SITE_TAIL}`), joined);
       : `pictureqr({ text: ${JSON.stringify(o.text)}, size: ${o.size}, module: ${o.module}, base: ${o.base}, relief: ${o.relief}${qrColours(o)}${extra},`
         + (o.palette ? `\n    palette: ${JSON.stringify(o.palette)},\n    tones: "${o.tones}",` : "")
         + `\n    grid: "${o.grid}" })`;
+    // picto-qr's credit, carried into the code wherever a Picture QR is stamped
+    const PICTO_CREDIT_LINE = `
+    // Picture QR: picto-qr by @nejcar20 (github.com/nejcar20/picto-qr), MIT License.`;
     function pictureQrAtHit(expr, pt, rot, bend = null) {
       const o = pendingPictureQr;
       setCodeArmed(false);
@@ -19044,7 +19047,7 @@ ${joined}${SITE_TAIL}`), joined);
       pushHistory(code.value);
       replaceModelExpr(`union(
   ${expr},
-  translate(${pt}, rotate(${rot},
+  translate(${pt}, rotate(${rot},${o.plain ? "" : PICTO_CREDIT_LINE}
     ${pictureQrCall({ ...o, base: 0.6 }, `, center: true${wrapArg(bend)}`)})),
 )`);
       pushHistory();

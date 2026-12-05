@@ -98,9 +98,9 @@ function vm(r, p, { skip = true } = {}) {
     if (t === 8) { const n = D[o]; let d = -1e9; for (let i = 0; i < n; i++) { const k = o + 1 + 4 * i; d = Math.max(d, D[k] * x + D[k + 1] * y + D[k + 2] * z + D[k + 3]); } return d; }
     return 1e9;
   };
-  const st = [];
+  const st = [], cs = [];
   for (let pc = 0; pc < r.count; pc++) {
-    const i4 = pc * 4, op = D[i4];
+    const i4 = pc * 4, op = D[i4] & 15, slot = D[i4] >> 4;
     if (op === 1) {
       let q = p, f = 1;
       const x = D[i4 + 3];
@@ -109,7 +109,7 @@ function vm(r, p, { skip = true } = {}) {
         const row = (k) => h[0] * D[b + k] + h[1] * D[b + k + 1] + h[2] * D[b + k + 2] + h[3] * D[b + k + 3];
         q = [row(0), row(4), row(8)]; f = D[b + 12];
       }
-      st.push(leafSd(D[i4 + 1], q, base + D[i4 + 2]) * f);
+      st.push(leafSd(D[i4 + 1], q, base + D[i4 + 2]) * f); cs.push(slot);
     } else if (op === 5) {
       if (!skip) continue;
       const b = base + D[i4 + 1];
@@ -118,10 +118,12 @@ function vm(r, p, { skip = true } = {}) {
       const top = st[st.length - 1];
       if (D[i4 + 2] < 0.5 ? bd >= top : bd >= Math.abs(top)) pc += D[i4 + 3];
     } else {
-      const b = st.pop(), a = st.pop();
+      const b = st.pop(), a = st.pop(), cb = cs.pop(), ca = cs.pop();
       st.push(op === 2 ? Math.min(a, b) : op === 3 ? Math.max(a, -b) : Math.max(a, b));
+      cs.push(op === 2 && b < a ? cb : ca);
     }
   }
+  vm.slot = cs.length ? cs[0] : 0;
   return st.length ? st[0] : 1e9;
 }
 const sd = (shape, p, o) => { const r = shapeToSdf(shape); if (!r.ok) throw new Error(r.reason); return vm(r, p, o); };
@@ -188,6 +190,25 @@ check("revolve 180: kept side in, other side out", sd(half, [0, 7, 2]) < 0 && sd
   check("cylinder fillet top: top rim rounded, bottom rim sharp", near(vm(rc, [10, 0, 10]), 2 * Math.SQRT2 - 2, 1e-4) && near(vm(rc, [10, 0, 0]), 0, 1e-4));
   const ch = dsl.chamfer({ d: 1, edges: "top" }, dsl.linearExtrude({ h: 5 }, dsl.polygon([[0, 0], [10, 0], [10, 10], [0, 10]])));
   check("extrude chamfer top: the corner is cut", vm(shapeToSdf(ch), [9.8, 5, 4.8]) > 0 && vm(shapeToSdf(ch), [9, 5, 4.5]) < 0);
+}
+
+// colours: each piece keeps its colorize() colour, the nearest piece's shows
+{
+  const two = dsl.union(dsl.colorize("#ff0000", dsl.cube(10)), dsl.translate([20, 0, 0], dsl.colorize("#0000ff", dsl.cube(10))));
+  const r = shapeToSdf(two);
+  vm(r, [5, 5, 11]); const left = r.palette[vm.slot - 1];
+  vm(r, [25, 5, 11]); const right = r.palette[vm.slot - 1];
+  check("colour: each piece carries its own colour", left === "#ff0000" && right === "#0000ff", `${left} ${right}`);
+  const cut = dsl.difference(dsl.colorize("#00ff00", dsl.cube(20)), dsl.colorize("#ff00ff", dsl.translate([5, 5, 10], dsl.cube(10))));
+  const rc = shapeToSdf(cut);
+  vm(rc, [10, 10, 10.5]);
+  check("colour: a cut's walls are the body's colour, not the cutter's", rc.palette[vm.slot - 1] === "#00ff00");
+  const plain = shapeToSdf(dsl.cube(5));
+  vm(plain, [2, 2, 6]);
+  check("colour: an uncoloured model uses the app's own colour (slot 0)", vm.slot === 0 && plain.palette.length === 0);
+  const inherited = shapeToSdf(dsl.colorize("#123456", dsl.union(dsl.cube(4), dsl.translate([8, 0, 0], dsl.sphere(2)))));
+  vm(inherited, [8, 0, 3]);
+  check("colour: a group's colour reaches every piece inside", inherited.palette[vm.slot - 1] === "#123456");
 }
 
 // hull
