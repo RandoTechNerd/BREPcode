@@ -13,7 +13,7 @@ import * as dsl from "../src/dsl.js";
 import { build, toSTL } from "../index.js";
 import { familyById } from "../src/catalog/index.js";
 import { resolveParams, familyCode, cleanText } from "../src/catalog/schema.js";
-import { matchRequest, findWords } from "../src/catalog/match.js";
+import { matchRequest, refineRequest, findWords } from "../src/catalog/match.js";
 import { editCatalog, readValues } from "../src/catalog/edit.js";
 import { meshIntersect } from "../src/meshbool.js";
 import { meshVolume } from "../src/sdf.js";
@@ -44,6 +44,30 @@ console.log("\nthe words a request spells\n");
   check("'the name tag' is not a name", findWords("I want the name tag") === null);
   const g = matchRequest("bubble letters that say HOOK");
   check("words that are catalog words do not reroute the request", g?.familyId === "bubble-letters" && g.values.word === "HOOK", g?.familyId);
+
+  // an inch mark (") after a number is a size, not a quote: reading `" x 4"`
+  // as a quoted name cut the 4 inches out of `a 6" x 4" x 2" storage box`
+  check("inch marks quote nothing", findWords('a 6" x 4" x 2" storage box') === null, JSON.stringify(findWords('a 6" x 4" x 2" storage box')));
+  check("...curly ones neither", findWords("a 6” x 4” tray") === null);
+  for (const req of ['a 6" x 4" x 2" storage box', "a 6” x 4” x 2” storage box", "a 6 in x 4 in x 2 in storage box", "a 6 x 4 x 2 in storage box"]) {
+    const s = matchRequest(req);
+    check(`${req}: every size reaches the box`, s?.familyId === "storage-box" && s.values.width === 152.4 && s.values.depth === 101.6 && s.values.height === 50.8,
+      JSON.stringify(s?.values && [s.values.width, s.values.depth, s.values.height]));
+  }
+  const mixed = matchRequest("a 15 cm x 4 in x 20 mm storage box");
+  check("each size may carry its own unit", mixed?.values.width === 150 && mixed.values.depth === 101.6 && mixed.values.height === 20,
+    JSON.stringify(mixed?.values && [mixed.values.width, mixed.values.depth, mixed.values.height]));
+  const leo = findWords('a 3" name tag that says "Leo"');
+  check("a quote after an inch mark is still a name", leo?.value === "Leo" && leo.rest.includes('3"'), JSON.stringify(leo));
+  check("a name may end in a digit", findWords('flexi name "Room 12"')?.value === "Room 12");
+  const says = findWords('a name tag that says Leo 3" wide');
+  check("'says Leo 3\" wide' spells only Leo", says?.value === "Leo" && says.rest.includes('3" wide'), JSON.stringify(says));
+  const box = matchRequest("a storage box");
+  const grown = refineRequest(box, 'make it 6" x 4" x 2"');
+  check("a follow-up in inches resizes", grown?.values.width === 152.4 && grown.values.depth === 101.6 && grown.values.height === 50.8,
+    JSON.stringify(grown?.values && [grown.values.width, grown.values.depth, grown.values.height]));
+  const tall = refineRequest(matchRequest('flexi name "Leo"'), 'make it 1.5" tall letters');
+  check("...and a spelling family keeps its name", tall?.values.name === "LEO" && tall.values.letterH === 38.1, JSON.stringify(tall?.values && [tall.values.name, tall.values.letterH]));
 
   const fam = familyById("flexi-name");
   const code = familyCode(fam, resolveParams(fam).values);

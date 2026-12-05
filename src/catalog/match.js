@@ -204,7 +204,25 @@ export function findSpec(text, { kinds = null } = {}) {
 // HOOK 2024" neither routes to a hook nor makes anything 2024 mm.
 // Returns { value, rest } or null.
 const QUOTED = /["\u201c\u201d]([^"\u201c\u201d]{1,60})["\u201c\u201d]|(?:^|\s)'([^']{1,40})'(?=$|[\s.,!?])/;
-const SAYS = /\b(?:that\s+|which\s+|to\s+|it\s+)?(?:says|saying|say|spells|spelling|spell|spelled|spelt)\s+(?:the\s+(?:name|word|text)\s+|out\s+)?([^\s,.;!?][^,.;!?]*?)(?=$|[.;!?]|\s+(?:with|in|at|on|please|for|and)\b|\s+\d+(?:\.\d+)?\s*(?:mm|cm|in|inch|inches|deg|degrees|x|by|wide|long|tall|high)\b)/i;
+// A quote mark right after a digit is an inch mark: `a 6" x 4" tray` quotes
+// nothing, and reading `" x 4"` as a name cut the 4 inches out of the request
+// (normalise() turns those marks into "in" for the size reader). So a quote
+// may not OPEN right after a digit; the search moves on past it, and
+// `a 3" tag that says "Leo"` still finds "Leo". A closing quote after a digit
+// is fine: `"Room 12"`.
+function findQuoted(t) {
+  for (let from = 0; from < t.length;) {
+    const m = QUOTED.exec(t.slice(from));
+    if (!m) return null;
+    const at = from + m.index;
+    const open = at + (m[1] != null ? 0 : m[0].indexOf("'"));
+    if (!/\d/.test(t[open - 1] || "")) return Object.assign(m, { index: at });
+    from = open + 1;
+  }
+  return null;
+}
+QUOTED.find = findQuoted;
+const SAYS = /\b(?:that\s+|which\s+|to\s+|it\s+)?(?:says|saying|say|spells|spelling|spell|spelled|spelt)\s+(?:the\s+(?:name|word|text)\s+|out\s+)?([^\s,.;!?][^,.;!?]*?)(?=$|[.;!?]|\s+(?:with|in|at|on|please|for|and)\b|\s+\d+(?:\.\d+)?\s*(?:["\u201d\u2033]|(?:mm|cm|in|inch|inches|deg|degrees|x|by|wide|long|tall|high)\b))/i;
 const NAMED = /\b(?:named|called|initials?|monogram)\s+(?:of\s+|is\s+)?([A-Za-z0-9&#@!?+\-]{1,20})\b/i;
 const NAME_IS = /\b(?:name|word|text|letters?)\s*(?:is|:|=|of)\s*([A-Za-z0-9&#@!?+\-]{1,20})/i;
 const NAME_THE = /\b(?:the|a|with)\s+(?:name|word|letter)\s+([A-Za-z0-9&#@!?+\-]{1,20})\b/i;
@@ -226,7 +244,7 @@ export function findWords(text, { list = false, followUp = false } = {}) {
   const t = String(text || "");
   const tries = [QUOTED, ...(list ? [LIST] : []), SAYS, ...(followUp ? [TO] : []), NAMED, NAME_IS, NAME_THE, LETTER];
   for (const re of tries) {
-    const m = re.exec(t);
+    const m = re.find ? re.find(t) : re.exec(t);
     if (!m) continue;
     let value = (m[1] ?? m[2] ?? "").trim();
     if (re === LIST) value = value.split(/\s*(?:,|\band\b|&)\s*/).filter(Boolean).join(", ");
@@ -391,19 +409,24 @@ function numbersToParams(f, text, { spec = null, thing = null, fresh = true, wor
   if (f.triple) {
     const toks = allTokens(text);
     for (let i = 0; i < toks.length; i++) {
+      // each size may carry its own unit ("6 in x 4 in", which is what
+      // `6" x 4"` reads as) or share the last one ("6 x 4 in")
       const run = [];
       let j = i;
       while (/^\d+(\.\d+)?$/.test(toks[j] || "") && run.length < f.triple.length) {
-        run.push(j);
-        if (toks[j + 1] !== "x" && toks[j + 1] !== "by") break;     // "120 x 80" and "120 by 80"
-        j += 2;
+        const own = unitOf(toks[j + 1]);
+        run.push({ at: j, unit: own });
+        const sep = own ? j + 2 : j + 1;
+        if (toks[sep] !== "x" && toks[sep] !== "by") break;     // "120 x 80" and "120 by 80"
+        j = sep + 1;
       }
       if (run.length < 2) continue;
-      const unit = unitOf(toks[run[run.length - 1] + 1]);
-      const k = unit === "cm" ? 10 : unit === "in" ? 25.4 : 1;
-      run.forEach((ti, idx) => {
+      const last = run[run.length - 1].unit;
+      run.forEach(({ at, unit }, idx) => {
+        const u = unit || last;
+        const k = u === "cm" ? 10 : u === "in" ? 25.4 : 1;
         const name = f.triple[idx];
-        over[name] = +toks[ti] * k; taken.add(name); skip.add(ti);
+        over[name] = +toks[at] * k; taken.add(name); skip.add(at);
         used.push({ param: name, value: over[name] });
       });
       break;
