@@ -88,6 +88,10 @@ export function createStudioLook({ renderer, scene, camera, modelGroup, getEnv, 
       // see-through parts cast a lighter shadow and take no occlusion (a tank of glass is not a wall)
       out.push({ o, clear: (m.transmission || 0) > 0.4 || (m.transparent && (m.opacity ?? 1) < 0.85) });
     });
+    // a model that is ALL see-through (a clear spool on every part) still
+    // stands on a shadow and shades where parts meet; leaving every part out
+    // baked nothing, and Studio was Fast washed out
+    if (out.length && out.every((x) => x.clear)) for (const x of out) x.clear = false;
     return out;
   };
   const fingerprint = () => {

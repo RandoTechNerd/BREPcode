@@ -8436,6 +8436,19 @@
         if (tf.sheenTint != null) m.sheenColor = m.color.clone().lerp(new THREE.Color(0xffffff), tf.sheenTint);
         m.transmission = tf.transmission || 0;
         if (tf.transmission) { m.thickness = tf.thickness || 1; m.ior = tf.ior || 1.5; }
+        // A product finish is SOLID: copper is copper whatever spool the panel
+        // holds. syncMatProps copies the panel's opacity onto every part, and a
+        // clear spool's lighting (ruby-red: opacity 68) came in with a shared
+        // link and turned PrintMotor's copper, steel and aluminium 68 %
+        // see-through. Studio leaves see-through parts out of its shadow and
+        // contact shading, so it baked nothing and the motor washed out. Only
+        // an opacity set by hand on the slider (an x-ray) still reaches it.
+        if (!mat.opacityByHand && m.userData.codeClear == null) {
+          m.opacity = 1;
+          m.transparent = false;
+          m.depthWrite = true;
+          m.side = THREE.FrontSide;
+        }
         // every product finish reflects the studio: metal and gloss ARE their reflections, and a painted or
         // moulded part gets its soft highlights and fill from the same boxes, as in the render
         try { m.envMap = ensureStudioEnv(); } catch { ensureEnv().then((t) => { m.envMap = t; m.needsUpdate = true; }).catch(() => {}); }
