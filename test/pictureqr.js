@@ -27,8 +27,9 @@ const HTML = readFileSync(new URL("../viewer/index.html", import.meta.url), "utf
 check("the maker loads on the click, never at startup", /import\("\.\/pictureqr\.js"\)/.test(HTML) && !/^\s*import .*pictureqr/m.test(HTML));
 const B = readFileSync(new URL("../build-site.mjs", import.meta.url), "utf8");
 check("the site build ships the maker and its solver", /"pictureqr\.js"/.test(B) && /viewer\/vendor\/pictoqr/.test(B));
+check("stamping places, then moves on another click, with a width slider", HTML.includes("function movePlacedCode(hit)") && HTML.includes("insertStampDial(widthName") && HTML.includes("stamp-done"));
 check("the MIT licence travels with the solver", /MIT License/.test(readFileSync(new URL("../viewer/vendor/pictoqr/LICENSE", import.meta.url), "utf8")));
-check("a Picture QR stamped (or wrapped) on a face carries the picto-qr credit in its code", HTML.includes("PICTO_CREDIT_LINE = `") && /PICTO_CREDIT_LINE = `[^`]*picto-qr by @nejcar20[^`]*MIT License/.test(HTML) && HTML.includes('rotate(${rot},${o.plain ? "" : PICTO_CREDIT_LINE}'));
+check("a Picture QR stamped (or wrapped) on a face carries the picto-qr credit in its code", HTML.includes("PICTO_CREDIT_LINE = `") && /PICTO_CREDIT_LINE = `[^`]*picto-qr by @nejcar20[^`]*MIT License/.test(HTML) && HTML.includes('${header}${o.plain ? "" : PICTO_CREDIT_LINE}'));
 // colours: picture colours come out as a few dark filaments, survive the trip
 // through the code, and become one colour per filament in the model
 {

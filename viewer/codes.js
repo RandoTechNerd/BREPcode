@@ -227,11 +227,15 @@ const toHexColor = (c) => {
 const tint = (shape, hex) => { if (shape && hex) shape.color = hex; return shape; };
 
 export function gridToShape(g, o) {
-  const module = o.module ?? 1.6;                  // mm per module — 1.2+ scans reliably
   const oneD = g.h <= 2;                            // Code 128 is a single tall row
+  // width: the whole code's width in mm, plate and quiet zone included, the
+  // easy way to resize one (the Toolbox stamp writes it as a slider). It sets
+  // the square size; a given `module` (mm per square) wins over it.
+  const quiet = o.quietModules ?? 2;
+  const module = o.module ?? (Number(o.width) > 0 ? Number(o.width) / (g.w + 2 * quiet) : 1.6);   // mm per module — 1.2+ scans reliably
   const barH = o.barHeight ?? (oneD ? (o.height ?? 12) : module);
   const relief = o.relief ?? 0.8;
-  const border = o.border ?? 2 * module;           // quiet zone — scanners need it
+  const border = o.border ?? quiet * module;       // quiet zone — scanners need it
   const baseT = o.base ?? 2;
 
   const darkHex = toHexColor(o.color ?? o.codeColor ?? o.dark ?? "#111111");
@@ -630,9 +634,17 @@ export function unpackTones(b64, size) {
 export function makePictureQrOp() {
   const cache = new Map();
   return (o = {}) => {
-    const size = Math.round(Number(o.size));
-    if (!o.grid || !(size >= 21 && size <= 177)) {
-      throw new Error('pictureqr() needs the grid and size the Picture QR maker writes, e.g. pictureqr({ text: "…", size: 49, grid: "…" }). Make one from the Toolbox: Picture QR code.');
+    // `size` is how many squares the code was solved with, and the grid holds
+    // exactly that many: it is not a size in mm. The grid's own length says
+    // what it really is (QR codes are 21, 25, 29 ... 177 squares), so a size
+    // edited by hand cannot scramble the code. To make it bigger or smaller,
+    // change width (mm) or module (mm per square).
+    const bytes = o.grid ? atob(String(o.grid).replace(/\s+/g, "")).length : 0;
+    let size = Math.round(Number(o.size));
+    const fits = (n) => n >= 21 && n <= 177 && (n - 21) % 4 === 0 && Math.ceil((n * n) / 8) === bytes;
+    if (!fits(size)) for (let n = 21; n <= 177; n += 4) if (fits(n)) { size = n; break; }
+    if (!o.grid || !fits(size)) {
+      throw new Error('pictureqr() needs the grid the Picture QR maker writes, e.g. pictureqr({ text: "…", size: 49, grid: "…" }). Make one from the Toolbox: Picture QR code. (To resize it, change width, in mm, not size.)');
     }
     // colours: a palette of filament colours plus a 4-bit index per square
     const tones = o.tones && Array.isArray(o.palette) && o.palette.length ? o.tones : null;
@@ -644,6 +656,7 @@ export function makePictureQrOp() {
       cache.set(key, g);
     }
     // a picture code reads best with a full 4-square quiet zone
-    return gridToShape(g, { border: 4 * (o.module ?? 1.2), module: 1.2, ...o });
+    const module = o.module ?? (Number(o.width) > 0 ? Number(o.width) / (size + 8) : 1.2);
+    return gridToShape(g, { ...o, module, border: o.border ?? 4 * module, quietModules: 4 });
   };
 }

@@ -132,6 +132,21 @@ function collect(args) {
 
 // ---------------------------------------------------------------- primitives
 
+// hull(): the children's surface points, by the children's shape (see the
+// hull branch of compile). Imports are left out of the key: their contents
+// can change under the same name, and they never needed the scratch build.
+const HULL_POINTS = new Map();
+function hullPointsKey(children) {
+  let plain = true;
+  const key = JSON.stringify(children, (k, v) => {
+    if (k === "site" || k === "userId") return undefined;
+    if (v && v.kind === "import") plain = false;
+    if (v && v.isMatrix4) return v.elements.map((x) => Math.round(x * 1e9) / 1e9);
+    return v;
+  });
+  return plain && key.length < 200000 ? key : null;
+}
+
 // cube([x,y,z]) or cube(size) or cube({size:[x,y,z], center:false})
 export function cube(arg = 10, opts = {}) {
   let size = arg, center = opts.center ?? false;
@@ -1342,7 +1357,13 @@ function estimateOne(root) {
     if (n.kind === "sdfblend") tris += 9000;   // surface nets at the default res
     if (n.kind === "edgeop") tris += 600;                        // fillet bands aren't free
     if (n.kind === "op") booleans += Math.max(0, (n.children?.length || 1) - 1);
-    if (n.kind === "group") members += n.children?.length || 0;
+    // A member costs a solid's worth of bookkeeping, except a plain box under
+    // moves and turns (a wrapped code's thousand squares, a grid of pins):
+    // measured 576 of them in 0.38 s, about 0.6 ms each, not 50.
+    if (n.kind === "group") {
+      const plainBox = (c) => { while (c?.kind === "xform") c = c.child; return c?.kind === "prim" && c.code === "P.CU"; };
+      for (const c of n.children || []) members += plainBox(c) ? 0.02 : 1;
+    }
     if (n.child) walk(n.child);
     for (const c of n.children || []) walk(c);
   };
@@ -5673,28 +5694,41 @@ export async function compile(root, partHistory, trace = null, opts = {}) {
       // hull mesh as the result. Children never enter the main history, so only
       // the hull renders. ConvexGeometry is loaded on demand (hull is rare).
       const { ConvexGeometry } = await import("three/addons/geometries/ConvexGeometry.js");
-      const pts = [];
-      // imported meshes give their points directly (knownTriangles); only the
-      // rest is built in the scratch history
-      const rest = [];
-      for (const child of n.children) {
-        const t = knownTriangles(child);
-        if (!t) { rest.push(child); continue; }
-        for (let i = 0; i < t.length; i += 3) pts.push(new Vector3(t[i], t[i + 1], t[i + 2]));
-      }
-      const scratch = new partHistory.constructor();
-      for (const child of rest) await compile(child, scratch);
-      if (rest.length) await scratch.runHistory({ throwOnFeatureError: true });
-      for (const s of (scratch.scene?.children || [])) {
-        if (s.type !== "SOLID") continue;
-        s.updateMatrixWorld(true);
-        s.traverse((o) => {
-          const pa = o.type === "FACE" ? o.geometry?.attributes?.position : null;
-          if (!pa) return;
-          for (let i = 0; i < pa.count; i++) {
-            pts.push(new Vector3().fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld));
-          }
-        });
+      // The children's own points, in the hull's frame, depend only on the
+      // children: a row of identical hulled blades (a fan, a turbine stage)
+      // repeats the same hull under different placements. Measured once per
+      // shape, not once per copy: the scratch build below was a JS-kernel run
+      // for every blade (26 fan blades: 26 runs for the same 26 points).
+      const hullKey = hullPointsKey(n.children);
+      let pts = hullKey ? HULL_POINTS.get(hullKey)?.map((p) => p.clone()) : null;
+      if (!pts) {
+        pts = [];
+        // imported meshes give their points directly (knownTriangles); only the
+        // rest is built in the scratch history
+        const rest = [];
+        for (const child of n.children) {
+          const t = knownTriangles(child);
+          if (!t) { rest.push(child); continue; }
+          for (let i = 0; i < t.length; i += 3) pts.push(new Vector3(t[i], t[i + 1], t[i + 2]));
+        }
+        const scratch = new partHistory.constructor();
+        for (const child of rest) await compile(child, scratch);
+        if (rest.length) await scratch.runHistory({ throwOnFeatureError: true });
+        for (const s of (scratch.scene?.children || [])) {
+          if (s.type !== "SOLID") continue;
+          s.updateMatrixWorld(true);
+          s.traverse((o) => {
+            const pa = o.type === "FACE" ? o.geometry?.attributes?.position : null;
+            if (!pa) return;
+            for (let i = 0; i < pa.count; i++) {
+              pts.push(new Vector3().fromBufferAttribute(pa, i).applyMatrix4(o.matrixWorld));
+            }
+          });
+        }
+        if (hullKey && pts.length) {
+          HULL_POINTS.set(hullKey, pts.map((p) => p.clone()));
+          if (HULL_POINTS.size > 64) HULL_POINTS.delete(HULL_POINTS.keys().next().value);
+        }
       }
       if (pts.length < 4) throw new Error("hull(): the shapes have too little geometry to hull");
       const name = `__hull${hullSeq++}`;

@@ -17565,9 +17565,15 @@ ${joined}${SITE_TAIL}`), joined);
         if (b) b.classList.toggle("active", codeArmed && id === (codeArmedKind === "qrcode" ? "code-qr-btn" : "code-dm-btn"));
       }
       $("pictureqr-btn")?.classList.toggle("active", codeArmed && codeArmedKind === "pictureqr");
-      if (codeArmed) {
-        hint.innerHTML = `▦ <b>${codeArmedKind === "pictureqr" ? "Picture QR" : codeArmedKind} armed</b> — click any face and the code is stamped flat onto it, centred where you click. `
-          + "Click the tool again or press <b>Esc</b> to cancel.";
+      if (!codeArmed) {
+        placedCode = null;
+        armedWidthCache = null;
+        if (stampGhost?.visible) { stampGhost.visible = false; wake(50); }
+      }
+      if (codeArmed && !placedCode) {
+        hint.innerHTML = `▦ <b>Place the ${codeArmedKind === "pictureqr" ? "Picture QR" : codeArmedKind === "qrcode" ? "QR code" : "DataMatrix"}:</b> move over the model, the outline shows where it goes and which way up. `
+          + "<b>Click the spot</b> to place it (it wraps onto curved faces); then click again to move it, or resize it with its slider. "
+          + "<b>Esc</b> cancels.";
       }
     }
 
@@ -18980,51 +18986,237 @@ ${joined}${SITE_TAIL}`), joined);
       : bend.rx && bend.ry ? ` It is <b>wrapped</b> onto the curved face (radius ${bend.rx} mm one way, ${bend.ry} mm the other).`
       : ` It is <b>wrapped</b> round the curved face (radius ${Math.abs(bend.rx || bend.ry)} mm${(bend.rx || bend.ry) < 0 ? ", inside" : ""}).`);
 
-    function codeAtHit(hit) {
-      const expr = currentModelExpr();
-      if (!expr) { setCodeArmed(false); return; }
-      const r1 = (n) => Math.round(n * 10) / 10;
-      const p = hit.point;
+    // ---- placing a code: aim, click, then click again to move it ----------
+    // While a code tool is armed, an outline of the code (its three corner
+    // squares show which way up it will read) follows the cursor over the
+    // model. The first click stamps it; until Done, Esc or the tool button,
+    // each further click MOVES that same code there, and the width slider the
+    // stamp adds to Parameters resizes it. It lies upright as the screen shows
+    // it, its top toward the top of the screen; on a curved face the bend
+    // nearer the screen's horizontal becomes its X (wrap bends along X or Y).
+    let placedCode = null;      // { header, wrap, widthName } while one is being placed
+    let armedWidthCache = null;
+    // The surface's own normal at the click: the mesh's vertex normals blended
+    // where the ray landed. The flat triangle's normal is a few degrees off on
+    // a curved face (its facets), which turned a stamped code by as much.
+    function stampNormal(hit) {
       const n = faceNormalAt(hit);
-      // rotation that takes +Z (the code's own up) onto the face normal
-      const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
-      const e = new THREE.Euler().setFromQuaternion(q, "XYZ");
-      const deg = (rad) => r1((rad * 180) / Math.PI);
-      let rot = `[${deg(e.x)}, ${deg(e.y)}, ${deg(e.z)}]`;
-      const pt = `[${r1(p.x)}, ${r1(p.y)}, ${r1(p.z)}]`;
-      const kind = codeArmedKind;
-      if (kind === "pictureqr") {
+      const geo = hit.object?.geometry, N = geo?.attributes?.normal, f = hit.face, bc = hit.barycoord;
+      if (!N || !f || !bc) return n;
+      const v = new THREE.Vector3(), out = new THREE.Vector3();
+      [[f.a, bc.x], [f.b, bc.y], [f.c, bc.z]].forEach(([i, w]) => out.addScaledVector(v.fromBufferAttribute(N, i), w));
+      out.applyNormalMatrix(new THREE.Matrix3().getNormalMatrix(hit.object.matrixWorld)).normalize();
+      if (out.dot(n) < 0) out.negate();
+      return out.dot(n) > 0.9 ? out : n;                // a crease: keep the face's own
+    }
+    function stampFrame(hit, n, span, withBend = true) {
+      const right = new THREE.Vector3(1, 0, 0).applyQuaternion(camera.quaternion);
+      const up = new THREE.Vector3(0, 1, 0).applyQuaternion(camera.quaternion);
+      let xs = right.clone().addScaledVector(n, -right.dot(n));
+      if (xs.lengthSq() < 1e-6) xs = up.clone().cross(n);
+      xs.normalize();
+      let X = xs, rx = 0, ry = 0;
+      const bend = withBend ? faceBend(hit, n, span) : null;
+      if (bend) {
+        const a = bend.t1.dot(xs), b = bend.t2.dot(xs);
+        if (Math.abs(a) >= Math.abs(b)) { X = bend.t1.clone().multiplyScalar(a < 0 ? -1 : 1); rx = bend.rx; ry = bend.ry; }
+        else { X = bend.t2.clone().multiplyScalar(b < 0 ? -1 : 1); rx = bend.ry; ry = bend.rx; }
+        // the fit is a few degrees off on a coarse mesh: a bend that is
+        // nearly level with the screen is taken as exactly level
+        if (X.dot(xs) > Math.cos((8 * Math.PI) / 180)) X = xs.clone();
+      }
+      // within 5 degrees of level with the model (a side face's horizontal, a
+      // top face's X or Y axis), take level: the view is rarely exactly square
+      const cos5 = Math.cos((5 * Math.PI) / 180);
+      const level = Math.abs(n.z) < 0.95
+        ? [new THREE.Vector3(0, 0, 1).cross(n).normalize()]
+        : [new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0)].map((v) => v.addScaledVector(n, -v.dot(n)).normalize());
+      for (const L of level) {
+        const d = X.dot(L);
+        if (Math.abs(d) > cos5) { X = L.clone().multiplyScalar(d < 0 ? -1 : 1); break; }
+      }
+      const Y = n.clone().cross(X).normalize();
+      return { X, Y, n, wrap: rx || ry ? { rx, ry } : null };
+    }
+    // the width, in mm, of the code the armed tool will place (or is placing)
+    function armedCodeWidth() {
+      if (placedCode) {
+        const m = new RegExp("const " + placedCode.widthName + " = ([0-9.]+)").exec(code.value);
+        if (m) return +m[1];
+      }
+      if (armedWidthCache != null) return armedWidthCache;
+      if (codeArmedKind === "pictureqr") {
         const o = pendingPictureQr;
-        const bend = o ? faceBend(hit, n, ((o.size || 25) + 8) * (o.module || 1.2)) : null;
-        return pictureQrAtHit(expr, pt, bend ? frameRotation(bend.t1, bend.t2, n) : rot, bend);
+        armedWidthCache = o ? Math.round(((o.size || 25) + (o.plain ? 4 : 8)) * (o.module || 1.2) * 10) / 10 : 40;
+        return armedWidthCache;
       }
       // Sized to the part, not a fixed 1.6 mm a square: at 1.6 the code was
       // 51 mm (DataMatrix) to 74 mm (QR) across, wider than a whole Benchy.
       // Up to 60% of the part's smallest dimension, over the width the default
       // text takes with its plate at 1 mm a square (measured: DataMatrix 32,
       // QR 46), and never under 0.8 mm a square (two lines of a 0.4 mm nozzle).
-      const dims = new THREE.Box3().setFromObject(modelGroup).getSize(new THREE.Vector3()).toArray().sort((a, b) => a - b);
-      const across = kind === "qrcode" ? 46 : 32;
-      const module = dims[0] > 0 ? Math.min(1.6, Math.max(0.8, r1((0.6 * dims[0]) / across))) : 1.6;
-      const tooBig = dims[0] > 0 && module * across > dims[0];
-      // on a curved face the code wraps round it instead of standing off it
-      const bend = faceBend(hit, n, module * across);
-      if (bend) rot = frameRotation(bend.t1, bend.t2, n);
+      const dims = new THREE.Box3().setFromObject(modelGroup).getSize(new THREE.Vector3()).toArray().sort((x, y) => x - y);
+      const across = codeArmedKind === "qrcode" ? 46 : 32;
+      const module = dims[0] > 0 ? Math.min(1.6, Math.max(0.8, Math.round((6 * dims[0]) / across) / 10)) : 1.6;
+      armedWidthCache = Math.round(module * across * 10) / 10;
+      return armedWidthCache;
+    }
+    // the stamp's width as a slider: a top-level const, which Parameters shows
+    function stampDialName(base) {
+      let name = base, k = 2;
+      while (new RegExp("\\b" + name + "\\b").test(code.value)) name = base + k++;
+      return name;
+    }
+    function insertStampDial(name, value, label) {
+      const lo = Math.max(5, Math.round(value * 0.3)), hi = Math.max(lo + 10, Math.round(value * 3));
+      const line = `const ${name} = ${value};   // [${lo}:${hi}] ${label}, mm\n`;
+      const span = modelExprSpan();
+      let at = -1;
+      if (span) {
+        const ls = code.value.lastIndexOf("\n", span.start - 1) + 1;
+        if (/^\s*return\b/.test(code.value.slice(ls, span.start + 1))) at = ls;
+      }
+      if (at < 0) at = (/^(?:[ \t]*\/\/[^\n]*\n)*/.exec(code.value)?.[0] ?? "").length;
+      code.value = code.value.slice(0, at) + line + code.value.slice(at);
+    }
+    // A hit on the code being placed (its own plate or squares) is not where
+    // the user means: look through it to the model behind. Its faces are
+    // known by where they came from in the code (the feature map) or by the
+    // code's own colours.
+    function placedCodeRange() {
+      if (!placedCode) return null;
+      const at = code.value.indexOf(placedCode.header);
+      if (at < 0) return null;
+      const end = code.value.indexOf("}))", at);
+      return [at, end < 0 ? code.value.length : end + 3];
+    }
+    function modelHitPastCode(rc) {
+      const hits = pickModel(rc);
+      if (!placedCode) return hits[0] || null;
+      const range = placedCodeRange();
+      const fresh = featureMap && mapText === code.value;
+      const codeHexes = new Set(["#111111", "#f2f2f2", ...(pendingPictureQr?.palette || []), pendingPictureQr?.baseColor, pendingPictureQr?.color].filter(Boolean).map((c) => String(c).toLowerCase()));
+      return hits.find((h) => {
+        const fid = h.object.userData.featureId;
+        const site = fresh && fid != null ? featureMap[fid] : null;
+        if (site && range && site.start >= range[0] && site.end <= range[1]) return false;
+        const hex = fid != null ? (featureColors[fid] ?? codeColors[fid]) : null;
+        return !(hex && codeHexes.has(String(hex).toLowerCase()));
+      }) || null;
+    }
+    function placingHint(note = "") {
+      if (!placedCode) return;
+      hint.innerHTML = `▦ <b>Placed.</b> ${note}<b>Click another spot</b> on the model to move it there; drag <b>${placedCode.widthName}</b> in Parameters to resize it. `
+        + `<button type="button" class="stamp-done">Done</button> (or Esc)`;
+    }
+
+    function codeAtHit(hit) {
+      if (placedCode) return movePlacedCode(hit);
+      const expr = currentModelExpr();
+      if (!expr) { setCodeArmed(false); return; }
+      const r1 = (v) => Math.round(v * 10) / 10;
+      const p = hit.point;
+      const n = stampNormal(hit);
+      const pt = `[${r1(p.x)}, ${r1(p.y)}, ${r1(p.z)}]`;
+      const kind = codeArmedKind;
+      const width = armedCodeWidth();
+      // upright as seen, and on a curved face wrapped round it
+      const f = stampFrame(hit, n, width);
+      const rot = frameRotation(f.X, f.Y, n);
+      if (kind === "pictureqr") return pictureQrAtHit(expr, pt, rot, f.wrap, width);
+      const dims = new THREE.Box3().setFromObject(modelGroup).getSize(new THREE.Vector3()).toArray().sort((x, y) => x - y);
+      const tooBig = dims[0] > 0 && width > dims[0];
+      const widthName = stampDialName(kind === "qrcode" ? "qrWidth" : "dmWidth");
+      const header = `translate(${pt}, rotate(${rot},`;
       pushHistory(code.value);
-      replaceModelExpr(`union(\n  ${expr},\n  translate(${pt}, rotate(${rot},\n`
-        + `    ${kind}({ text: "BREPCODE", module: ${module}, base: 0.6, center: true${wrapArg(bend)} }))),\n)`);
-      setCodeArmed(false);
+      replaceModelExpr(`union(\n  ${expr},\n  ${header}\n`
+        + `    ${kind}({ text: "BREPCODE", width: ${widthName}, base: 0.6, center: true${wrapArg(f.wrap)} }))),\n)`);
+      insertStampDial(widthName, width, kind === "qrcode" ? "QR code width" : "DataMatrix width");
+      placedCode = { header, wrap: wrapArg(f.wrap), widthName };
       code.focus();
       // select the text so it can be typed over straight away
-      const m = /text:\s*"([^"]*)"/.exec(code.value);
+      const m = /text:\s*"(BREPCODE)"/.exec(code.value);
       if (m) code.setSelectionRange(m.index + m[0].length - m[1].length - 1, m.index + m[0].length - 1);
       pushHistory();
       buildAfterToolEdit();
-      hint.innerHTML = `Stamped a <b>${kind}</b> on that face, ${module} mm a square (about ${Math.round(module * across)} mm across).${wrapNote(bend)} Type to replace the text; `
-        + "<code>module</code> is mm per square (1.2+ scans most reliably), <code>base</code> the backing plate. "
-        + (tooBig ? `<b>It's still wider than this part</b> (${r1(dims[0])} mm): a shorter text${kind === "qrcode" ? ", or a DataMatrix (about 30% smaller for the same text)," : ""} makes it smaller. ` : "")
-        + "The squares are tagged dark and the plate light, so a 2-colour 3MF prints it scannable.";
+      placingHint(`A <b>${kind}</b>, ${width} mm wide.${wrapNote(f.wrap)} Type to replace its text. `
+        + (tooBig ? `<b>It's wider than this part</b> (${r1(dims[0])} mm): make it smaller with the slider${kind === "qrcode" ? ", or use a DataMatrix (about 30% smaller for the same text)" : ""}. ` : ""));
     }
+    // Move the code being placed to where the model was clicked: its position,
+    // its upright turn and its wrap follow the new spot; its width stays.
+    function movePlacedCode(hit) {
+      hit = modelHitPastCode(raycaster) || hit;          // through the code itself, to the model behind
+      const r1 = (v) => Math.round(v * 10) / 10;
+      const p = hit.point;
+      const n = stampNormal(hit);
+      const f = stampFrame(hit, n, armedCodeWidth());
+      const header = `translate([${r1(p.x)}, ${r1(p.y)}, ${r1(p.z)}], rotate(${frameRotation(f.X, f.Y, n)},`;
+      const src = code.value;
+      const at = src.indexOf(placedCode.header);
+      if (at < 0) {
+        setCodeArmed(false);
+        setStatus("warn", "That code was edited by hand, so it stays where it is. Stamp a new one to place it again.");
+        return;
+      }
+      let next = src.slice(0, at) + header + src.slice(at + placedCode.header.length);
+      const c = next.indexOf("center: true", at);
+      const newWrap = wrapArg(f.wrap);
+      if (c >= 0) {
+        const after = c + "center: true".length;
+        const keep = placedCode.wrap && next.startsWith(placedCode.wrap, after) ? placedCode.wrap.length : 0;
+        next = next.slice(0, after) + newWrap + next.slice(after + keep);
+      }
+      placedCode.header = header;
+      placedCode.wrap = newWrap;
+      pushHistory(code.value);
+      code.value = next;
+      pushHistory();
+      buildAfterToolEdit();
+      placingHint(`Moved.${wrapNote(f.wrap)} `);
+    }
+
+    // The outline that shows where the code will go, upright, before the click
+    let stampGhost = null;
+    function stampGhostMesh() {
+      if (stampGhost) return stampGhost;
+      const c = document.createElement("canvas");
+      c.width = c.height = 128;
+      const g = c.getContext("2d");
+      g.fillStyle = "rgba(20, 24, 32, 0.35)"; g.fillRect(0, 0, 128, 128);
+      g.strokeStyle = "#7fb2ff"; g.lineWidth = 6; g.strokeRect(3, 3, 122, 122);
+      const finder = (x, y) => {
+        g.fillStyle = "#e8eef8"; g.fillRect(x, y, 30, 30);
+        g.fillStyle = "#1a1f28"; g.fillRect(x + 5, y + 5, 20, 20);
+        g.fillStyle = "#e8eef8"; g.fillRect(x + 10, y + 10, 10, 10);
+      };
+      finder(14, 14); finder(84, 14); finder(14, 84);      // a QR's three corners: top-left, top-right, bottom-left
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      stampGhost = new THREE.Mesh(new THREE.PlaneGeometry(1, 1),
+        new THREE.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false, side: THREE.DoubleSide }));
+      stampGhost.renderOrder = 5;
+      stampGhost.visible = false;
+      stampGhost.matrixAutoUpdate = false;
+      scene.add(stampGhost);
+      return stampGhost;
+    }
+    renderer.domElement.addEventListener("pointermove", (e) => {
+      if (!codeArmed) { if (stampGhost?.visible) { stampGhost.visible = false; wake(50); } return; }
+      const rect = renderer.domElement.getBoundingClientRect();
+      raycaster.setFromCamera(new THREE.Vector2(((e.clientX - rect.left) / rect.width) * 2 - 1,
+        -((e.clientY - rect.top) / rect.height) * 2 + 1), camera);
+      const h = modelHitPastCode(raycaster);
+      const gm = stampGhostMesh();
+      if (!h) { if (gm.visible) { gm.visible = false; wake(50); } return; }
+      const n = stampNormal(h);
+      const f = stampFrame(h, n, 0, false);
+      const w = armedCodeWidth();
+      gm.matrix.makeBasis(f.X, f.Y, n).scale(new THREE.Vector3(w, w, 1)).setPosition(h.point.clone().addScaledVector(n, 0.4));
+      gm.matrixWorld.copy(gm.matrix);
+      gm.visible = true;
+      wake(60);
+    });
+    hint.addEventListener("click", (e) => { if (e.target.closest?.(".stamp-done")) setCodeArmed(false); });
 
     // The Picture QR maker's finished code, waiting for the face click.
     let pendingPictureQr = null;
@@ -19032,28 +19224,31 @@ ${joined}${SITE_TAIL}`), joined);
     // Colours ride along as filament colours: color (the squares), baseColor
     // (the plate), and for picture colours a palette plus a colour per square.
     const qrColours = (o) => (o.dark ? `, color: "${o.dark}"` : "") + (o.light ? `, baseColor: "${o.light}"` : "");
+    const qrSizeArg = (o) => (o.widthName ? `width: ${o.widthName}` : `module: ${o.module}`);
     const pictureQrCall = (o, extra = "") => o.plain
-      ? `qrcode({ text: ${JSON.stringify(o.text)}, module: ${o.module}, base: ${o.base}, relief: ${o.relief}${qrColours(o)}${extra} })`
-      : `pictureqr({ text: ${JSON.stringify(o.text)}, size: ${o.size}, module: ${o.module}, base: ${o.base}, relief: ${o.relief}${qrColours(o)}${extra},`
+      ? `qrcode({ text: ${JSON.stringify(o.text)}, ${qrSizeArg(o)}, base: ${o.base}, relief: ${o.relief}${qrColours(o)}${extra} })`
+      : `pictureqr({ text: ${JSON.stringify(o.text)}, size: ${o.size}, ${qrSizeArg(o)}, base: ${o.base}, relief: ${o.relief}${qrColours(o)}${extra},`
         + (o.palette ? `\n    palette: ${JSON.stringify(o.palette)},\n    tones: "${o.tones}",` : "")
         + `\n    grid: "${o.grid}" })`;
     // picto-qr's credit, carried into the code wherever a Picture QR is stamped
     const PICTO_CREDIT_LINE = `
     // Picture QR: picto-qr by @nejcar20 (github.com/nejcar20/picto-qr), MIT License.`;
-    function pictureQrAtHit(expr, pt, rot, bend = null) {
+    function pictureQrAtHit(expr, pt, rot, wrap = null, width = 40) {
       const o = pendingPictureQr;
-      setCodeArmed(false);
-      if (!o) return;
+      if (!o) { setCodeArmed(false); return; }
+      const widthName = stampDialName(o.plain ? "qrWidth" : "pictureQrWidth");
+      const header = `translate(${pt}, rotate(${rot},`;
       pushHistory(code.value);
       replaceModelExpr(`union(
   ${expr},
-  translate(${pt}, rotate(${rot},${o.plain ? "" : PICTO_CREDIT_LINE}
-    ${pictureQrCall({ ...o, base: 0.6 }, `, center: true${wrapArg(bend)}`)})),
+  ${header}${o.plain ? "" : PICTO_CREDIT_LINE}
+    ${pictureQrCall({ ...o, base: 0.6, widthName }, `, center: true${wrapArg(wrap)}`)})),
 )`);
+      insertStampDial(widthName, width, o.plain ? "QR code width" : "Picture QR width");
+      placedCode = { header, wrap: wrapArg(wrap), widthName };
       pushHistory();
       buildAfterToolEdit();
-      hint.innerHTML = `Stamped a <b>${o.plain ? "QR code" : "picture QR"}</b> on that face, ${o.module} mm a square${o.plain ? "" : ` (about ${Math.round((o.size + 8) * o.module)} mm across)`}.${wrapNote(bend)} `
-        + "Print the squares and the plate in two contrasting colours, and scan it with your phone before a long print.";
+      placingHint(`A <b>${o.plain ? "QR code" : "picture QR"}</b>, ${width} mm wide.${wrapNote(wrap)} Print the squares and the plate in contrasting colours and scan it before a long print. `);
     }
     function openPictureQrMaker() {
       if (inPreview()) { refusePreviewTool("Picture QR"); return; }

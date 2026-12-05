@@ -85,5 +85,28 @@ check("flat code unchanged by the new option", flat.length >= 1 && flat.every((b
   check("wrapped code keeps a dark and a light colour", cols.size === 2, [...cols].join(","));
 }
 
+// size is the grid's square count, not mm: a hand-edited size must not
+// scramble the code; width (mm) is how to resize it
+{
+  const right = boxes(op({ size: N, grid, module, center: true }));
+  const wrong = boxes(op({ size: 40, grid, module, center: true }));
+  const same = right.length === wrong.length && right.every((b, i) => b.centre.distanceTo(wrong[i].centre) < 1e-9);
+  check("a wrong size still builds the code the grid holds", same);
+  // the plate's real width: corners of every box (flat codes merge into few solids)
+  const xs = [];
+  const walk = (n, M) => {
+    if (!n) return;
+    if (n.kind === "xform") return walk(n.child, new Matrix4().multiplyMatrices(M, n.matrix));
+    if (n.children) return n.children.forEach((c) => walk(c, M));
+    if (n.kind === "prim" && n.code === "P.CU") {
+      const { sizeX: x, sizeY: y, sizeZ: z } = n.params;
+      for (let i = 0; i < 8; i++) xs.push(new Vector3(i & 1 ? x : 0, i & 2 ? y : 0, i & 4 ? z : 0).applyMatrix4(M).x);
+    }
+  };
+  walk(op({ size: N, grid, width: 60, center: true }), new Matrix4());
+  const w = Math.max(...xs) - Math.min(...xs);
+  check("width sets the whole code's width in mm", Math.abs(w - 60) < 1e-6, `${w.toFixed(3)} mm`);
+}
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);
