@@ -26,6 +26,8 @@
 // Anything the engines cannot do throws EngineRefusal. The caller decides what
 // that means; the viewer worker and the CLI fall back to the JS kernel.
 
+import { renameInstances } from "./partsplit.js";
+
 export class EngineRefusal extends Error {
   constructor(message, lane) {
     super(message);
@@ -626,7 +628,9 @@ export async function runEngine(json, opts = {}) {
   const t0 = performance.now();
   for (let tries = 0; ; tries++) {
     try {
-      return await runEngineHulls(src, opts);
+      // a piece with kernel copies (src/partsplit.js) reports each copy
+      // under its own part's names
+      return renameInstances(await runEngineHulls(src, opts), src.instances);
     } catch (e) {
       const m = e instanceof EngineRefusal && /^Rust kernel, (?:F|CH) (\S+):/.exec(e.message);
       const f = m && SHRINK_WHY.test(e.message) && shrinkable.get(m[1]);

@@ -5736,38 +5736,67 @@ export async function compile(root, partHistory, trace = null, opts = {}) {
 
       // EXACT on request (hull({ exact: true }, ...)): a convex hull is a polyhedron, so it goes to the kernel
       // as flat faces in STEP (src/hullstep.js) on the exact-import path, with
-      // the triangles alongside for the JS kernel, which reads no STEP. Built
-      // in world space, so no transform follows it. A hull that fails the
-      // closed-solid check, or has more faces than HULL_EXACT_MAX_FACES (a
-      // hull of round things), falls through to the mesh import below.
+      // the triangles alongside for the JS kernel, which reads no STEP. A hull
+      // that fails the closed-solid check, or has more faces than
+      // HULL_EXACT_MAX_FACES (a hull of round things), falls through to the
+      // mesh import below.
+      //
+      // Built in the hull's OWN frame with an XFORM placing it, like an
+      // extrude: a row of identical blades is then the same STEP text every
+      // time, the parts splitter sees the same part again, and the kernel
+      // reads it once and copies it (src/partsplit.js; 26 fan blades were 26
+      // STEP reads). A placement no XFORM can say (a shear, a mirror) is built
+      // in world space as before.
       if (n.exact) {
-        const wpos = new ConvexGeometry(pts.map((p) => p.clone().applyMatrix4(world))).attributes.position;
-        const tris = [];
-        let wstl = "solid hull\n";
-        for (let i = 0; i < wpos.count; i += 3) {
-          const t = [0, 1, 2].map((k) => [wpos.getX(i + k), wpos.getY(i + k), wpos.getZ(i + k)]);
-          const u = [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]];
-          const v = [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]];
-          const c = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-          const l = Math.hypot(...c);
-          if (l > 1e-12) tris.push({ normal: [c[0] / l, c[1] / l, c[2] / l], pts: t });
-          wstl += "facet normal 0 0 0\nouter loop\n";
-          for (const q of t) wstl += `vertex ${q[0]} ${q[1]} ${q[2]}\n`;
-          wstl += "endloop\nendfacet\n";
-        }
-        wstl += "endsolid hull\n";
+        const hpos = new Vector3(), hquat = new Quaternion(), hscl = new Vector3();
+        world.decompose(hpos, hquat, hscl);
+        const placed = new Matrix4().compose(hpos, hquat, hscl);
+        const rigid = world.determinant() > 0
+          && world.elements.every((v, i) => Math.abs(v - placed.elements[i]) <= 1e-9 * (1 + Math.abs(v)));
+        const frame = !world.equals(IDENTITY) && rigid;
+        const meshOf = (m) => {
+          const at = new ConvexGeometry(m ? pts.map((p) => p.clone().applyMatrix4(m)) : pts).attributes.position;
+          const tris = [];
+          let stl = "solid hull\n";
+          for (let i = 0; i < at.count; i += 3) {
+            const t = [0, 1, 2].map((k) => [at.getX(i + k), at.getY(i + k), at.getZ(i + k)]);
+            const u = [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]];
+            const v = [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]];
+            const c = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+            const l = Math.hypot(...c);
+            if (l > 1e-12) tris.push({ normal: [c[0] / l, c[1] / l, c[2] / l], pts: t });
+            stl += "facet normal 0 0 0\nouter loop\n";
+            for (const q of t) stl += `vertex ${q[0]} ${q[1]} ${q[2]}\n`;
+            stl += "endloop\nendfacet\n";
+          }
+          return { tris, stl: stl + "endsolid hull\n" };
+        };
+        // the kernel's copy: in its own frame when an XFORM follows
+        const own = meshOf(frame ? null : world);
         const { polyhedronStep } = await import("./hullstep.js");
-        const exact = polyhedronStep(tris, name);
+        // one name for every hull an XFORM can place, so equal hulls are equal text
+        const exact = polyhedronStep(own.tris, rigid ? "hull" : name);
         if (exact && exact.faces <= HULL_EXACT_MAX_FACES) {
           await ensureImportClonePatch(partHistory);
+          // what the rest of the page reads (a hull of this hull, the parts
+          // list) is where the hull really is
+          const wstl = frame ? meshOf(world).stl : own.stl;
           IMPORTS.set(name, wstl);
           if (partHook) await partHook(name, wstl);
           const f = await partHistory.newFeature("IMPORT3D");
-          f.inputParams.fileToImport = wstl;
+          f.inputParams.fileToImport = own.stl;
           f.inputParams.stepText = exact.step;
           f.inputParams.exactHull = true;   // engine.js retries it as a mesh if refused
           f.inputParams.meshRepairLevel = "NONE";
           f.inputParams.centerMesh = false;
+          if (frame) {
+            const e = new Euler().setFromQuaternion(hquat, "XYZ");
+            const xf = await partHistory.newFeature("XFORM");
+            xf.inputParams.solids = [f.inputParams.id];
+            xf.inputParams.translate = [hpos.x, hpos.y, hpos.z];
+            xf.inputParams.rotateEulerDeg = [MathUtils.radToDeg(e.x), MathUtils.radToDeg(e.y), MathUtils.radToDeg(e.z)];
+            xf.inputParams.scale = [hscl.x, hscl.y, hscl.z];
+          }
           trace?.push({ ...tag, id: f.inputParams.id, code: "IMPORT3D", exact: true, color: col, emissive: em, emissiveInt: emi, clear: clr, finish: fin });
           return f.inputParams.id;
         }

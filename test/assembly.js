@@ -78,8 +78,13 @@ const motor = (podAt) => assembly({
   check("the kernel history carries no assembly table", !JSON.stringify(doc).includes("asmPart") && !("assembly" in doc));
   check("each copy carries its part's print setting", inst[0].spec?.print === "flip" && inst[1].spec?.print === "asis");
   check("one solid per copy", out.solids.length === 5, `got ${out.solids.length}`);
-  const pieces = splitHistory(doc);
+  const pieces = splitHistory(doc, { instance: false });
   check("copies build as independent pieces", pieces?.length === 5, `got ${pieces?.length}`);
+  // ... and the four equal pods are one pod built once and copied three times
+  const copied = splitHistory(doc);
+  check("equal pods are one build and three kernel copies",
+    copied?.length === 2 && copied.reduce((n, p) => n + (p.instances?.length || 0), 0) === 3,
+    `${copied?.length} pieces, ${copied?.map((p) => p.instances?.length || 0)}`);
   check("the STL splits back into the solids", splitSTL(stl).size === 5);
   const soups = instanceSoups(inst, stl);
   check("every copy got triangles", soups.every((s) => s.length > 0));
