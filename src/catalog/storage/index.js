@@ -14,9 +14,10 @@ import labelHolder from "./label-holder.js";
 import drawerCabinet from "./drawer-cabinet.js";
 import capsuleTube from "./capsule-tube.js";
 import swapLidBox from "./swap-lid-box.js";
+import flatPackBox from "./flat-pack-box.js";
 
 export const FAMILIES = [storageBox, stackableBin, gridfinityBin, gridfinityBaseplate, drawerDivider,
-  batteryOrganizer, cardHolder, labelHolder, drawerCabinet, capsuleTube, swapLidBox];
+  batteryOrganizer, cardHolder, labelHolder, drawerCabinet, capsuleTube, swapLidBox, flatPackBox];
 
 // Batteries: diameter and length (round cells), or width / thickness /
 // length (flat ones), from the IEC 60086 sizes and the makers' data sheets.

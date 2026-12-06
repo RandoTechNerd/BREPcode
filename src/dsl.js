@@ -6156,3 +6156,7 @@ export { madosHinge, madosMagnetPocket } from "./madoshinges.js";
 // finished thing and how it prints. A group() underneath, so the per-part
 // build, colours and exports all already know it; see src/assembly.js.
 export { assembly, polar } from "./assembly.js";
+
+// Flat pack (lab): a box printed as a flat net, outside face down, folded up
+// on a thin skin, its corners clicking together. src/flatpack.js.
+export { flatPack, flatPackSpec, flatPackParts, flatPackStations, flatPackPlaced, flatPackFootprint, FLATPACK_CLICKS, FLATPACK_CLOSURES, FLATPACK_SHAPES, FLATPACK_PATTERNS } from "./flatpack.js";

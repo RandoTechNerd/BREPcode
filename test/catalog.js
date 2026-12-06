@@ -28,6 +28,11 @@ import { validateFamily, resolveParams, familyCode } from "../src/catalog/schema
 import { matchRequest, refineRequest, rankFamilies, THRESHOLD, normalise } from "../src/catalog/match.js";
 import { weldTriangles, inspectMesh } from "../src/meshhealth.js";
 import { findParams } from "../viewer/params.js";
+import { readFileSync as readAsset } from "node:fs";
+
+// the flat pack box can click together with MADOS joints (official meshes the
+// app fetches from viewer/mados on demand): register the two it names
+for (const n of ["mados-socket.stl", "mados-snap-1.stl"]) dsl.registerImport(n, readAsset(new URL("../viewer/mados/" + n.slice(6), import.meta.url)));
 
 const args = process.argv.slice(2);
 const FULL = args.includes("--full");

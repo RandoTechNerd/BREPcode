@@ -128,7 +128,7 @@ const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "c
   "params.js",
   // assembly() models: the Parts card, explode, check fit, export parts, product shot
   "assemblyview.js",
-  "pathview.js", "studiolook.js", "surface.js", "studiotrace.js", "studio.json", "devmode.js",
+  "pathview.js", "studiolook.js", "surface.js", "studiotrace.js", "studio.json", "devmode.js", "flatpack.js",
   // the Section view (lazy, from the Toolbox): the cut's lengths, angles and gaps
   "section.js",
   // click-a-strand shaving, loaded when the tool is first used
@@ -341,6 +341,16 @@ bounce("cutter", "cutter=1", "BREPcode cookie cutters: pick a shape or design yo
 bounce("seedstarter", "seedstarter=1", "BREPcode seed starter: make your own self-watering seed starter",
   "Make your own 3D-printable self-watering seed starter: pick a pour-in spout or a twist-in soda bottle, set how many pots and how big, and download every part laid out to print. Free, no account.",
   "Opening the seed starter");
+// ---- /flat-pack and /origami : the flat pack box ---------------------------
+// The catalog's Flat pack box (src/catalog/storage/flat-pack-box.js, the
+// flatPack() verb): a box that prints as a flat net, outside face down, and
+// folds up, with click-in corners and a hinged lid. Opened by ?flatpack=1
+// (viewer/flatpack.js).
+for (const dir of ["flat-pack", "origami"]) {
+  bounce(dir, "flatpack=1", "BREPcode flat pack: a box that prints flat and folds up",
+    "Size a 3D-printable box that prints as one flat sheet, outside face down, then folds up: no layer lines on the outside, corners that click together and a hinged lid. Free, no account.",
+    "Opening the flat pack box");
+}
 // ---- /rtn2026 : the premium door -----------------------------------------
 // The app with the house AI as the chat's AI, when locked-key.js says
 // mode: "premium" (see docs/house-ai.md). Without that file in the build it

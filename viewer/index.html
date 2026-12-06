@@ -4030,6 +4030,16 @@
             </svg>
             <span><b>Drawer organizer <small class="beta">new</small></b><small>Gridfinity or plain bins, sized to your drawer</small></span>
           </button>
+          <!-- Flat pack (lab: Developer mode, viewer/flatpack.js + src/flatpack.js): a box
+               printed as a flat net, outside face down, folded up on a thin skin. -->
+          <button id="flatpack-row" data-lab title="Flat pack: a box that prints flat and folds up (lab: Developer mode)">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+                 stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M5.5 1.5h5v4h4v5h-4v4h-5v-4h-4v-5h4z" />
+              <path d="M5.5 5.5h5v5h-5z" stroke-dasharray="1.6 1.4" />
+            </svg>
+            <span><b>Flat pack <small class="beta">lab</small></b><small>a box that prints flat, face down, and folds up with click-in corners</small></span>
+          </button>
           <button id="makeup-row">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
                  stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round">
@@ -6919,7 +6929,11 @@
     function applyTheme(name) {
       const t = gridTheme(THEMES[name] ?? THEMES.dark);
       currentTheme = name;
-      document.documentElement.className = name === "dark" ? "" : `theme-${name}`;
+      { // swap only the theme class: Developer mode keeps its own "dev" class here (viewer/devmode.js)
+        const root = document.documentElement;
+        for (const c of [...root.classList]) if (c.startsWith("theme-")) root.classList.remove(c);
+        if (name !== "dark") root.classList.add(`theme-${name}`);
+      }
       scene.background = new THREE.Color(t.bg);
       const old = grid;
       grid = new THREE.GridHelper(200, 20, t.grid1, t.grid2);
@@ -14572,7 +14586,7 @@ ${joined}${SITE_TAIL}`), joined);
       // MADOS blocks cut and add the official joint shapes, which ship as
       // files (./mados/*.stl). Fetch the ones this model names before the
       // build asks for them, so a share link or a reopened model just works.
-      if (/\bmados(Block|Part|Kit|Hinge)\s*\(/.test(src)) {
+      if (/\b(mados(Block|Part|Kit|Hinge)|flatPack)\s*\(/.test(src)) {   // flatPack: its "mados" click-in system uses the same joints
         try { await ensureMadosAssets(shape); } catch (e) {
           lastBuildFailure = { reason: String(e?.message || e), stage: "code" };
           setStatus("err", `Couldn't load the MADOS joint shapes: ${e?.message || e}`);
@@ -25367,6 +25381,50 @@ let SIMPLIFY_TARGET = 10000;
       }
       return hit;
     }
+    // brepcode.com/flat-pack and /origami (folders bouncing to ?flatpack=1),
+    // ?flatpack=1 or #flat-pack: the catalog's Flat pack box on the plate with
+    // its dials. Same rules as /seedstarter: the flag comes off the address,
+    // and /m/flat-pack is a model, not this. (viewer/flatpack.js is small and
+    // pure, but it is still fetched only by this check finding the word.)
+    function flatPackRequested() {
+      // the same three tests as isFlatPackUrl() in viewer/flatpack.js (test/flatpack.js holds them together)
+      return hostLocations().some((L) => /[?&](flatpack|flat-pack|origami)=1(&|$)/i.test(L.search) || /^#(flat-?pack|origami)$/i.test(L.hash)
+        || (/(^|\/)(flat-?pack|origami)\/?(index\.html)?$/i.test(L.pathname) && !/(^|\/)m\/(flat-?pack|origami)\/?$/i.test(L.pathname)));
+    }
+    async function openFlatPack({ fromAddress = false } = {}) {
+      let F, cat, schema;
+      const retry = "?b=" + encodeURIComponent(document.querySelector('meta[name="brepcode-build"]')?.content || Date.now());
+      try {
+        [F, cat, schema] = await Promise.all([
+          import("./flatpack.js").catch(() => import("./flatpack.js" + retry)),
+          import("../src/catalog/index.js").catch(() => import("../src/catalog/index.js" + retry)),
+          import("../src/catalog/schema.js").catch(() => import("../src/catalog/schema.js" + retry)),
+        ]);
+      } catch (e) {
+        setStatus("err", `Couldn't open Flat pack: ${e?.message || e}`);
+        return;
+      }
+      if (fromAddress) {
+        let hit = false;
+        for (const L of hostLocations()) {
+          if (!F.isFlatPackUrl(L)) continue;
+          hit = true;
+          try { (L === location ? window : window.parent).history.replaceState(null, "", F.withoutFlatPackFlag(L.href)); } catch { /* cross-origin frame */ }
+        }
+        if (!hit) return;
+      }
+      const fam = cat.FAMILIES.find((f) => f.id === F.FAMILY_ID);
+      if (!fam) return;
+      // sliders, not code: the Parameters card is the interface
+      if (modeSwitch.mode !== "code") modeSwitch.setMode("code");
+      // a flat pack already on the plate keeps its dial settings
+      let kept = null;
+      if (F.isFlatPackCode(code.value)) {
+        try { const P = await ensureParams(); kept = Object.fromEntries(P.findParams(code.value).map((p) => [p.name, p.value])); } catch { /* start from the defaults */ }
+      }
+      pushHistory(code.value);
+      await applyGeneratedCode(schema.familyCode(fam, schema.resolveParams(fam, kept || {}).values), { show: "params" });
+    }
     // brepcode.com/seedstarter (a folder bouncing to ?seedstarter=1),
     // ?seedstarter=1 or #seedstarter: the self-watering seed starter, built,
     // with its watering chooser. Same rules as /case: the flag comes off the
@@ -29127,6 +29185,13 @@ let SIMPLIFY_TARGET = 10000;
         e.stopPropagation();
         toolsMenu.classList.remove("open");
         openMadosStudio();
+      });
+
+      // Flat pack (lab): place the starter model; its dials are the interface
+      $("flatpack-row").addEventListener("click", async (e) => {
+        e.stopPropagation();
+        toolsMenu.classList.remove("open");
+        openFlatPack();
       });
 
       $("makeup-row").addEventListener("click", (e) => {
@@ -34258,6 +34323,9 @@ ${SC.describeSelectionContext(anchor)}` : "");
       // brepcode.com/mados: the MADOS studio is the front door (opened early,
       // at the top of <body>); ?mados=1&kit=<id> goes to that kit's page
       if (!window.__madosStudio) openMadosBuilder();
+    } else if (!urlCarriesModel() && flatPackRequested()) {
+      // brepcode.com/flat-pack, /origami: the flat pack box, on the plate with its dials
+      openFlatPack({ fromAddress: true });
     } else if (!urlCarriesModel() && seedStarterRequested()) {
       // brepcode.com/seedstarter: the seed starter, built, with its chooser
       openSeedStarter();

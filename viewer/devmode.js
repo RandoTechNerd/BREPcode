@@ -20,6 +20,7 @@ export const LAB = [
   { id: "real-light", name: "Real light", what: "the live path tracer (Look > Real light) and the real engine for product shots and renders" },
   { id: "cycles", name: "Blender (Cycles) shots", what: "AI shots/render with cycles: true, through the desktop app's Blender" },
   { id: "hinge-fit", name: "Hinge fit", what: "the Fit button: your printer's H, V, C fit codes for hinged models" },
+  { id: "flat-pack", name: "Flat pack", what: "the Toolbox row for Flat pack: a box printed as a flat net, outside face down, that folds up, with a hinged lid; corners click in with snap fingers, plain fingers or MADOS joints (the catalog design and brepcode.com/flat-pack are open to everyone)" },
 ];
 
 let dev = false;
