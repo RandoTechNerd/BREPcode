@@ -22,7 +22,7 @@ function vm(r, p, { skip = true } = {}) {
   const poly = (px, py, o, n) => {
     let d = 1e20, inside = false;
     for (let i = 0; i < n; i++) {
-      const k = o + 8 * i, t = D[k];
+      const k = o + 8 * i, t = D[k] & 3;       // the face number rides above the kind
       const A = [D[k + 1], D[k + 2]], B = [D[k + 3], D[k + 4]], C = [D[k + 5], D[k + 6]], sw = D[k + 7];
       if (t === 2) { const l = Math.hypot(px - C[0], py - C[1]); d = Math.min(d, Math.abs(l - sw)); if (l < sw) inside = !inside; continue; }
       if ((A[1] > py) !== (B[1] > py) && px < A[0] + (py - A[1]) * (B[0] - A[0]) / (B[1] - A[1])) inside = !inside;
@@ -256,6 +256,25 @@ check("hull: distances off its flat side are true", near(sd(slot, [20, 20, 2]), 
     check("catalog registry found", false, "src/catalog/index.js exports no FAMILIES");
   }
   void fs; void path;
+}
+
+// face numbers: the preview draws a line where the nearest face of a piece
+// changes, so an outline's pieces must each carry their own number, and the
+// chords of a sampled curve must share one (or a circle would be all lines)
+{
+  const faces = (shape) => {
+    const r = shapeToSdf(shape); if (!r.ok) throw new Error(r.reason);
+    const D = r.data, base = r.count * 4, o = base + D[2];      // one prism leaf: its numbers
+    const n = D[o + 7 + 1], at = base + D[o + 7 + 2];             // the outline loop: segments, where
+    return Array.from({ length: n }, (_, i) => [D[at + 8 * i] & 3, D[at + 8 * i] >> 2]);
+  };
+  const dee = faces(dsl.linearExtrude({ h: 5 }, dsl.path2d([0, 0], [30, 0], dsl.arcTo([30, 20], { r: 10 }), [0, 20])));
+  check("faces: a line running into an arc is two faces", dee.some(([k]) => k === 1) && new Set(dee.map(([, g]) => g)).size === dee.length, JSON.stringify(dee));
+  const ring = Array.from({ length: 48 }, (_, i) => [10 * Math.cos((i * Math.PI) / 24), 10 * Math.sin((i * Math.PI) / 24)]);
+  const round = faces(dsl.linearExtrude({ h: 5 }, dsl.polygon(ring)));
+  check("faces: a sampled circle is one face", new Set(round.map(([, g]) => g)).size === 1, JSON.stringify(round.slice(0, 6)));
+  const sq = faces(dsl.linearExtrude({ h: 5 }, dsl.polygon([[0, 0], [10, 0], [10, 10], [0, 10]])));
+  check("faces: a square outline is four", new Set(sq.map(([, g]) => g)).size === 4, JSON.stringify(sq));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

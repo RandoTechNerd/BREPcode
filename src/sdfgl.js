@@ -198,6 +198,9 @@ export function shapeToSdf(shape, opts = {}) {
   //   [0, ax, ay, bx, by, 0, 0, 0]       a line a -> b
   //   [1, ax, ay, bx, by, cx, cy, sweep] an arc about c, sweep radians (+ CCW)
   //   [2, 0, 0, 0, 0, cx, cy, r]         a whole circle
+  // The first number also carries the piece's face, 4 * face on top of the
+  // kind: one per drawn piece, so the seam where an arc runs into a line can
+  // be drawn. The chords of one bezier, or of a sampled curve, share a face.
   // Beziers become short lines. A plain point outline of sampled curves (code
   // that samples its own arcs) is thinned first, or every pixel walks hundreds.
   const region = (n) => {
@@ -283,16 +286,17 @@ float cr2(vec2 a,vec2 b){return a.x*b.y-a.y*b.x;}
 // a closed loop of n segments at o: distance to the nearest piece; inside by
 // crossings of the chords, flipped again inside each arc's bulge (the sliver
 // between an arc and its chord), which makes the sign exact for true arcs
-float poly(vec2 p,int o,int n){float d=1e20;bool inside=false;
-  for(int i=0;i<n;i++){int k=o+8*i;int t=int(sdD(k));vec2 A=vec2(sdD(k+1),sdD(k+2)),B=vec2(sdD(k+3),sdD(k+4)),C=vec2(sdD(k+5),sdD(k+6));float s=sdD(k+7);
-    if(t==2){float l=length(p-C);d=min(d,abs(l-s));if(l<s)inside=!inside;continue;}
+int sdG,sdZ,sdF;
+float poly(vec2 p,int o,int n){float d=1e20,dn;bool inside=false;int g=0;
+  for(int i=0;i<n;i++){int k=o+8*i;int t=int(sdD(k));int f=t>>2;t&=3;vec2 A=vec2(sdD(k+1),sdD(k+2)),B=vec2(sdD(k+3),sdD(k+4)),C=vec2(sdD(k+5),sdD(k+6));float s=sdD(k+7);
+    if(t==2){float l=length(p-C);dn=abs(l-s);if(dn<d){d=dn;g=f;}if(l<s)inside=!inside;continue;}
     if((A.y>p.y)!=(B.y>p.y)&&p.x<A.x+(p.y-A.y)*(B.x-A.x)/(B.y-A.y))inside=!inside;
-    if(t==0){vec2 e=B-A,w=p-A;d=min(d,length(w-e*clamp(dot(w,e)/max(dot(e,e),1e-12),0.,1.)));continue;}
+    if(t==0){vec2 e=B-A,w=p-A;dn=length(w-e*clamp(dot(w,e)/max(dot(e,e),1e-12),0.,1.));if(dn<d){d=dn;g=f;}continue;}
     vec2 a=A-C,v=p-C;float r=length(a),l=length(v);
     float ang=atan(cr2(a,v),dot(a,v));if(s<0.)ang=-ang;if(ang<0.)ang+=6.2831853;
-    d=min(d,ang<=abs(s)?abs(l-r):min(length(p-A),length(p-B)));
+    dn=ang<=abs(s)?abs(l-r):min(length(p-A),length(p-B));if(dn<d){d=dn;g=f;}
     if(l<r){float h=s*.5;vec2 M=C+vec2(a.x*cos(h)-a.y*sin(h),a.x*sin(h)+a.y*cos(h));if(cr2(B-A,M-A)*cr2(B-A,p-A)>0.)inside=!inside;}}
-  return inside?-d:d;}
+  sdG=g;return inside?-d:d;}
 float bx2(vec2 p,int k){vec2 lo=vec2(sdD(k),sdD(k+1)),hi=vec2(sdD(k+2),sdD(k+3));vec2 q=abs(p-(lo+hi)*.5)-(hi-lo)*.5;return length(max(q,0.))+min(max(q.x,q.y),0.);}
 // a region at o: loops, then (n, at, box) per loop; holes cut the outline.
 // Well clear of the outline's box, the box distance is a safe step (the margin
@@ -300,64 +304,77 @@ float bx2(vec2 p,int k){vec2 lo=vec2(sdD(k),sdD(k+1)),hi=vec2(sdD(k+2),sdD(k+3))
 // change the answer is skipped.
 float region(vec2 p,int o,int base){int loops=int(sdD(o));
   float bd=bx2(p,o+3),m=.02*length(vec2(sdD(o+5)-sdD(o+3),sdD(o+6)-sdD(o+4)))+1e-3;
-  if(bd>m)return bd;
-  float d=poly(p,base+int(sdD(o+2)),int(sdD(o+1)));
-  for(int k=1;k<loops;k++){int q=o+1+6*k;float hb=bx2(p,q+2);if(hb>0.&&-hb<=d)continue;d=max(d,-poly(p,base+int(sdD(q+1)),int(sdD(q))));}
-  return d;}
+  if(bd>m){sdG=0;return bd;}
+  float d=poly(p,base+int(sdD(o+2)),int(sdD(o+1)));int g=sdG;
+  for(int k=1;k<loops;k++){int q=o+1+6*k;float hb=bx2(p,q+2);if(hb>0.&&-hb<=d)continue;float hd=-poly(p,base+int(sdD(q+1)),int(sdD(q)));if(hd>d){d=hd;g=sdG;}}
+  sdG=g;return d;}
 // an extrusion from z=0 to h of a 2D distance d2, its rim with the nearer cap
 // filleted or chamfered by the edge block at e: [kind, size] top, then bottom
 float capSd(float d2,float z,float h,int e){bool top=z>h*.5;float dz=top?z-h:-z;
   float k=top?sdD(e):sdD(e+2),r=min(top?sdD(e+1):sdD(e+3),h*.5);
-  if(k>1.5)return max(max(d2,dz),(d2+dz+r)*.70710678);
-  vec2 w=vec2(d2,dz)+r*k;return min(max(w.x,w.y),0.)+length(max(w,0.))-r*k;}
+  if(k>1.5){float m=max(d2,dz),c=(d2+dz+r)*.70710678;sdZ=c>m?(top?3:4):dz>d2?(top?1:2):0;return max(m,c);}
+  vec2 w=vec2(d2,dz)+r*k;sdZ=(k>.5&&w.x>0.&&w.y>0.)?(top?3:4):w.y>w.x?(top?1:2):0;return min(max(w.x,w.y),0.)+length(max(w,0.))-r*k;}
+// sdF: the face of the piece nearest the last point leafSd() looked at (0: not
+// told apart). A cap is one face; a wall, and the rounded or cut rim above it,
+// is one per outline piece (sdG) or box side. The lines of a model are where
+// this number changes, so a curve running into a flat shows its seam.
+int fz(int g){return (sdZ==1||sdZ==2)?sdZ:8*(g+1)+sdZ;}
 float leafSd(int type,vec3 p,int o,int base){
-  if(type==1){vec3 s=vec3(sdD(o),sdD(o+1),sdD(o+2))*.5;vec2 q=abs(p.xy-s.xy)-s.xy;float k=sdD(o+7),r=min(sdD(o+8),min(s.x,s.y));float d2;
-    if(k>1.5)d2=max(max(q.x,q.y),(q.x+q.y+r)*.70710678);else{q+=r*k;d2=length(max(q,0.))+min(max(q.x,q.y),0.)-r*k;}
-    return capSd(d2,p.z,sdD(o+2),o+3);}
-  if(type==2){return capSd(length(p.xy)-sdD(o),p.z,sdD(o+1),o+2);}
+  sdF=0;
+  if(type==1){vec3 s=vec3(sdD(o),sdD(o+1),sdD(o+2))*.5;vec2 q=abs(p.xy-s.xy)-s.xy;float k=sdD(o+7),r=min(sdD(o+8),min(s.x,s.y));float d2;bool c;
+    if(k>1.5){float m=max(q.x,q.y),h=(q.x+q.y+r)*.70710678;c=h>m;d2=max(m,h);}else{q+=r*k;c=k>.5&&q.x>0.&&q.y>0.;d2=length(max(q,0.))+min(max(q.x,q.y),0.)-r*k;}
+    int g=c?4+(p.x>s.x?1:0)+(p.y>s.y?2:0):q.x>q.y?(p.x>s.x?0:1):(p.y>s.y?2:3);
+    float d=capSd(d2,p.z,sdD(o+2),o+3);sdF=fz(g);return d;}
+  if(type==2){float d=capSd(length(p.xy)-sdD(o),p.z,sdD(o+1),o+2);sdF=fz(0);return d;}
   if(type==3){float r1=sdD(o),r2=sdD(o+1),hh=sdD(o+2)*.5;vec2 q=vec2(length(p.xy),p.z-hh);vec2 k1=vec2(r2,hh),k2=vec2(r2-r1,2.*hh);
     vec2 ca=vec2(q.x-min(q.x,q.y<0.?r1:r2),abs(q.y)-hh);vec2 cb=q-k1+k2*clamp(dot(k1-q,k2)/dot(k2,k2),0.,1.);
     float s=(cb.x<0.&&ca.y<0.)?-1.:1.;return s*sqrt(min(dot(ca,ca),dot(cb,cb)));}
   if(type==4)return length(p)-sdD(o);
   if(type==5){vec2 q=vec2(length(p.xy)-sdD(o),p.z);return length(q)-sdD(o+1);}
-  if(type==6){return capSd(region(p.xy,o+7,base),p.z,sdD(o),o+1);}
-  if(type==7){float d=region(vec2(length(p.xy),p.z),o+3,base);int m=int(sdD(o));
-    if(m==0)return d;float wc=dot(p.xy,vec2(sdD(o+1),sdD(o+2)));return max(d,m==1?max(-p.y,wc):min(-p.y,wc));}
+  if(type==6){float d2=region(p.xy,o+7,base);float d=capSd(d2,p.z,sdD(o),o+1);sdF=fz(sdG);return d;}
+  if(type==7){float d=region(vec2(length(p.xy),p.z),o+3,base);int m=int(sdD(o));sdF=8*(sdG+1);
+    if(m==0)return d;float wc=dot(p.xy,vec2(sdD(o+1),sdD(o+2)));float w=m==1?max(-p.y,wc):min(-p.y,wc);if(w>d)sdF=1;return max(d,w);}
   if(type==8){int n=int(sdD(o));float d=-1e9;for(int i=0;i<n;i++){int k=o+1+4*i;d=max(d,dot(p,vec3(sdD(k),sdD(k+1),sdD(k+2)))+sdD(k+3));}return d;}
   return 1e9;}
 // the palette slot (0 = the model's own colour) of the surface nearest the
 // last point sdf() looked at: a union takes the nearer piece's, a cut or a
-// crossing keeps the body's (the cutter's walls are the body's faces)
-int sdfSlot;
+// crossing keeps the body's (the cutter's walls are the body's faces).
+// sdfFeat is that surface's face: sdF, with its piece's number above bit 14;
+// a cut's walls are the cutter's faces. Both ride one int per stack entry.
+int sdfSlot,sdfFeat;
 float sdf(vec3 p){
   float st[${SDF_STACK}];int cs[${SDF_STACK}];int sp=0;int base=uCount*4;
   for(int pc=0;pc<uCount;pc++){
     int i4=pc*4;int op=int(sdD(i4));int slot=op>>4;op&=15;
     if(op==1){int t=int(sdD(i4+1)),o=base+int(sdD(i4+2)),x=int(sdD(i4+3));vec3 q=p;float f=1.;
       if(x>=0){int b=base+x;vec4 h=vec4(p,1.);q=vec3(dot(h,vec4(sdD(b),sdD(b+1),sdD(b+2),sdD(b+3))),dot(h,vec4(sdD(b+4),sdD(b+5),sdD(b+6),sdD(b+7))),dot(h,vec4(sdD(b+8),sdD(b+9),sdD(b+10),sdD(b+11))));f=sdD(b+12);}
-      st[sp]=leafSd(t,q,o,base)*f;cs[sp]=slot;sp++;}
+      st[sp]=leafSd(t,q,o,base)*f;cs[sp]=slot|(sdF<<4)|(pc<<18);sp++;}
     else if(op==5){int b=base+int(sdD(i4+1));vec3 lo=vec3(sdD(b),sdD(b+1),sdD(b+2)),hi=vec3(sdD(b+3),sdD(b+4),sdD(b+5));
       float bd=boxSd(abs(p-(lo+hi)*.5)-(hi-lo)*.5);float top=st[sp-1];
       if(sdD(i4+2)<.5?bd>=top:bd>=abs(top))pc+=int(sdD(i4+3));}
-    else{sp--;float b=st[sp],a=st[sp-1];if(op==2&&b<a)cs[sp-1]=cs[sp];st[sp-1]=op==2?min(a,b):op==3?max(a,-b):max(a,b);}
+    else{sp--;float b=st[sp],a=st[sp-1];if(op==2){if(b<a)cs[sp-1]=cs[sp];}else if((op==3?-b:b)>a)cs[sp-1]=(cs[sp-1]&15)|(cs[sp]&-16);st[sp-1]=op==2?min(a,b):op==3?max(a,-b):max(a,b);}
   }
-  sdfSlot=sp>0?cs[0]:0;
+  sdfSlot=sp>0?cs[0]&15:0;sdfFeat=sp>0?cs[0]>>4:0;
   return sp>0?st[0]:1e9;}
 `;
 
 // ----------------------------------------------------------------- helpers
 
 const NO_EDGES = [0, 0, 0, 0, 0, 0];
+const FACES = 2000;                        // face numbers wrap here (they share an int with the piece's number)
+const SMOOTH_TURN = (20 * Math.PI) / 180;  // a point outline turning less than this is a sampled curve
 
 function loopSegs(l) {
   const out = [];
-  const line = (a, b) => { if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 1e-9) out.push([0, a[0], a[1], b[0], b[1], 0, 0, 0]); };
+  let face = 0;
+  const line = (a, b) => { if (Math.hypot(b[0] - a[0], b[1] - a[1]) > 1e-9) out.push([4 * face, a[0], a[1], b[0], b[1], 0, 0, 0]); };
   if (Array.isArray(l.segs) && l.segs.length) {
     for (const sg of l.segs) {
       const [a, b] = sg.p;
+      face = (face + 1) % FACES;
       if (sg.t === "line") line(a, b);
-      else if (sg.t === "arc") out.push([1, a[0], a[1], b[0], b[1], sg.c[0], sg.c[1], sweepOf(sg)]);
-      else if (sg.t === "circle") out.push([2, 0, 0, 0, 0, sg.c[0], sg.c[1], Math.hypot(a[0] - sg.c[0], a[1] - sg.c[1])]);
+      else if (sg.t === "arc") out.push([1 + 4 * face, a[0], a[1], b[0], b[1], sg.c[0], sg.c[1], sweepOf(sg)]);
+      else if (sg.t === "circle") out.push([2 + 4 * face, 0, 0, 0, 0, sg.c[0], sg.c[1], Math.hypot(a[0] - sg.c[0], a[1] - sg.c[1])]);
       else if (sg.t === "bezier") {
         const [p0, p1, p2, p3] = sg.p;
         let prev = p0;
@@ -369,8 +386,21 @@ function loopSegs(l) {
       } else throw new Unsupported(`outline piece ${sg.t}`);
     }
   } else {
-    const pts = thinLoop(l.pts);
-    for (let i = 0; i < pts.length; i++) line(pts[i], pts[(i + 1) % pts.length]);
+    // a plain point outline: a new face at each real corner; a gentle turn is
+    // a curve somebody sampled, and stays one face
+    const pts = thinLoop(l.pts), n = pts.length;
+    const corner = (i) => {
+      const a = pts[(i + n - 1) % n], b = pts[i], c = pts[(i + 1) % n];
+      const u = [b[0] - a[0], b[1] - a[1]], v = [c[0] - b[0], c[1] - b[1]];
+      return Math.abs(Math.atan2(u[0] * v[1] - u[1] * v[0], u[0] * v[0] + u[1] * v[1])) > SMOOTH_TURN;
+    };
+    let start = 0;
+    while (start < n && !corner(start)) start++;      // begin at a corner, so no face is split by the loop's own start
+    for (let j = 0; j < n; j++) {
+      const i = (start + j) % n;
+      if (corner(i)) face = (face + 1) % FACES;
+      line(pts[i], pts[(i + 1) % n]);
+    }
   }
   if (!out.length) throw new Unsupported("outline");
   return out;

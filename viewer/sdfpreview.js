@@ -21,9 +21,12 @@
 import { SDF_VM } from "../src/sdfgl.js";
 
 // The march, run first thing in main(). One loop calls sdf(): the march, four
-// normal taps, four wide taps (an edge where the two normals disagree), three
-// contact-shadow taps. Every call site inlines the whole interpreter, and the
+// normal taps, four line taps a pixel out (an edge where the surface folds, or
+// where a tap lands on another face of the same piece), two contact-shadow
+// taps. The lines cost no taps of their own. Every call site inlines the whole interpreter, and the
 // Windows shader compiler (ANGLE -> HLSL) took 12-18 s over three of them.
+// how far out the line taps reach, in pixels: the line is about twice this wide
+const LINE_REACH = 0.5;
 const MARCH = /* glsl */ `
 varying vec3 vSdfWorld;
 uniform mat4 uInvModel, uModel, uVP;
@@ -46,7 +49,8 @@ bool sdfMarch(){
   float h = max(size * 1e-4, .003);
   int phase = 0, k = 0;
   vec3 p = ro, n = vec3(0.), nw = vec3(0.);
-  float ao = 0., wide = 0., near = 1e9, tNear = t0, bend = 0., dHit = 0.;
+  float ao = 0., wide = 0., near = 1e9, tNear = t0, bend = 0., dHit = 0., lo = 1e9, graze = 1e9, seam = 0.;
+  int fHit = 0, nearSlot = 0;
   sdfLine = 0.;
   for (int i = 0; i < 260; i++) {
     vec3 e = k == 0 ? vec3(1, -1, -1) : k == 1 ? vec3(-1, -1, 1) : k == 2 ? vec3(-1, 1, -1) : vec3(1, 1, 1);
@@ -56,8 +60,12 @@ bool sdfMarch(){
     if (phase == 0) {
       // the pixel's own footprint at this distance: the silhouette line's width
       float px = uPix * (uOrtho > .5 ? 1. : t);
-      if (d / px < near) { near = d / px; tNear = t; }
-      if (d < max(size * 2e-5, px * .3)) { p = q; dHit = d; sdfHitSlot = sdfSlot; phase = 1; wide = px * 1.6; continue; }
+      float r = d / px;
+      if (r < near) { near = r; tNear = t; nearSlot = sdfSlot; }
+      // a ray that came within a pixel of one surface, left it and went on to
+      // hit another: the outline of the nearer part, drawn over the farther
+      if (r < lo) lo = r; else if (r > 2.5) { graze = min(graze, lo); lo = 1e9; }
+      if (d < max(size * 2e-5, px * .3)) { p = q; dHit = d; sdfHitSlot = sdfSlot; fHit = sdfFeat; phase = 1; wide = px * ${LINE_REACH.toFixed(2)}; continue; }
       t += d * .95;
       if (t > t1) break;
     } else if (phase == 1) {
@@ -67,6 +75,9 @@ bool sdfMarch(){
       // around a flat or gently curved surface the four taps average to zero;
       // within a tap's reach of a fold they do not (convex or concave alike)
       nw += e * d; bend += d;
+      // a tap that lands on another face of the same piece: an edge runs
+      // between, sharp or not (the seam where a rounding meets a flat)
+      if (sdfFeat != fHit && (sdfFeat >> 14) == (fHit >> 14)) seam += .6;
       if (++k == 4) { nw = normalize(nw); phase = 3; k = 0; }
     } else {
       ao += (s - d) / s;
@@ -75,13 +86,17 @@ bool sdfMarch(){
   }
   if (phase == 0) {
     // a miss that passed within a pixel or so of the surface: the silhouette
-    if (uEdges < .5 || near > 1.35) return false;
-    sdfLine = 1. - smoothstep(.65, 1.35, near);
+    // (kept nearly solid to its rim: a faded pixel here would show the part's
+    // lit colour, a bright fringe outside the line, not the background)
+    if (uEdges < .5 || near > 1.25) return false;
+    sdfLine = 1. - .25 * smoothstep(.65, 1.25, near);
     p = ro + rd * tNear;
     n = -rd;
+    sdfHitSlot = nearSlot;
   } else {
     if (phase < 2) n = normalize(n + vec3(0., 0., 1e-6));
     if (phase >= 3 && uEdges > .5) sdfLine = max(smoothstep(.1, .2, abs(bend - 4. * dHit) / (4. * wide)), smoothstep(.06, .14, 1. - dot(n, nw)));
+    if (uEdges > .5) sdfLine = max(max(sdfLine, min(seam, 1.)), 1. - smoothstep(.55, 1.15, graze));
   }
   sdfAO = clamp(1. - ao * .22, .55, 1.);
   vec4 vp = viewMatrix * uModel * vec4(p, 1.);
@@ -129,7 +144,7 @@ export function createSdfPreview({ THREE, scene, camera, renderer, modelGroup, h
       .replace("#include <lights_fragment_end>", "#include <lights_fragment_end>\n\treflectedLight.indirectDiffuse *= sdfAO;\n\treflectedLight.directDiffuse *= mix( 1.0, sdfAO, 0.5 );")
       .replace("#include <dithering_fragment>", "#include <dithering_fragment>\n\tgl_FragColor.rgb = mix( gl_FragColor.rgb, vec3( 0.02 ), sdfLine );\n\tgl_FragDepth = sdfDepth;");
   };
-  material.customProgramCacheKey = () => "brep-sdf-preview-4";
+  material.customProgramCacheKey = () => "brep-sdf-preview-6";
   const geo = new THREE.BoxGeometry(1, 1, 1);
   const holder = new THREE.Group();    // follows modelGroup's placement
   holder.matrixAutoUpdate = false;
