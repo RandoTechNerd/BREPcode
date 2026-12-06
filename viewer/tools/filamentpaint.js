@@ -681,6 +681,7 @@ function startRunner() {
 
 export async function open(host) {
   const K = await import("./_kit.js");
+  const BP = await import("./blobpond.js");
   const { dialog, num, sel, check, row, val, esc } = K;
   const d = dialog({
     title: "Filament painting",
@@ -692,9 +693,11 @@ export async function open(host) {
       ${row(sel("fp-mode", "Match the picture by", [["colour", "Colour (best match)"], ["brightness", "Brightness (brighter is taller)"]], DEFAULTS.mode),
         sel("fp-n", "Filaments", [2, 3, 4, 5, 6, 7, 8].map((k) => [String(k), String(k)]), String(DEFAULTS.filaments.length)))}
       ${check("fp-inv", "Invert (swap light and dark in the picture)", false)}
+      <label class="lab-l">Colour pond: the picture's colours, sized by how much of it they cover. Each ringed blob is a filament.</label>
+      <div id="fp-pond"></div>
       <label class="lab-l">Filaments, bottom to top: colour, common filament, and TD (how many mm of it block the light; low is opaque).</label>
       <div id="fp-fils"></div>
-      <div class="lab-row" style="margin-top:8px"><button id="fp-auto">Pick colours from the picture</button><button id="fp-rev">Reverse the order</button></div>`,
+      <div class="lab-row" style="margin-top:8px"><button id="fp-auto">Auto-pick from the picture</button><button id="fp-rev">Reverse the order</button></div>`,
     side: `<label class="lab-l">How the print will look</label><canvas id="fp-look" style="width:100%;border-radius:8px;background:#111"></canvas>
       <label class="lab-l">3D view (height x4, click to stop spinning)</label><canvas class="lab-pv" id="fp-3d"></canvas>
       <label class="lab-l">Swap list</label><pre id="fp-swaps" style="font-size:11px;white-space:pre-wrap;max-height:150px;overflow:auto;margin:0;background:rgba(0,0,0,.2);padding:6px;border-radius:6px"></pre>`,
@@ -707,11 +710,13 @@ export async function open(host) {
   });
   const style = document.createElement("style");
   style.textContent = ".fp-f{display:flex;gap:6px;align-items:center;margin:4px 0}.fp-f input[type=color]{width:34px;height:28px;padding:0;border:none;background:none;flex:none}.fp-f .fp-i{width:16px;color:var(--muted,#9aa);font-size:12px;flex:none}.fp-f select{flex:2}.fp-f input[type=number]{flex:1;max-width:72px}.fp-f button{padding:4px 8px;flex:none}";
+  style.textContent += BP.POND_CSS;
   d.root.appendChild(style);
   const pv = K.preview(host, d.$("#fp-3d"));
   const runner = startRunner();
   let timer = 0;
-  d.onClose(() => { pv.dispose(); clearTimeout(timer); runner.stop(); });
+  let pond = null;
+  d.onClose(() => { pv.dispose(); clearTimeout(timer); runner.stop(); pond?.destroy(); });
 
   let img = samplePicture(480, 320), userPicture = false;
   let fils = DEFAULTS.filaments.map((f) => ({ ...f }));
@@ -733,12 +738,30 @@ export async function open(host) {
     </div>`;
     }).join("");
   };
+  // a filament from the pond: the claim's mixed colour, the nearest common
+  // filament's name and TD, unless that row was set by hand
+  const fromClaims = (claims, cols) => claims.map((c, i) => {
+    const hex = c.hex || rgbToHex(cols[i]);
+    const pr = nearestPreset(hexToRgb(hex));
+    return { name: c.presetName || pr.name, hex, td: c.td ?? pr.td };
+  });
+  const onClaims = (claims, cols) => {
+    fils = fromClaims(claims, cols);
+    const n = d.$("#fp-n"); if (n && +n.value !== fils.length) n.value = String(fils.length);
+    drawFils(); queue();
+  };
   d.$("#fp-fils").addEventListener("input", (e) => {
     const rowEl = e.target.closest(".fp-f"); if (!rowEl) return;
-    const f = fils[+rowEl.dataset.i];
-    if (e.target.type === "color") { f.hex = e.target.value; f.name = nearestPreset(hexToRgb(f.hex)).name; }
-    else if (e.target.type === "number") { const v = parseFloat(e.target.value); if (v > 0) f.td = v; }
-    else if (e.target.tagName === "SELECT") { const pr = PRESETS.find((x) => x.name === e.target.value); if (pr) { Object.assign(f, pr); drawFils(); } }
+    const i = +rowEl.dataset.i, f = fils[i], c = pond?.claims[i];
+    if (e.target.type === "color") {
+      f.hex = e.target.value; f.name = nearestPreset(hexToRgb(f.hex)).name;
+      if (c) { delete c.presetName; pond.setHex(i, f.hex); }
+    } else if (e.target.type === "number") {
+      const v = parseFloat(e.target.value); if (v > 0) { f.td = v; if (c) c.td = v; }
+    } else if (e.target.tagName === "SELECT") {
+      const pr = PRESETS.find((x) => x.name === e.target.value);
+      if (pr) { Object.assign(f, pr); if (c) { c.presetName = pr.name; c.td = pr.td; pond.setHex(i, pr.hex); } drawFils(); }
+    }
     queue();
   });
   d.$("#fp-fils").addEventListener("change", (e) => { if (e.target.type === "color") drawFils(); });
@@ -747,6 +770,7 @@ export async function open(host) {
     const i = +b.closest(".fp-f").dataset.i, j = i + +b.dataset.m;
     if (j < 0 || j >= fils.length) return;
     [fils[i], fils[j]] = [fils[j], fils[i]];
+    pond?.swap(i, j);
     drawFils(); queue();
   });
   const setCount = (k) => {
@@ -759,16 +783,32 @@ export async function open(host) {
     }
     drawFils();
   };
-  d.$("#fp-n").addEventListener("change", () => { setCount(+val(d, "fp-n")); queue(); });
-  d.$("#fp-auto").addEventListener("click", () => { fils = filamentsFromPicture(img, fils.length); drawFils(); queue(); });
-  d.$("#fp-rev").addEventListener("click", () => { fils.reverse(); drawFils(); queue(); });
+  d.$("#fp-n").addEventListener("change", () => {
+    const k = +val(d, "fp-n");
+    if (pond && userPicture) pond.count(k);          // the pond adds the most different free colours, or lets the smallest go
+    else { setCount(k); pond?.adopt(fils); queue(); }
+  });
+  d.$("#fp-auto").addEventListener("click", () => {
+    if (pond) pond.auto(fils.length);
+    else { fils = filamentsFromPicture(img, fils.length); drawFils(); queue(); }
+  });
+  d.$("#fp-rev").addEventListener("click", () => { fils.reverse(); pond?.reverse(); drawFils(); queue(); });
   for (const id of ["fp-w", "fp-px", "fp-lh", "fp-base", "fp-max", "fp-mode", "fp-inv"]) d.$(`#${id}`).addEventListener("input", () => queue());
   K.picturePicker(d, "#fp-drop", (pic) => {
     img = pic; userPicture = true;
     imageSent = sendImage();
-    fils = filamentsFromPicture(img, fils.length);
-    drawFils(); queue();
+    if (pond) pond.setPicture(img, fils.length);     // calls onClaims: filaments far apart in colour
+    else { fils = filamentsFromPicture(img, fils.length); drawFils(); queue(); }
   });
+  // the pond starts on the sample picture, holding the default filaments
+  try {
+    const keep = fils.map((f) => ({ ...f }));
+    pond = BP.mountPond(d.$("#fp-pond"), { onClaims: (c, cols) => { if (pond) onClaims(c, cols); } });
+    pond.setPicture(img, keep.length);
+    fils = keep;
+    pond.adopt(fils);
+    pond.claims.forEach((c, i) => { c.presetName = fils[i].name; c.td = fils[i].td; });
+  } catch (e) { console.warn("colour pond:", e); pond = null; d.$("#fp-pond").remove(); }
 
   const readOpts = () => ({
     widthMm: Math.max(10, val(d, "fp-w")), pixelMm: Math.max(0.2, val(d, "fp-px")),

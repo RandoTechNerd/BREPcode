@@ -175,10 +175,15 @@ export function toGroup(tris, color) {
 
 // The code that shows the chosen pieces as separate coloured parts.
 export function piecesCode(names, colours, modelName = "model") {
-  const lines = names.map((n, i) => `  colorize("${colours[i]}", importedMesh(${JSON.stringify(n)})),`);
+  // Two or more pieces become an assembly of named parts, so the Parts card
+  // lists them and Explode, Check fit and Export parts work on them (a plain
+  // group() was one model to all of those: Explode had nothing to move).
+  const key = (i) => `part_${i + 1}`;
+  const lines = names.map((n, i) => `  ${key(i)}: { shape: importedMesh(${JSON.stringify(n)}), color: "${colours[i]}" },`);
   return `// ${modelName}: ${names.length} loose part${names.length === 1 ? "" : "s"}, split by Print Lab.\n`
-    + `// Each part is its own colour, so the colour 3MF export keeps them apart.\n`
-    + (names.length === 1 ? `colorize("${colours[0]}", importedMesh(${JSON.stringify(names[0])}))\n` : `group(\n${lines.join("\n")}\n)\n`);
+    + (names.length === 1
+      ? `// Its own colour, so the colour 3MF export keeps it apart.\ncolorize("${colours[0]}", importedMesh(${JSON.stringify(names[0])}))\n`
+      : `// Each part is its own colour and its own part: Explode in the Parts card pulls them apart.\nassembly({\n${lines.join("\n")}\n})\n`);
 }
 
 const fmtVol = (v) => (v >= 1000 ? `${(v / 1000).toFixed(v >= 10000 ? 0 : 1)} cm³` : `${v.toFixed(v >= 10 ? 0 : 2)} mm³`);
@@ -283,7 +288,7 @@ export async function open(host) {
     const src = piecesCode(sel.map(({ i }) => name(i)), sel.map(({ i }) => colours[i]), host.modelName() || "model");
     d.close();
     await host.showCode(src, { name: `${host.modelName() || "model"} parts` });
-    host.setStatus("ok", `Split into ${sel.length} part${sel.length === 1 ? "" : "s"}. Each has its own colour; Ctrl+Z brings the old model back.`);
+    host.setStatus("ok", `Split into ${sel.length} part${sel.length === 1 ? "" : "s"}. Each has its own colour; drag Explode in Parts to pull them apart. Ctrl+Z brings the old model back.`);
   });
   d.button("zip").addEventListener("click", async () => {
     const sel = chosen();

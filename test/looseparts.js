@@ -57,8 +57,8 @@ function closed(tris) {
   check("every part stands on the bed (z from 0)", layout[0].every(({ part, dz }) => near(Math.min(...part.groups[0].verts.map((v) => v[2])) + dz, 0, 1e-6)));
 
   const code = LP.piecesCode(["kit-part-1.stl", "kit-part-2.stl"], ["#4f8cff", "#f28e2b"], "kit");
-  check("editor code is a group of coloured importedMesh parts", /group\(\n\s+colorize\("#4f8cff", importedMesh\("kit-part-1\.stl"\)\),\n\s+colorize\("#f28e2b", importedMesh\("kit-part-2\.stl"\)\),\n\)/.test(code), code);
-  check("one part needs no group()", !/group\(/.test(LP.piecesCode(["a.stl"], ["#fff"])));
+  check("editor code is an assembly of named, coloured importedMesh parts", /assembly\(\{\n\s+part_1: \{ shape: importedMesh\("kit-part-1\.stl"\), color: "#4f8cff" \},\n\s+part_2: \{ shape: importedMesh\("kit-part-2\.stl"\), color: "#f28e2b" \},\n\}\)/.test(code), code);
+  check("one part needs no assembly()", !/assembly\(|group\(/.test(LP.piecesCode(["a.stl"], ["#fff"])));
 }
 
 // 2. a hollow box: the inward inner shell is a cavity and stays with its outer piece
