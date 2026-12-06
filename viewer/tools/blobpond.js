@@ -118,18 +118,20 @@ export function pictureBlobs(img, { n = 28, samples = 9000, iters = 12, seed = 1
 // ---------------------------------------------------------------- claims
 /**
  * Which claim owns each blob. A claim { seed, reach } owns its seed blob and
- * every blob within `reach` (ΔE) of the seed's colour; where reaches overlap
- * the nearer seed wins. Unowned blobs get -1 (the print still paints them
- * with whichever filament stack matches best; they just don't steer a colour).
+ * every blob within `reach` (ΔE) of the seed's colour. Where reaches overlap
+ * the stronger pull wins: the claim the blob sits deepest inside
+ * (reach - distance), so growing a filament steals its neighbours' blobs,
+ * not just the free ones. With equal reaches that is simply the nearer seed.
+ * Unowned blobs get -1 (the print still paints them with whichever filament
+ * stack matches best; they just don't steer a colour).
  */
 export function owners(blobs, claims) {
   return blobs.map((b, i) => {
-    let best = -1, bd = Infinity;
+    let best = -1, bs = -Infinity;
     claims.forEach((c, ci) => {
-      if (c.seed === i) { best = ci; bd = -1; return; }
-      if (bd < 0) return;
+      if (c.seed === i) { best = ci; bs = Infinity; return; }
       const v = deltaE(b.lab, blobs[c.seed].lab);
-      if (v <= c.reach && v < bd) { bd = v; best = ci; }
+      if (v <= c.reach && c.reach - v > bs) { bs = c.reach - v; best = ci; }
     });
     return best;
   });
@@ -158,8 +160,8 @@ export function claimShares(blobs, own, count) {
  * Starting filaments: k blobs far apart in colour. The first is the biggest;
  * each next one maximises (ΔE to the nearest chosen) x share^0.2, so a small
  * but clearly different colour (a green leaf, a dark outline) beats a second
- * shade of the big background. Each claim's reach then takes in the blobs
- * nearer to it than to any other claim, up to a ΔE of 30.
+ * shade of the big background. All claims get one reach, wide enough that
+ * each takes in the blobs nearer to it than to any other claim (up to ΔE 30).
  * Claims come back sorted dark to light (the usual bottom-to-top stack).
  */
 export function autoClaims(blobs, k) {
@@ -186,6 +188,10 @@ export function autoClaims(blobs, k) {
     seeds.forEach((s, j) => { const v = deltaE(b.lab, blobs[s].lab); if (v < bd) { bd = v; ci = j; } });
     if (bd <= 30) claims[ci].reach = Math.max(claims[ci].reach, bd + 0.01);
   });
+  // one shared reach, so at the start every blob is its nearest filament's
+  // (the stronger pull wins in owners(): with equal reaches, the nearer seed)
+  const shared = Math.max(...claims.map((c) => c.reach));
+  for (const c of claims) c.reach = shared;
   claims.sort((a, b) => blobs[a.seed].lab[0] - blobs[b.seed].lab[0]);
   return claims;
 }
