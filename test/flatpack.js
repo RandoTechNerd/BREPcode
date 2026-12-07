@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import * as dsl from "../src/dsl.js";
 import { build, toSTL } from "../index.js";
-import { flatPack, flatPackSpec, flatPackPlaced, flatPackParts, flatPackStations, flatPackFootprint, FLATPACK_CLICKS, FLATPACK_CLOSURES, FLATPACK_SHAPES } from "../src/flatpack.js";
+import { flatPackDovetail, flatPack, flatPackSpec, flatPackPlaced, flatPackParts, flatPackStations, flatPackFootprint, FLATPACK_CLICKS, FLATPACK_CLOSURES, FLATPACK_SHAPES } from "../src/flatpack.js";
 import { MADOS } from "../src/mados.js";
 import { FAMILY_ID, isFlatPackUrl, withoutFlatPackFlag, isFlatPackCode } from "../viewer/flatpack.js";
 import { FAMILIES } from "../src/catalog/index.js";
@@ -65,7 +65,7 @@ for (const click of ["dovetail", "snap", "plain"]) {
     const flat = await measure(flatPack(o));
     const [fx, fy] = flatPackFootprint(o);
     check(`${tag}: the net is one body, built exact`, flat.solids === 1 && flat.engine === "exact", `${flat.solids} solids, ${flat.engine}`);
-    check(`${tag}: the net lies on the bed, one wall thick (clicking fingers 1.2 proud)`, near(flat.lo[2], 0) && near(flat.hi[2], wall + (click === "plain" ? 0 : 1.2)), `z ${flat.lo[2]}..${flat.hi[2]}`);
+    check(`${tag}: the net lies on the bed, one wall thick (clicking fingers 1.2 proud, split dovetails 2)`, near(flat.lo[2], 0) && near(flat.hi[2], wall + (click === "plain" ? 0 : click === "dovetail" ? 2 : 1.2)), `z ${flat.lo[2]}..${flat.hi[2]}`);
     check(`${tag}: the net is the size the footprint says`, near(flat.size[0], fx, 0.1) && near(flat.size[1], fy, 0.1), `${flat.size.slice(0, 2)} vs ${[fx, fy]}`);
     const up = await measure(flatPack({ ...o, folded: true }));
     check(`${tag}: folded it is the box asked for`, up.solids === 5 && near(up.size[0], w, 0.1) && near(up.size[1], d, 0.1) && near(up.size[2], h, 0.1), `${up.solids} parts, ${up.size}`);
@@ -88,9 +88,18 @@ for (const wall of [1.6, 2.4]) {
   const pulled = async (click) => overlap(dsl.translate([0, -0.6, 0], pick(click, "front")), pick(click, "right"));
   const held = await pulled("dovetail"), loose = await pulled("plain");
   check(`wall ${wall}: the side walls' dovetails hold the long wall in`, held > 0.01 && loose < 0.005, `dovetail ${held.toFixed(3)}, plain ${loose.toFixed(3)} mm3`);
-  // push the side wall on: the long walls' dovetails have to squeeze past the mouth
-  const midway = await overlap(pick("dovetail", "front"), dsl.translate([wall - 0.4 - 0.2 - 0.15, 0, 0], pick("dovetail", "right")));   // the tip just inside the mouth
-  check(`wall ${wall}: the long walls' dovetails click in`, midway > 0.02, `${midway.toFixed(3)} mm3 on the way in`);
+  // push the side wall on: the long walls' split dovetails have to squeeze their barbs through the mouth
+  const D = flatPackDovetail(o);
+  const midway = await overlap(pick("dovetail", "front"), dsl.translate([D.under + 0.35, 0, 0], pick("dovetail", "right")));   // the barbs level with the mouth
+  check(`wall ${wall}: the long walls' dovetails click in`, midway > 0.3, `${midway.toFixed(3)} mm3 on the way in`);
+  // seated, nothing binds: every flank has air, so a real print slides together
+  const seated = await overlap(pick("dovetail", "front"), pick("dovetail", "right"));
+  let rub = 0;
+  for (const d of [[0, 0, 0.15], [0, 0, -0.15], [0.15, 0, 0], [0, -0.15, 0]]) rub = Math.max(rub, await overlap(dsl.translate(d, pick("dovetail", "front")), pick("dovetail", "right")));
+  check(`wall ${wall}: seated, the corner has 0.15 mm of air every way`, seated < 0.001 && rub < 0.001, `${seated.toFixed(4)} seated, ${rub.toFixed(4)} mm3 nudged`);
+  check(`wall ${wall}: each barb overlaps its lip by a line width, on prongs that can bend that far`, D.grip >= 0.35 && 1.5 * D.grip * D.prong / (D.reach * D.reach) <= 0.0151, JSON.stringify(D));
+  const vf = async (click) => (await measure(flatPackParts({ ...o, folded: false, click }).walls.find((w) => w.id === "front").shape)).vol;
+  check(`wall ${wall}: the prongs are cut free by slits`, (await vf("dovetail")) < (await vf("plain")) - 5);
 }
 
 console.log("\nthe spring barbs\n");
@@ -167,6 +176,8 @@ for (const click of ["dovetail", "snap", "plain", "mados"]) {
   const s = flatPackSpec({ click: "mados", lid: true, height: 20 });
   check("MADOS with a lid needs three cells of height", s.height === 30);
   check("a lid takes its skin out of the wall height", near(flatPackSpec({ height: 40, lid: true }).rise, 39.2) && near(flatPackSpec({ height: 40 }).rise, 39.6));
+  check("the lid's catch is deeper than a folded wall can wander", flatPackSpec({ wall: 1.6 }).catchGrip >= 0.59 && flatPackSpec({ wall: 1.2 }).catchGrip >= 0.39 && flatPackSpec({ wall: 1.2 }).catchGrip <= 1.2 - 0.4 - 0.3 && flatPackSpec({ wall: 5 }).catchGrip < flatPackSpec({ wall: 2.4 }).catchGrip);
+  check("a small box gets a smaller dovetail grip, never a prong bent past 1.5 %", [40, 60, 120, 220].every((width) => { const D = flatPackDovetail({ width }); return D.grip >= 0.15 && 1.5 * D.grip * D.prong / (D.reach * D.reach) <= 0.0151; }));
   check("lidOpen is held to 0..180", flatPackSpec({ lidOpen: 400 }).lidOpen === 180 && flatPackSpec({ lidOpen: -5 }).lidOpen === 0);
 }
 
@@ -212,7 +223,7 @@ console.log("\nthe other shapes\n");
 for (const [name, o, n] of [["lantern, 4 sides", { shape: "lantern", width: 40, height: 70 }, 4], ["lantern, 6 sides", { shape: "lantern", width: 40, height: 60, sides: 6 }, 6],
   ["lantern, 8 sides", { shape: "lantern", width: 44, height: 50, sides: 8 }, 8], ["drawer divider", { shape: "divider", width: 50, depth: 35, height: 25 }, 4]]) {
   const flat = await measure(flatPack(o)), [fx, fy] = flatPackFootprint(o);
-  check(`${name}: prints as one strip, on the bed, built exact`, flat.solids === 1 && flat.engine === "exact" && near(flat.lo[2], 0) && flat.size[2] < 1.6 + 0.6, `${flat.solids} solids, ${flat.engine}, z ${flat.size[2]}`);
+  check(`${name}: prints as one strip, on the bed, built exact`, flat.solids === 1 && flat.engine === "exact" && near(flat.lo[2], 0) && flat.size[2] < 1.6 + 0.2 + 0.6 + 0.05, `${flat.solids} solids, ${flat.engine}, z ${flat.size[2]}`);
   check(`${name}: the strip is the size the footprint says`, near(flat.size[0], fx, 0.6) && near(flat.size[1], fy, 0.01), `${flat.size.slice(0, 2)} vs ${[fx, fy]}`);
   const up = await measure(flatPack({ ...o, folded: true }));
   const acrossX = o.shape === "divider" ? o.width : n === 6 ? o.width / Math.cos(Math.PI / 6) : o.width;   // a hexagon stands corner to corner along x
