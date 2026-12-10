@@ -11,10 +11,9 @@
 // "Save video" loads design/explode-video.js only when pressed.
 
 const CSS = `
-#dz-explode { top: 56px; right: 12px; width: 286px; padding: 0 0 10px; z-index: 31; }
+#dz-explode { top: 56px; right: 12px; width: 300px; padding: 0 0 10px; z-index: 31; }
 body.dz-ribbon #dz-explode { top: 104px; }
 #dz-explode h3 { margin: 0; padding: 9px 12px 7px; font-size: 13px; font-weight: 650; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border, #26314a); }
-#dz-explode h3 .x { margin-left: auto; border: 0; background: transparent; cursor: pointer; color: var(--muted, #8ea0c0); font-size: 15px; }
 #dz-explode .row { display: flex; align-items: center; gap: 8px; margin: 9px 12px 0; font-size: 12px; }
 #dz-explode .row > span { width: 64px; color: var(--muted, #8ea0c0); flex: none; }
 #dz-explode input[type=range] { flex: 1 1 auto; min-width: 0; }

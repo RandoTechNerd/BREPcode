@@ -15,11 +15,10 @@ import { SCREWS, INSERTS, BEARINGS } from "../../src/parts.js";
 import { dragSpanFor } from "../assist.js";
 
 const CSS = `
-#dz-dlg { top: 56px; right: 12px; width: 286px; max-height: calc(100vh - 150px); overflow: auto; z-index: 31; }
+#dz-dlg { top: 56px; right: 12px; width: 300px; max-height: calc(100vh - 150px); overflow: auto; z-index: 31; }
 body.dz-ribbon #dz-dlg { top: 104px; }
 #dz-dlg h3 { margin: 0; padding: 9px 12px 7px; font-size: 13px; font-weight: 650; display: flex; align-items: center; gap: 8px;
   border-bottom: 1px solid var(--border, #26314a); }
-#dz-dlg h3 .x { margin-left: auto; border: 0; background: transparent; cursor: pointer; color: var(--muted, #8ea0c0); font-size: 15px; }
 #dz-dlg .bd { padding: 8px 12px 4px; display: flex; flex-direction: column; gap: 7px; }
 #dz-dlg label.f { display: flex; align-items: center; gap: 8px; }
 #dz-dlg label.f > span { width: 92px; color: var(--muted, #8ea0c0); font-size: 12px; flex: none; }
@@ -27,7 +26,7 @@ body.dz-ribbon #dz-dlg { top: 104px; }
   background: rgba(0, 0, 0, 0.22); color: inherit; font: 12px ui-monospace, "Cascadia Code", Consolas, monospace; }
 #dz-dlg input:focus, #dz-dlg select:focus { outline: 2px solid var(--accent, #1c66e5); outline-offset: 0; }
 #dz-dlg .seg { display: flex; flex: 1 1 auto; border: 1px solid var(--border, #26314a); border-radius: 7px; overflow: hidden; }
-#dz-dlg .seg button { flex: 1 1 0; border: 0; background: transparent; padding: 4px 4px; cursor: pointer; color: var(--muted, #8ea0c0); font-size: 11.5px; }
+#dz-dlg .seg button { flex: 1 1 0; border: 0; background: transparent; padding: 4px 4px; cursor: pointer; color: var(--muted, #8ea0c0); font-size: 11.5px; white-space: nowrap; }
 #dz-dlg .seg button + button { border-left: 1px solid var(--border, #26314a); }
 #dz-dlg .seg button[aria-pressed="true"] { background: var(--accent, #1c66e5); color: #fff; }
 #dz-dlg .pick { border: 1px dashed var(--border, #3a4867); border-radius: 7px; padding: 6px 8px; font-size: 12px; }
@@ -43,10 +42,6 @@ body.dz-ribbon #dz-dlg { top: 104px; }
 #dz-dlg .st.busy { color: var(--muted, #8ea0c0); }
 #dz-dlg pre { margin: 6px 12px 0; padding: 6px 8px; border-radius: 6px; background: rgba(0, 0, 0, 0.25); font: 11px/1.4 ui-monospace, Consolas, monospace;
   white-space: pre-wrap; overflow-wrap: anywhere; max-height: 7.5em; overflow: auto; color: #cfe0ff; }
-#dz-dlg .ft { display: flex; gap: 8px; justify-content: flex-end; padding: 10px 12px 12px; }
-#dz-dlg .ft button { border: 1px solid var(--border, #26314a); background: transparent; border-radius: 7px; padding: 5px 14px; cursor: pointer; }
-#dz-dlg .ft .ok { background: var(--accent, #1c66e5); border-color: var(--accent, #1c66e5); color: #fff; font-weight: 600; }
-#dz-dlg .ft .ok:disabled { opacity: 0.45; cursor: default; }
 #dz-dlg small.k { color: var(--muted, #8ea0c0); font-size: 11px; }
 `;
 
@@ -315,7 +310,7 @@ const SPECS = {
     init: (env) => ({ wall: 2, faces: [], fid: env.sel?.fid ?? null }),
     write(base, s, env) {
       const fid = s.fid ?? s.faces[0]?.fid;
-      if (!fid) return { wait: "Select a shape (or click a face of it) first." };
+      if (!fid) return { wait: "Click the shape to hollow (any face of it)." };
       const shape = env.shapeOf(fid);
       if (!shape) return { error: "That shape has no call in the code." };
       const open = F.openKeys(s.faces.map((f) => f.normal));
@@ -338,7 +333,7 @@ const SPECS = {
       return { plane: "YZ", at: box ? Math.round(box.max[0] * 100) / 100 : 0, join: false, fid: env.sel?.fid ?? null, face: null };
     },
     write(base, s, env) {
-      if (!s.fid) return { wait: "Select a shape first." };
+      if (!s.fid) return { wait: "Click the shape to mirror." };
       const target = env.patternTarget(s.fid);
       let normal, at;
       if (s.plane === "face") {
@@ -370,7 +365,7 @@ const SPECS = {
       return { dir: "X", count: 3, space: sx, grid: false, dir2: "Y", count2: 2, space2: sy, join: false, fid: env.sel?.fid ?? null };
     },
     write(base, s, env) {
-      if (!s.fid) return { wait: "Select a shape first." };
+      if (!s.fid) return { wait: "Click the shape to copy." };
       const step = AXES[s.dir].map((v) => v * s.space), step2 = AXES[s.dir2].map((v) => v * s.space2);
       return F.linearPatternText(base, env.patternTarget(s.fid), { count: s.count, step, count2: s.grid ? s.count2 : 1, step2, join: s.join });
     },
@@ -390,7 +385,7 @@ const SPECS = {
     ],
     init: (env) => ({ axis: "Z", cx: 0, cy: 0, cz: 0, count: 6, angle: 360, join: false, fid: env.sel?.fid ?? null }),
     write(base, s, env) {
-      if (!s.fid) return { wait: "Select a shape first." };
+      if (!s.fid) return { wait: "Click the shape to copy." };
       return F.circularPatternText(base, env.patternTarget(s.fid), { count: s.count, axis: AXES[s.axis], center: [s.cx, s.cy, s.cz], angle: s.angle, join: s.join });
     },
   },
@@ -409,7 +404,7 @@ const SPECS = {
       return { plane: "XY", at: mid, fid: env.sel?.fid ?? null, face: null };
     },
     write(base, s, env) {
-      if (!s.fid) return { wait: "Select the body to split first." };
+      if (!s.fid) return { wait: "Click the body to split." };
       const target = env.patternTarget(s.fid);
       if (!target) return { error: "That body has no call in the code." };
       let normal, at;
@@ -430,7 +425,7 @@ const SPECS = {
     fields: [{ key: "op", label: "Operation", type: "seg", options: [["union", "Join"], ["difference", "Cut"], ["intersection", "Intersect"]] }],
     init: (env) => ({ op: "union", fid: env.sel?.fid ?? null, bodies: [] }),
     write(base, s, env) {
-      if (!s.fid) return { wait: "Select the target body first." };
+      if (!s.fid) return { wait: "Click the target body: the one the others are joined to or cut from." };
       if (!s.bodies.length) return { wait: "Click the bodies to combine with it." };
       const target = env.bodyOf(s.fid);
       if (!target) return { error: "The target body has no call in the code." };
@@ -607,9 +602,9 @@ export function openDialog(id, ctx) {
     },
     isStarter: () => !!host.isStarter?.(),
     starterText: () => host.starterText?.() ?? "",
-    selBox: () => {
-      if (!ctx.sel?.fid) return null;
-      const b = host.featureBox(ctx.sel.fid);
+    selBox: (fid = ctx.sel?.fid) => {
+      if (!fid) return null;
+      const b = host.featureBox(fid);
       return b && !b.isEmpty() ? { min: [b.min.x, b.min.y, b.min.z], max: [b.max.x, b.max.y, b.max.z] } : null;
     },
   };
@@ -875,7 +870,7 @@ export function openDialog(id, ctx) {
   const render = () => {
     const focus = document.activeElement?.dataset?.k;
     const preview = last?.text && last.text !== base ? changedLine(base, last.text) : "";
-    box.innerHTML = `<h3>${esc(spec.title)}<button type="button" class="x" title="Cancel (Esc)" aria-label="Cancel">✕</button></h3>`
+    box.innerHTML = `<h3>${esc(spec.title)}<button type="button" class="x" title="Cancel (Esc)" aria-label="Cancel">×</button></h3>`
       + `<div class="bd"><small class="k">${esc(spec.help)}</small>${pickHTML()}${spec.fields.map(fieldHTML).join("")}</div>`
       + (status.text ? `<div class="st ${status.cls}">${status.text}</div>` : "")
       + (preview ? `<pre title="What will be written">${esc(preview)}</pre>` : "")
@@ -1027,6 +1022,17 @@ export function openDialog(id, ctx) {
       return true;
     }
     if (!fp) return true;
+    // Opened with nothing selected (Mirror, Split, Combine): the first click
+    // is the shape itself, not the plane face or a tool body. Before, it went
+    // to the pick and the dialog asked for a shape it had no way to be given.
+    if (fp.fid && "fid" in state && !state.fid && (id === "mirror" || id === "split" || id === "combine")) {
+      state.fid = fp.fid;
+      const box = env.selBox?.(fp.fid);
+      if (box && id === "mirror" && state.plane === "YZ") state.at = Math.round(box.max[0] * 100) / 100;
+      if (box && id === "split" && state.plane === "XY") state.at = Math.round(((box.min[2] + box.max[2]) / 2) * 100) / 100;
+      render(); schedule(60);
+      return true;
+    }
     // Picks are of the model the dialog opened on. Once a preview has built,
     // the screen also shows the pending feature's own faces (a fillet's round,
     // a chamfer's bevel, a hole's wall), named differently on every kernel; a

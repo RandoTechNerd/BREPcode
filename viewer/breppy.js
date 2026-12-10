@@ -241,6 +241,8 @@ function style() {
     transition: opacity .3s, transform .4s cubic-bezier(.2,.9,.3,1.2), left .6s cubic-bezier(.3,.8,.3,1), top .6s cubic-bezier(.3,.8,.3,1); font: 14px/1.45 system-ui, sans-serif; color: var(--text, #e6ecf7);
     display: flex; flex-direction: column; align-items: flex-start; pointer-events: none; }
   .bp-mini.on { opacity: 1; transform: none; }
+  /* a window lies over his spot: he stays put and shrinks, out of its way */
+  .bp-mini.bp-small, .bp-mini.on.bp-small { transform: scale(.68); transform-origin: 0 100%; }
   .bp-mini > * { pointer-events: auto; }
   .bp-say { position: relative; max-width: 270px; margin: 0 0 14px 34px; padding: 10px 13px; border-radius: 16px;
     background: rgba(16,21,34,.94); border: 1px solid rgba(60,200,189,.5); box-shadow: 0 12px 30px rgba(0,0,0,.45);
@@ -961,7 +963,7 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
     return rs;
   };
   const overlap = (a, b) => Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left)) * Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
-  let spotNow = "left", pinned = null;
+  let spotNow = "home", pinned = null;
   const clampTo = (x, y) => {
     const w = box.offsetWidth, h = box.offsetHeight;
     return { x: Math.max(8, Math.min(innerWidth - w - 8, x)), y: Math.max(8, Math.min(innerHeight - h - 8, y)) };
@@ -980,21 +982,37 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
       const r = visible(el);
       if (r && r.left < 120 && r.height > 200) m = Math.max(m, r.right + 14);
     }
+    // Home: the bottom left, just right of the "drag to orbit · scroll to
+    // zoom" hint (above Design mode's timeline when that runs under him).
+    const hintR = visible($("hint-corner")), navR = visible($("viewnav"));
+    const homeX = Math.max(hintR ? hintR.right + 14 : 0, navR ? navR.right + 10 : 0, 150);
+    let floor = innerHeight - 14;
+    const tl = visible($("dz-time"));
+    if (tl && tl.left < homeX + w && tl.right > homeX && tl.top > innerHeight * 0.6) floor = tl.top - 8;
+    const home = { x: homeX, y: floor - h };
     const spots = {
+      home,
       left: { x: m, y: Math.max(70, (innerHeight - h) * 0.42) },
       "bottom-left": { x: Math.max(150, m), y: innerHeight - h - 18 },
       "bottom-middle": { x: (innerWidth - w) / 2, y: innerHeight - h - 70 },
       "top-left": { x: m, y: 64 },
     };
-    const obs = obstacles();
+    // the timeline is under him, not over him; the view cube's corner is beside him
+    const obs = obstacles().filter((b) => !(tl && b.top === tl.top && b.left === tl.left) && !(b.left === 0 && b.right === 140));
     if (avoid) obs.push({ left: avoid.x - 70, top: avoid.y - 70, right: avoid.x + 70, bottom: avoid.y + 70 });
-    const cost = (k) => {
-      const o = spots[k], r = { left: o.x, top: o.y, right: o.x + w, bottom: o.y + h };
-      return obs.reduce((n, b) => n + overlap(r, b), 0);
-    };
-    // home (left) whenever it is clear, so a spot taken to dodge a card is left once the card closes
-    let best = cost("left") === 0 ? "left" : spotNow;
-    if (cost(best) > 0) for (const k of Object.keys(spots)) if (cost(k) < cost(best)) best = k;
+    const SMALL = 0.68;
+    const rectAt = (o, k = 1) => ({ left: o.x, top: o.y + h * (1 - k), right: o.x + w * k, bottom: o.y + h });
+    const cost = (name, k = 1) => obs.reduce((n, b) => n + overlap(rectAt(spots[name], k), b), 0);
+    // He stays home. A window over his spot makes him smaller, not gone; only
+    // when even the small him is mostly covered does he take another spot,
+    // and he is back home as soon as it clears.
+    const small = cost("home") > 0 || document.body.classList.contains("dz-sketching");
+    let best = "home";
+    if (small && cost("home", SMALL) > w * h * SMALL * SMALL * 0.45) {
+      best = spotNow === "home" ? "left" : spotNow;
+      for (const k of Object.keys(spots)) if (k !== "home" && cost(k, SMALL) < cost(best, SMALL)) best = k;
+    }
+    box.classList.toggle("bp-small", small);
     spotNow = best;
     const c = clampTo(spots[best].x, spots[best].y);
     box.style.left = `${Math.round(c.x)}px`;
@@ -1012,6 +1030,9 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
   const cardMo = typeof MutationObserver === "function"
     ? new MutationObserver(() => { clearTimeout(cardT); cardT = setTimeout(() => place(), 120); }) : null;
   for (const el of document.querySelectorAll("section.card")) cardMo?.observe(el, { attributes: true, attributeFilter: ["class"] });
+  // Design mode's own panels come and go as elements (a dialog, the sketch
+  // panel), and the mode itself is a class on the body
+  cardMo?.observe(document.body, { attributes: true, attributeFilter: ["class"], childList: true });
 
   // Drag him anywhere by the boat; a press without a drag is a poke (toot).
   let drag = null;

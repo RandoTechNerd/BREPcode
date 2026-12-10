@@ -86,6 +86,8 @@ const tipFor = (t) => `${t.tip ?? t.label}${KEYS[t.id] ? ` (${KEYS[t.id]})` : ""
 
 const CSS = `
 body:not(.design-mode) .dz-ui { display: none !important; }
+/* a sketch is open: the browser and the timeline wait (they pick the model) */
+body.dz-sketching #dz-tree, body.dz-sketching #dz-steps { opacity: 0.45; }
 .dz-ui {
   position: fixed; z-index: 24;
   background: var(--card, #121826); color: var(--text, #dfe6f3);
@@ -94,6 +96,23 @@ body:not(.design-mode) .dz-ui { display: none !important; }
   font: 12.5px/1.35 system-ui, -apple-system, "Segoe UI", sans-serif;
 }
 .dz-ui button { font: inherit; color: inherit; }
+/* One footer for every Design panel: always the bottom of the panel (it stays
+   in view while a long panel scrolls), the same size of button in the same
+   place, the main action last. A side action (.lead: Look at, Reset) sits left. */
+.dz-ui .ft { display: flex; gap: 8px; justify-content: flex-end; align-items: center; padding: 10px 12px 12px; margin: 6px 0 0;
+  position: sticky; bottom: 0; z-index: 2; background: var(--card, #121826); border-top: 1px solid var(--border, #26314a); border-radius: 0 0 10px 10px; }
+.dz-ui .ft button { min-width: 78px; height: 30px; padding: 0 14px; border-radius: 7px; border: 1px solid var(--border, #26314a);
+  background: transparent; cursor: pointer; color: inherit; font-size: 12.5px; white-space: nowrap; }
+.dz-ui .ft button:hover { border-color: var(--accent, #1c66e5); }
+.dz-ui .ft .lead { margin-right: auto; }
+.dz-ui .ft .ok { background: var(--accent, #1c66e5); border-color: var(--accent, #1c66e5); color: #fff; font-weight: 600; }
+.dz-ui .ft .ok:disabled { opacity: 0.45; cursor: default; }
+.dz-ui .ft .ok.wait { opacity: 0.6; }
+/* the close button in a panel's title: one glyph, one size, top right */
+.dz-ui h3 .x { margin-left: auto; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; cursor: pointer;
+  color: var(--muted, #8ea0c0); font-size: 16px; line-height: 1; display: grid; place-items: center; flex: none; }
+.dz-ui h3 .x:hover { color: var(--text, #dfe6f3); background: rgba(127, 150, 200, 0.16); }
+.dz-ui h3 .help + .x { margin-left: 4px; }
 .dz-empty { color: var(--muted, #8ea0c0); padding: 8px 10px; }
 .dz-empty small { display: block; margin-top: 3px; }
 
@@ -105,9 +124,7 @@ body.dz-ribbon #dz-scale { top: 104px; }
 #dz-scale label > span { width: 14px; color: var(--text, #dfe6f3); font-weight: 600; }
 #dz-scale input[type=number] { width: 72px; min-width: 0; padding: 3px 5px; border-radius: 6px; border: 1px solid var(--border, #26314a);
   background: var(--bg, #0c111c); color: var(--text, #dfe6f3); font: inherit; }
-#dz-scale .ft { display: flex; justify-content: flex-end; gap: 6px; margin-top: 8px; }
-#dz-scale .ft button { padding: 4px 10px; border-radius: 6px; border: 1px solid var(--border, #26314a); background: transparent; cursor: pointer; }
-#dz-scale .ft .ok { background: var(--accent, #3b6ef5); border-color: transparent; color: #fff; }
+#dz-scale .ft { margin: 10px -12px -10px; }
 
 /* toolbar / ribbon */
 #dz-bar { top: 12px; left: calc(var(--ms-right, 157px) + 11px); right: calc(var(--ar-right, 12px) + 48px); max-width: max-content; display: flex; align-items: stretch;
@@ -862,7 +879,7 @@ export function initDesignShell(host) {
       + ["X", "Y", "Z"].map((a, i) => `<label><span>${a}</span><input type="number" step="any" min="0.01" name="mm${i}" aria-label="${a} size, mm"> mm`
         + `<input type="number" step="any" min="1" name="pc${i}" aria-label="${a} scale, percent"> %</label>`).join("")
       + `<label><input type="checkbox" name="lock"${scaleLock ? " checked" : ""}> Keep proportions</label>`
-      + `<div class="ft"><button type="button" class="rs">Reset</button><button type="submit" class="ok">Apply</button></div>`;
+      + `<div class="ft"><button type="button" class="rs lead">Reset</button><button type="submit" class="ok">Apply</button></div>`;
     setScaleFields([1, 1, 1]);
   }
   // fill every field from per-axis factors (except the one being typed in)
@@ -1025,6 +1042,7 @@ export function initDesignShell(host) {
     draw();
     attachGizmo();
     flushWaiting();
+    sketcher?.ghosts(code.value);       // sketches no feature uses yet, as blue lines
   };
 
   // ---- the timeline: the edit history ----
@@ -1057,7 +1075,15 @@ export function initDesignShell(host) {
   }
 
   // ---- picking ----
+  // While a sketch is open the model is not there to be picked: a row or a
+  // step clicked then selected a shape (handles and all) over the sketch.
+  function sketchBusy() {
+    if (!sketcher?.active) return false;
+    sketcher.say("Finish or Cancel the sketch first: the model can be picked again after that.", "err");
+    return true;
+  }
   function pickRow(row) {
+    if (sketchBusy()) return;
     const fid = primaryFid(row);
     pickedRow = row.key;
     if (fid && host.featureMap()?.[fid]) host.select(fid, { start: row.start, end: row.end });
@@ -1065,6 +1091,7 @@ export function initDesignShell(host) {
     draw();
   }
   function pickStep(step) {
+    if (sketchBusy()) return;
     pickedRow = null;
     if (phone.matches) setTimeOpen(false);           // the phone list closes onto the model
     const fm = host.featureMap();
@@ -1429,9 +1456,12 @@ export function initDesignShell(host) {
   async function makeSketcher() {
     const mod = await import("./design/sketcher.js");
     sketcher = mod.createSketcher({ host, THREE, scene, camera: host.camera, orbit: host.orbit, renderer: host.renderer });
+    if (active) sketcher.ghosts(host.text());
     // the rubber band follows the pointer between clicks; keys are the sketcher's while it is open
     host.renderer.domElement.addEventListener("pointermove", (e) => { if (sketcher.active && !press) sketcher.move(e); });
     addEventListener("keydown", (e) => {
+      // Esc closes the "where to sketch" chooser too
+      if (active && sketcher.choosing && e.key === "Escape") { e.preventDefault(); e.stopPropagation(); sketcher.cancel(); return; }
       if (!active || !sketcher.active) return;
       if (sketcher.key(e)) { e.preventDefault(); e.stopPropagation(); }
     }, true);
@@ -1550,7 +1580,7 @@ export function initDesignShell(host) {
     setActive(on) {
       active = !!on;
       if (active) { refresh(); preloadTools(); requestAnimationFrame(fitTimeline); queueFit(); }
-      else { setTimeOpen(false); setPmenu(false); gizmo.detach(); clearOverlay(); face = null; setHoverFace(null); closeNumbers(); dialog?.cancel(); pressPull?.cancel(); if (sketcher?.active || sketcher?.choosing) sketcher.cancel(); }
+      else { setTimeOpen(false); setPmenu(false); gizmo.detach(); clearOverlay(); face = null; setHoverFace(null); closeNumbers(); dialog?.cancel(); pressPull?.cancel(); if (sketcher?.active || sketcher?.choosing) sketcher.cancel(); sketcher?.ghosts(null); }
     },
     // the viewer's selection changed (spawnHandles / clearHandles)
     onSelect(fid) {
@@ -1599,6 +1629,12 @@ export function initDesignShell(host) {
     // the toolbar's snap step in mm (0 = free), for the face dots' drags
     snapStep() { return active ? SNAPS[snapIx] || 0 : 0; },
     sketching() { return !!sketcher?.active; },
+    // a still right-click on the stage while a sketch (or its plane chooser)
+    // is up: true when the sketch took it, so no shape menu opens
+    sketchRightClick() {
+      if (sketcher?.active) { sketcher.rightClick(); return true; }
+      return !!sketcher?.choosing;
+    },
     // a double-clicked dot: a small box per number behind it, beside the
     // cursor. Enter writes them all (only the ones changed), Esc or a click
     // away cancels. `against` is the code the ranges were read from.

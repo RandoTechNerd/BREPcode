@@ -406,6 +406,64 @@ function looseEnds(sk) {
   }
   return [...deg].filter(([, d]) => d === 1).map(([e]) => sk.points[e]);
 }
+// The open ends as point ids: where exactly one (non-construction) curve ends.
+export function openEnds(sk) {
+  const deg = new Map();
+  for (const c of sk.curves) {
+    if (c.construction) continue;
+    const ends = c.kind === "line" ? c.ids : c.kind === "arc" ? c.ids.slice(1) : c.kind === "bezier" ? [c.ids[0], c.ids[3]] : [];
+    for (const e of ends) deg.set(e, (deg.get(e) ?? 0) + 1);
+  }
+  return [...deg].filter(([, d]) => d === 1).map(([e]) => e);
+}
+// The open end the run of curves through point `from` leads to: walk the
+// chain away from it, corner by corner, until a point only one curve ends on.
+// -1 when the run branches, loops back, or `from` is on no curve.
+export function farEnd(sk, from) {
+  const ends = (c) => (c.kind === "line" ? c.ids : c.kind === "arc" ? c.ids.slice(1) : c.kind === "bezier" ? [c.ids[0], c.ids[3]] : []);
+  const at = (p) => sk.curves.map((c, i) => [c, i]).filter(([c]) => !c.construction && ends(c).includes(p));
+  let here = from, via = -1;
+  for (let n = 0; n <= sk.curves.length; n++) {
+    const next = at(here).filter(([, i]) => i !== via);
+    if (n === 0 && next.length !== 1) return -1;
+    if (!next.length) return here === from ? -1 : here;
+    if (next.length > 1) return -1;
+    const [c, i] = next[0], e = ends(c);
+    here = e[0] === here ? e[1] : e[0];
+    via = i;
+    if (here === from) return -1;
+  }
+  return -1;
+}
+// Close what is nearly closed. Two open ends within `tol` become one point;
+// with exactly two open ends left further apart than that, `bridge` draws the
+// line between them. -> { merged, bridged } (how many of each).
+export function closeEnds(sk, tol, { bridge = false } = {}) {
+  let merged = 0, bridged = 0;
+  for (let guard = 0; guard < 64; guard++) {
+    const open = openEnds(sk);
+    let best = null;
+    for (let i = 0; i < open.length; i++) for (let j = i + 1; j < open.length; j++) {
+      const d = dist(sk.points[open[i]], sk.points[open[j]]);
+      if (d <= tol && (!best || d < best.d)) best = { a: open[i], b: open[j], d };
+    }
+    if (!best) break;
+    const { a, b } = best;
+    const swap = (ids) => ids.map((i) => (i === b ? a : i));
+    for (const c of sk.curves) c.ids = swap(c.ids);
+    for (const k of sk.constraints) k.ids = swap(k.ids);
+    for (const k of sk.dims) k.ids = swap(k.ids);
+    // a rule or a curve that now names one point twice says nothing
+    sk.curves = sk.curves.filter((c) => c.kind !== "line" || c.ids[0] !== c.ids[1]);
+    sk.constraints = sk.constraints.filter((k) => !(k.ids.length === 2 && k.ids[0] === k.ids[1]));
+    merged++;
+  }
+  if (bridge) {
+    const open = openEnds(sk);
+    if (open.length === 2 && addLine(sk, sk.points[open[0]], sk.points[open[1]]) >= 0) bridged = 1;
+  }
+  return { merged, bridged };
+}
 // Pick a region in or out (Fusion's profile picking): a click in a shaded
 // region leaves it out; a click where a left-out region was brings it back.
 // -> "out" | "in" | null (the click is in no region)
@@ -1216,6 +1274,9 @@ export function sketchCode(skIn, indent = "") {
   if (sk.constraints.length) lines.push(`constraints: ${list(sk.constraints.map((c) => `[${[JSON.stringify(c.type), ...c.ids].join(", ")}]`))}`);
   if (sk.dims.length) lines.push(`dims: ${list(sk.dims.map((d) => `[${[JSON.stringify(d.type), ...d.ids, d.name ?? num(d.value)].join(", ")}]`))}`);
   if (sk.skip?.length) lines.push(`skip: ${list(sk.skip.map((p) => `[${num(p[0])}, ${num(p[1])}]`))}`);
+  // not a profile yet (saved as "Sketch only" part way): a draft, which
+  // sketch() keeps instead of failing the whole build on it
+  if (profileProblem(sk)) lines.push("draft: true");
   return `sketch({\n${lines.map((l) => i1 + l + ",").join("\n")}\n${indent}})`;
 }
 

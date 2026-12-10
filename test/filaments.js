@@ -648,7 +648,8 @@ console.log("\na printed part looks printed, and a studio is somewhere to look a
   check("...a saved look still on the old default moves over once, and only once", /if \(!mat\.stage2\) \{\s*if \(mat\.stage === "grid"\) mat\.stage = MAT_DEFAULTS\.stage;\s*mat\.stage2 = true;/.test(HTML));
   check("...and one left on the week-old bright default moves too, unless it was made theirs", /if \(mat\.stage === "studio" && !mat\.stageBg && !mat\.stageGrid\) mat\.stage = MAT_DEFAULTS\.stage;\s*mat\.stage3 = true;/.test(HTML));
   check("...only a stage without a grid hides the edge lines", /outlineGroup\.visible = !st \|\| !!st\.grid;/.test(HTML));
-  check("...its backdrop steps aside when a snapshot swaps the background, or you pick one", /b\?\.isColor && b\.getHex\(\) === stageBackdrop\.userData\.bg \? 1 : 0/.test(HTML) && /stageBackdrop\.visible = !!st\?\.edge && !mat\.stageBg;/.test(HTML));
+  check("...its backdrop steps aside when a snapshot swaps the background, or you pick one", /b\?\.isColor && b\.getHex\(\) === stageBackdrop\.userData\.bg \? 1 : 0/.test(HTML) && /stageBackdrop\.visible = !!st\?\.edge && !mat\.stageBg && BACKDROP_MODE !== "off";/.test(HTML));
+  check("...and it never throws a pixel away: a tablet's tile renderer flickered on the discard", !/discard/.test(HTML.slice(HTML.indexOf("const stageBackdrop = "), HTML.indexOf("scene.add(stageBackdrop)")).replace(/\/\/[^\n]*/g, "")) && /position\.xy \* uOn \+ \(1\.0 - uOn\) \* 2\.0/.test(HTML));
   check("...and the gloss coat stays off see-through plastic and pieces with their own finish", /const own = m\.userData\.finish \|\| m\.userData\.codeClear != null \|\| m\.transmission > 0\.01;/.test(HTML));
 }
 

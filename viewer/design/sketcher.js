@@ -20,26 +20,33 @@ import { planeFrame } from "../../src/dsl.js";
 import { parseCode } from "../../src/codemap.js";
 
 const CSS = `
-#dz-sk { top: 56px; right: 12px; width: 300px; max-height: calc(100vh - 150px); overflow: auto; z-index: 31; }
+#dz-sk { top: 56px; right: 12px; width: 344px; max-height: calc(100vh - 150px); overflow: auto; z-index: 31; }
 body.dz-ribbon #dz-sk { top: 104px; }
 #dz-sk h3 { margin: 0; padding: 9px 12px 7px; font-size: 13px; font-weight: 650; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border, #26314a); }
 #dz-sk h3 small { color: var(--muted, #8ea0c0); font-weight: 400; }
-#dz-sk h3 .help { margin-left: auto; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border, #26314a); background: transparent; color: var(--muted, #8ea0c0); cursor: pointer; font: 600 11px system-ui, sans-serif; padding: 0; }
+#dz-sk h3 .help { margin-left: auto; flex: none; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--border, #26314a); background: transparent; color: var(--muted, #8ea0c0); cursor: pointer; font: 600 11px system-ui, sans-serif; padding: 0; }
 #dz-sk h3 .help:hover { color: #fff; border-color: #4f9dff; }
 #dz-sk .keys { margin: 8px 12px 0; font-size: 10.5px; color: var(--muted, #8ea0c0); line-height: 1.5; }
 #dz-sk .keys kbd { font: 10px ui-monospace, Consolas, monospace; padding: 0 3px; border: 1px solid var(--border, #26314a); border-radius: 3px; }
 #dz-sk .sec { padding: 7px 12px 2px; }
 #dz-sk .sec > .k { display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted, #8ea0c0); margin-bottom: 4px; }
-#dz-sk .row { display: flex; flex-wrap: wrap; gap: 3px; }
-#dz-sk .row button { border: 1px solid var(--border, #26314a); background: transparent; border-radius: 6px; padding: 3px 7px; cursor: pointer; font-size: 11.5px; color: inherit; }
+/* tool buttons sit on a grid: three to a row, every row the same, so a tool is always in the same place */
+#dz-sk .row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
+#dz-sk .row button { border: 1px solid var(--border, #26314a); background: transparent; border-radius: 6px; padding: 0 6px; height: 26px; cursor: pointer; font-size: 11.5px; color: inherit;
+  display: flex; align-items: center; justify-content: space-between; gap: 4px; min-width: 0; white-space: nowrap; overflow: hidden; text-align: left; }
+#dz-sk .row button > span { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#dz-sk .sec > .msg { margin: 6px 0 2px; }
 #dz-sk .row button:hover { border-color: var(--accent, #1c66e5); }
 #dz-sk .row button[aria-pressed="true"] { background: var(--accent, #1c66e5); border-color: var(--accent, #1c66e5); color: #fff; }
-#dz-sk .row button kbd { font: 10px ui-monospace, Consolas, monospace; opacity: .6; margin-left: 3px; }
+#dz-sk .row button kbd { font: 10px ui-monospace, Consolas, monospace; opacity: .6; flex: none; }
 #dz-sk .msg { margin: 6px 12px 0; padding: 6px 8px; border-radius: 6px; font-size: 11.5px; background: rgba(127, 150, 200, 0.10); }
 #dz-sk .msg.err { background: rgba(255, 92, 92, 0.14); color: #ffb3b3; }
 #dz-sk .msg.ok { background: rgba(79, 209, 165, 0.12); color: #9ff0d2; }
 #dz-sk .msg .fix { display: block; width: 100%; margin-top: 5px; text-align: left; border: 1px solid #ff8a8a66; background: rgba(255, 92, 92, 0.12); color: #ffd0d0; border-radius: 5px; padding: 4px 6px; cursor: pointer; font: inherit; }
 #dz-sk .msg .fix:hover { background: rgba(255, 92, 92, 0.25); }
+#dz-sk .msg .fix.go { border-color: #4f9dff88; background: rgba(79, 157, 255, 0.14); color: #d6e6ff; }
+#dz-sk .msg .fix.go:hover { background: rgba(79, 157, 255, 0.28); }
+
 #dz-sk .dof { margin: 6px 12px 0; font-size: 11px; color: var(--muted, #8ea0c0); display: flex; gap: 6px; align-items: center; }
 #dz-sk .dof .sw { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
 #dz-sk .dof.done { color: #9ff0d2; }
@@ -47,9 +54,6 @@ body.dz-ribbon #dz-sk { top: 104px; }
 #dz-sk .hint { font-size: 11px; color: var(--muted, #8ea0c0); margin-top: 2px; }
 #dz-sk label.f span { width: 70px; color: var(--muted, #8ea0c0); }
 #dz-sk input[type=number], #dz-sk select { flex: 1; min-width: 0; padding: 3px 6px; border-radius: 6px; border: 1px solid var(--border, #26314a); background: rgba(0,0,0,.22); color: inherit; font: 12px ui-monospace, Consolas, monospace; }
-#dz-sk .ft { display: flex; gap: 8px; justify-content: flex-end; padding: 10px 12px 12px; }
-#dz-sk .ft button { border: 1px solid var(--border, #26314a); background: transparent; border-radius: 7px; padding: 5px 12px; cursor: pointer; color: inherit; }
-#dz-sk .ft .ok { background: var(--accent, #1c66e5); border-color: var(--accent, #1c66e5); color: #fff; font-weight: 600; }
 .dz-dim { position: fixed; z-index: 30; padding: 1px 5px; border-radius: 5px; background: rgba(10, 14, 24, 0.85); border: 1px solid #3a5a9a;
   color: #cfe0ff; font: 600 11px ui-monospace, Consolas, monospace; cursor: pointer; white-space: nowrap; transform: translate(-50%, -50%); }
 .dz-dim.named { border-color: #ffb35c; color: #ffd8a8; }
@@ -89,8 +93,10 @@ const GLYPHS = { horizontal: "━", vertical: "│", parallel: "∥", perpendicu
   onCurve: "⏛", collinear: "⫽", concentric: "◎", symmetric: "⇹" };
 const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[ch]));
 const SNAP_PX = 9, PICK_PX = 7;
-const CLOSE_PX = 14;     // a click this near the chain's first point closes the loop
+const CLOSE_PX = 22;     // a click this near the chain's first point closes the loop
 const DRAG_TOOLS = new Set(["line", "rect", "circle", "centerRect"]);      // press-drag draws these too
+const CHAIN_TOOLS = new Set(["line", "arc", "arc3", "tangentArc", "spline"]);   // these join end to end: open ends pull them in
+const SLIP_PX = 24;      // a click that slid this far is still a click, not a drag
 
 let cssDone = false;
 
@@ -171,8 +177,22 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
     if (!uv) return null;
     const k = mmPerPx();
     const g = k > 0.5 ? 5 : k > 0.1 ? 1 : 0.5;
-    return M.inferPoint(S.sk, uv, SNAP_PX * k, { free, grid: g });
+    const sp = M.inferPoint(S.sk, uv, SNAP_PX * k, { free, grid: g });
+    // An open end (a curve ending on nothing) pulls from further out than any
+    // other snap: landing a hair beside one is how a loop is left open.
+    if (!free && sp.point == null && CHAIN_TOOLS.has(S.tool)) {
+      const own = S.pending.length ? pointIndex(S.pending[S.pending.length - 1]) : -1;
+      let best = -1, bd = CLOSE_PX;
+      for (const i of M.openEnds(S.sk)) {
+        if (i === own) continue;
+        const [sx, sy] = toScreen(S.sk.points[i]), d = Math.hypot(sx - x, sy - y);
+        if (d < bd) { bd = d; best = i; }
+      }
+      if (best >= 0) return { uv: [...S.sk.points[best]], point: best, on: [], label: "Open end", guides: [], open: true };
+    }
+    return sp;
   }
+  const pointIndex = (uv) => S.sk.points.findIndex((p) => Math.hypot(p[0] - uv[0], p[1] - uv[1]) < 1e-6);
   // the rules the clicks of a finished curve earned: [[uv, inference]…]
   function keepInferred(list) {
     for (const [uv, inf] of list) {
@@ -286,12 +306,18 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
     return tmp.curves.flatMap((c, k) => curvePoints(c, tmp.points).slice(k ? 1 : 0));
   }
   // the first point of the chain being drawn, and whether (x, y) would close it
-  function chainStartUV() {
-    if (S.tool === "spline" && S.pending.length >= 3) return S.pending[0];
-    if (S.tool === "line" && S.pending.chainStart != null && S.sk.points[S.pending.chainStart]
-      && S.sk.curves.length && S.pending[0] !== S.sk.points[S.pending.chainStart]) return S.sk.points[S.pending.chainStart];
-    return null;
+  // For a line: the far open end of the run the line is being drawn on from
+  // (the chain's own first point, or the other end of an outline picked up
+  // again after Esc), unless that is just the other end of the last line.
+  function chainTarget() {
+    if (S.tool === "spline" && S.pending.length >= 3) return { uv: S.pending[0], point: null };
+    if (S.tool !== "line" || !S.pending.length) return null;
+    const from = pointIndex(S.pending[0]);
+    const far = from >= 0 ? M.farEnd(S.sk, from) : -1;
+    if (far < 0 || S.sk.curves.some((c) => c.ids.includes(from) && c.ids.includes(far) && c.kind === "line")) return null;
+    return { uv: S.sk.points[far], point: far };
   }
+  const chainStartUV = () => chainTarget()?.uv ?? null;
   const nearStart = (x, y, uv) => { const [sx, sy] = toScreen(uv); return Math.hypot(sx - x, sy - y) < CLOSE_PX; };
   function startRing(uv, hot) {
     const r = (hot ? 9 : 6) * mmPerPx();
@@ -515,10 +541,14 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
         const info = M.profileInfo(S.sk);
         const n = info.strays.length, dots = info.loose.length;
         const left = n ? ` ${n} curve${n > 1 ? "s" : ""} shown red ${n > 1 ? "enclose" : "encloses"} nothing and ${n > 1 ? "are" : "is"} left out.` : "";
+        // a second outline left open beside a closed one is not "ready": the
+        // green note read as if the shape just drawn had made it
+        const open = !info.problem && n && dots;
         setMsg(msg ?? (info.problem
-          ? (dots ? `Not closed yet: the red dot${dots > 1 ? "s mark where curves end" : " marks where a curve ends"} on nothing. Draw onto ${dots > 1 ? "them" : "it"} to close the shape, Trim an overhang, or make a stray curve Construction (X).`
-            : `Not a closed profile yet: ${esc(info.problem)}`)
-          : `Closed profile (shaded): ready to extrude or revolve.${left}`), info.problem && !msg ? "" : "ok");
+          ? (dots ? `Not closed yet: the red dot${dots > 1 ? "s mark where curves end" : " marks where a curve ends"} on nothing. Draw onto ${dots > 1 ? "them" : "it"} to close the shape, Trim an overhang, or make a stray curve Construction (X).${closeOffer()}`
+            : S.sk.curves.length ? `Not a closed profile yet: ${esc(info.problem)}` : "Nothing drawn yet. Pick a tool above and click on the grid.")
+          : open ? `One outline is closed (shaded), but ${n} red curve${n > 1 ? "s are" : " is"} still open at the red dot${dots > 1 ? "s" : ""} and would be left out.${closeOffer()}`
+          : `Closed profile (shaded): ready to extrude or revolve.${left}`), (info.problem || open) && !msg ? "" : "ok");
       }
     } catch (e) {
       setMsg(`The solver could not satisfy that: ${esc(e.message || e)}`, "err");
@@ -529,6 +559,26 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
     renderPanel();
   }
 
+  // "Close it for me": ends that nearly meet become one point; exactly two
+  // open ends further apart get the line between them.
+  const gapTol = () => Math.max(0.5, CLOSE_PX * mmPerPx());
+  function closeOffer() {
+    const open = M.openEnds(S.sk);
+    if (open.length < 2) return "";
+    const P = S.sk.points;
+    let near = Infinity;
+    for (let i = 0; i < open.length; i++) for (let j = i + 1; j < open.length; j++) near = Math.min(near, Math.hypot(P[open[i]][0] - P[open[j]][0], P[open[i]][1] - P[open[j]][1]));
+    if (near <= gapTol()) return `<button type="button" class="fix go" data-act="close">Join the ends that nearly meet (${fmt(near)} mm apart)</button>`;
+    if (open.length === 2) return `<button type="button" class="fix go" data-act="close">Close it: draw the line between the two red dots</button>`;
+    return "";
+  }
+  function closeForMe() {
+    const r = M.closeEnds(S.sk, gapTol(), { bridge: true });
+    if (!r.merged && !r.bridged) { setMsg("Nothing to join: more than two ends are open, and none of them nearly meet.", "err"); return; }
+    S.pending = []; drawRubber([]);
+    resolve();
+  }
+
   // ---- the panel ----
   let msg = { text: "", cls: "" };
   const setMsg = (text, cls = "") => { msg = { text, cls }; renderPanel(); };
@@ -537,16 +587,16 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
     const t = S.tool;
     const p = S.info ? S.info.problem : M.profileProblem(S.sk);
     const axes = S.sk.curves.map((c, i) => [c, i]).filter(([c]) => c.kind === "line" && c.construction);
-    panel.innerHTML = `<h3>Sketch <small>${esc(S.name)} · ${esc(planeLabel(S.on))}</small><button type="button" class="help" title="How the sketcher works, its keys and its limits (F1)" aria-label="Sketch help">?</button></h3>`
+    panel.innerHTML = `<h3>Sketch <small>${esc(S.name)} · ${esc(planeLabel(S.on))}</small><button type="button" class="help" title="How the sketcher works, its keys and its limits (F1)" aria-label="Sketch help">?</button><button type="button" class="x" title="Cancel the sketch" aria-label="Cancel the sketch">×</button></h3>`
       + `<div class="sec"><span class="k">Draw</span><div class="row">${DRAW_ROW.map(toolButton).join("")}</div></div>`
       + `<div class="sec"><span class="k">Modify</span><div class="row">${MODIFY_ROW.map(toolButton).join("")}`
-      + `<button type="button" data-tool="dim" aria-pressed="${t === "dim"}" title="Dimension (D): a line, two points, a circle or two lines">Dimension<kbd>D</kbd></button></div>${toolOptions(t)}</div>`
-      + `<div class="sec"><span class="k">Constrain the selection</span><div class="row">${M.CONSTRAINTS.map((k) => `<button type="button" data-con="${k}" title="${CON_LABEL[k]}">${GLYPHS[k] ?? ""} ${CON_LABEL[k]}</button>`).join("")}</div></div>`
+      + `<button type="button" data-tool="dim" aria-pressed="${t === "dim"}" title="Dimension (D): a line, two points, a circle or two lines"><span>Dimension</span><kbd>D</kbd></button></div>${toolOptions(t)}</div>`
+      + `<div class="sec"><span class="k">Constrain the selection</span><div class="row">${M.CONSTRAINTS.map((k) => `<button type="button" data-con="${k}" title="${CON_LABEL[k]}"><span>${GLYPHS[k] ?? ""} ${CON_LABEL[k]}</span></button>`).join("")}</div></div>`
       + (msg.text ? `<div class="msg ${msg.cls}">${msg.text}</div>` : "")
       + (S.an && S.sk.curves.length ? (S.an.dof === 0
         ? `<div class="dof done" title="Every curve is held by a rule or a dimension">✓ Fully defined</div>`
         : `<div class="dof" title="Blue curves can still move. Add rules (Fixed, Horizontal, Tangent…) or dimensions until it is fully defined, or leave it: a sketch does not have to be fully defined to build."><span class="sw" style="background:#4f9dff"></span>${S.an.dof} more rule${S.an.dof > 1 ? "s" : ""} or dimension${S.an.dof > 1 ? "s" : ""} to lock it</div>`) : "")
-      + `<div class="sec"><span class="k">Finish as</span>`
+      + (!S.canUse ? `<div class="sec"><span class="k">Finish</span><div class="hint">This sketch is written inside the feature that uses it, so Finish updates it in place.</div>` : `<div class="sec"><span class="k">Finish as</span>`
       + `<label class="f"><span>Feature</span><select data-k="feat"><option value="extrude"${S.feat === "extrude" ? " selected" : ""}>Extrude</option><option value="revolve"${S.feat === "revolve" ? " selected" : ""}>Revolve</option><option value="none"${S.feat === "none" ? " selected" : ""}>Sketch only</option></select></label>`
       + (S.feat === "extrude" ? `<label class="f"><span>Distance</span><input type="number" data-k="h" step="1" value="${S.h}" /></label>`
         + `<label class="f" title="One side of the plane, centred on it, or a different distance each way"><span>Direction</span><select data-k="dir">${[["one", "One side"], ["sym", "Symmetric"], ["two", "Two sides"]].map(([v, l]) => `<option value="${v}"${(S.dir ?? "one") === v ? " selected" : ""}>${l}</option>`).join("")}</select></label>`
@@ -554,14 +604,14 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
       + (S.feat === "revolve" ? `<label class="f"><span>Axis</span><select data-k="axis"><option value="y"${S.axis === "y" ? " selected" : ""}>sketch Y axis</option>`
         + axes.map(([, i], n) => `<option value="${i}"${String(S.axis) === String(i) ? " selected" : ""}>construction line ${n + 1}</option>`).join("") + `</select></label>`
         + `<label class="f"><span>Angle</span><input type="number" data-k="angle" step="15" value="${S.angle}" /></label>` : "")
-      + (S.feat !== "none" ? `<label class="f"><span>Operation</span><select data-k="op">${[["join", "Join"], ["cut", "Cut"], ["new", "New body"]].map(([v, l]) => `<option value="${v}"${S.op === v ? " selected" : ""}${!S.body && v !== "new" ? " disabled" : ""}>${l}</option>`).join("")}</select></label>` : "")
+      + (S.feat !== "none" ? `<label class="f"${S.body ? "" : ` title="Join and Cut need a body under the sketch: start the sketch by clicking a flat face of the part"`}><span>Operation</span><select data-k="op">${[["join", "Join"], ["cut", "Cut"], ["new", "New body"]].map(([v, l]) => `<option value="${v}"${S.op === v ? " selected" : ""}${!S.body && v !== "new" ? " disabled" : ""}>${l}</option>`).join("")}</select></label>` : ""))
       + `</div><div class="keys"><kbd>Ctrl</kbd>+<kbd>Z</kbd> undo · <kbd>Ctrl</kbd>+<kbd>Y</kbd> redo · <kbd>Esc</kbd> stop · <kbd>Del</kbd> delete · <kbd>E</kbd> extrude · <kbd>F6</kbd> look at · <kbd>F1</kbd> help</div>`
-      + `<div class="ft"><button type="button" class="look" title="Square on to the sketch again">Look at</button><button type="button" class="cancel">Cancel</button><button type="button" class="ok"${S.feat !== "none" && p ? " disabled title=\"" + esc(p) + "\"" : ""}>Finish</button></div>`;
+      + `<div class="ft"><button type="button" class="look lead" title="Square on to the sketch again (F6)">Look at</button><button type="button" class="cancel">Cancel</button><button type="button" class="ok${S.feat !== "none" && p ? " wait\" title=\"" + esc(p) : ""}">Finish</button></div>`;
   }
   const planeLabel = (on) => (typeof on === "string" ? `${on} plane` : on.x ? "on a construction plane" : "on a face");
   function toolButton(k) {
     const key = TOOL_KEYS[k];
-    return `<button type="button" data-tool="${k}" aria-pressed="${S.tool === k}" title="${esc(TOOL_TIP[k] ?? TOOL_LABEL[k])}${key ? ` (${key})` : ""}">${TOOL_LABEL[k]}${key ? `<kbd>${key}</kbd>` : ""}</button>`;
+    return `<button type="button" data-tool="${k}" aria-pressed="${S.tool === k}" title="${esc(TOOL_TIP[k] ?? TOOL_LABEL[k])}${key ? ` (${key})` : ""}"><span>${TOOL_LABEL[k]}</span>${key ? `<kbd>${key}</kbd>` : ""}</button>`;
   }
   // Project (an action, not a tool): the model's edges in the sketch plane
   function projectEdges() {
@@ -637,15 +687,18 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
     const t = S.tool;
     if (t === "line") {
       // near the chain's first point (a wider target than a snap): close on it
-      const st = chainStartUV();
-      if (st && nearStart(x, y, st)) sp = { uv: [...st], point: S.pending.chainStart };
+      const st = chainTarget();
+      if (st && nearStart(x, y, st.uv)) sp = { uv: [...st.uv], point: st.point };
+      // a double-click ends the chain where the first of the two clicks put it
+      if (S.pending.length && e?.detail >= 2) { S.pending = []; drawRubber([]); S.hotClose = false; return; }
       if (S.pending.length) {
         const ci = M.addLine(sk, S.pending[0], sp.uv);
         if (ci >= 0) {
           keepInferred([[S.pending[0], S.pending.inf], [sp.uv, sp]]);
           const join = M.inferJoin(sk, ci);
+          const closed = sp.point != null && st && sp.point === st.point;
           resolve(join ? `${join} (inferred: click its symbol to remove).` : undefined);
-          if (sp.point != null && S.pending.chainStart != null && sp.point === S.pending.chainStart) { S.pending = []; drawRubber([]); return; }
+          if (closed) { S.pending = []; drawRubber([]); S.hotClose = false; return; }
         }
         const cs = S.pending.chainStart;
         S.pending = [sk.curves[sk.curves.length - 1] ? sk.points[sk.curves[sk.curves.length - 1].ids[1]] : sp.uv];
@@ -816,6 +869,9 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
     const hot = !!start && nearStart(x, y, start);
     const ring = start ? { uv: start, hot } : null;
     if (hot !== !!S.hotClose) { S.hotClose = hot; if (hot) setMsg("Click to close the loop."); }
+    // any other open end in reach: ringed, so it is plain the click will join it
+    const open = !hot && sp.open ? { uv: sp.uv, hot: true } : null;
+    if (open) { drawRubber([[a, b]], open); if (t === "line") return; }
     if (t === "line") drawRubber([[a, hot ? start : b]], ring);
     else if (t === "rect") drawRubber([[a, [b[0], a[1]], b, [a[0], b[1]], a]]);
     else if (t === "circle") drawRubber([arcPts(a, Math.hypot(b[0] - a[0], b[1] - a[1]), 0, Math.PI * 2, 64)]);
@@ -891,7 +947,7 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
       }
       if (h?.point != null) { drag = { point: h.point, moved: false, before: M.cloneSketch(S.sk) }; orbit.enabled = false; }
     }
-    S.downAt = [e.clientX, e.clientY, e.detail, e.shiftKey, e.altKey];
+    S.downAt = [e.clientX, e.clientY, e.detail, e.shiftKey, e.altKey, e.ctrlKey || e.metaKey, offPad(e)];
     return true;
   }
   function move(e) {
@@ -999,7 +1055,7 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
         return;
       }
     }
-    const [x0, y0, , shift0, alt0] = S.downAt || [e.clientX, e.clientY];
+    const [x0, y0, , shift0, alt0, mod0, off0] = S.downAt || [e.clientX, e.clientY];
     S.downAt = null;
     if (S.tool === "select") {
       const b = boxOf(x0, y0, e.clientX, e.clientY);
@@ -1009,14 +1065,31 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
       // A press-drag with a drawing tool draws (a click where it went down, a
       // click where it came up), as Fusion and SolidWorks take both; anything
       // else that moved was a pan.
+      // Shift / Ctrl + drag pans, and a drag from off the pad turns the view.
+      if (shift0 || mod0 || off0) return;
       if (DRAG_TOOLS.has(S.tool) && !S.pending.length) {
         click(x0, y0, { detail: 1, altKey: alt0 });
         click(e.clientX, e.clientY, e);
         if (S.tool === "line") { S.pending = []; drawRubber([]); }
+      } else if (S.tool !== "select" && (S.pending.length || Math.hypot(e.clientX - x0, e.clientY - y0) <= SLIP_PX)) {
+        // Part way through a curve, letting go IS the next click (the mouse
+        // slid while the button was down); with nothing begun, only a short
+        // slip counts. Dropping it left a click that did nothing at all.
+        click(e.clientX, e.clientY, { detail: 1, altKey: e.altKey, shiftKey: e.shiftKey });
       }
       return;
     }
     click(e.clientX, e.clientY, e);
+  }
+  // Esc, or a right-click on the pad: end the curve being drawn; with none,
+  // back to Select; in Select, drop the selection.
+  function stepBack() {
+    if (!S) return false;
+    if (S.pending.length) { if (S.tool === "spline") finishSpline(); S.pending = []; S.hotClose = false; drawRubber([]); }
+    else if (S.tool !== "select") setTool("select");
+    else { S.sel = []; draw(); }
+    renderPanel();
+    return true;
   }
   function key(e) {
     if (!S || dimBox) return false;
@@ -1035,17 +1108,10 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
     if (k === "E" && !mod && !e.altKey) {
       S.feat = "extrude";
       const p = M.profileProblem(S.sk);
-      if (p) { setMsg(`Extrude needs a closed profile: ${esc(p)}`, "err"); return true; }
       finish();
       return true;
     }
-    if (e.key === "Escape") {
-      if (S.pending.length) { if (S.tool === "spline") finishSpline(); S.pending = []; drawRubber([]); }
-      else if (S.tool !== "select") setTool("select");
-      else { S.sel = []; draw(); }
-      renderPanel();
-      return true;
-    }
+    if (e.key === "Escape") { stepBack(); return true; }
     if (e.key === "Enter" && S.tool === "spline") { finishSpline(); return true; }
     if ((e.key === "Delete" || e.key === "Backspace") && S.sel.length) {
       const curves = S.sel.filter((s) => s.curve != null).map((s) => s.curve).sort((a, b) => b - a);
@@ -1124,12 +1190,6 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
     // params live at the top, above anything the spans point at
     const shift = text.length - S.orig.length;
     const moved = (sp) => sp && { start: sp.start + shift, end: sp.end + shift };
-    if (S.span) {
-      // editing a sketch() already in the code: rewrite that call (its indent kept)
-      const { start, end } = moved(S.span);
-      const indent = /(^|\n)([ \t]*)[^\n]*$/.exec(text.slice(0, start))?.[2] ?? "";
-      return text.slice(0, start) + M.sketchCode(sk, indent) + text.slice(end);
-    }
     const name = S.name;
     const h = Math.abs(S.h), h2 = Math.abs(S.h2 ?? 0);
     const ext = S.dir === "sym" ? `h: ${fmt(h)}, center: true`
@@ -1138,6 +1198,15 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
     const use = S.feat === "extrude" ? `linearExtrude({ ${ext} }, ${name})`
       : S.feat === "revolve" ? `revolve({ angle: ${fmt(S.angle)}${S.axis === "y" ? "" : `, axis: [${sk.curves[S.axis].ids.join(", ")}]`} }, ${name})`
       : null;
+    if (S.span) {
+      // editing a sketch() already in the code: rewrite that call (its indent
+      // kept). A named one can also be extruded or revolved from here, as a new
+      // body: that is how a sketch saved on its own becomes a shape.
+      const { start, end } = moved(S.span);
+      const indent = /(^|\n)([ \t]*)[^\n]*$/.exec(text.slice(0, start))?.[2] ?? "";
+      text = text.slice(0, start) + M.sketchCode(sk, indent) + text.slice(end);
+      return use && S.canUse ? newBody(text, use) : text;
+    }
     // the feature, against the body the sketch was drawn on (spans read from
     // the text before the sketch is declared, so they still hold)
     if (use) {
@@ -1198,6 +1267,8 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
       sk, on: sk.on, frame: planeFrame(sk.on), span, text, orig: text, name: name || nextName(text),
       tool: "line", pending: [], sel: [], hover: null, feat: span ? "none" : "extrude", h: 10, h2: 5, dir: "one", angle: 360, axis: "y",
       op: body ? "join" : "new", body, undo: [], redo: [], last: null,
+      // a sketch being edited can feed a feature only by its name
+      canUse: !span || (!!name && new RegExp(`(?:const|let|var)\\s+${name}\\s*=\\s*$`).test(text.slice(0, span.start))),
       opt: { fillet: 3, offset: 2, sides: 6, kind: "circular", count: 6 },
     };
     const ctr = center ?? (sk.points.length ? sk.points.reduce((a, p) => [a[0] + p[0] / sk.points.length, a[1] + p[1] / sk.points.length], [0, 0]) : [0, 0]);
@@ -1222,10 +1293,13 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
     panel.addEventListener("keydown", (e) => e.stopPropagation());
     setTool(nextTool || "line");
     nextTool = null;
-    resolve(span ? "Editing the sketch. Finish rewrites its call." : undefined);
+    resolve(span ? (S.canUse ? "Editing the sketch. Finish rewrites it; to make a shape from it too, set Feature below to Extrude or Revolve."
+      : "Editing the sketch. Finish rewrites its call.") : undefined);
     if (!span && S.tool === "line") setMsg("Draw. " + "Click points; each click ends a line and starts the next. Esc ends the chain.");
     orbit.addEventListener?.("change", onView);
     orbit.spinGate = offPad;
+    document.body.classList.add("dz-sketching");
+    clearGroup(ghostGroup);
     watchView(++viewLoop);
     return api;
   }
@@ -1262,8 +1336,11 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
       resolve(`${gone[0].toUpperCase()}${gone.slice(1)} removed; ${what.toLowerCase()} added.`);
       return;
     }
+    const act = e.target.closest("[data-act]")?.dataset.act;
+    if (act === "close") { closeForMe(); return; }
+    if (act === "sketch-only") { S.feat = "none"; finish(); return; }
     if (e.target.closest(".help")) { openHelp(); return; }
-    if (e.target.closest(".cancel")) { cancel(); return; }
+    if (e.target.closest(".cancel, h3 .x")) { cancel(); return; }
     if (e.target.closest(".look")) { squareOn(); return; }
     if (e.target.closest(".ok")) finish();
   }
@@ -1279,20 +1356,33 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
   }
   async function finish() {
     const p = M.profileProblem(S.sk);
-    if (S.feat !== "none" && p) { setMsg(`Not a profile yet: ${esc(p)}`, "err"); return; }
+    if (!S.sk.curves.length) { setMsg("Nothing drawn yet: pick a tool above and click on the grid, or Cancel.", "err"); return; }
+    if (S.feat !== "none" && p) {
+      const what = S.feat === "revolve" ? "Revolve" : "Extrude";
+      setMsg(S.sk.curves.length
+        ? `${what} needs a closed outline, and this is not one yet: ${esc(p)}${closeOffer()}<button type="button" class="fix go" data-act="sketch-only">Keep it as a sketch only (no ${what.toLowerCase()})</button>`
+        : "Nothing drawn yet: pick a tool above and click on the grid, or Cancel.", "err");
+      return;
+    }
     // the sketch is written into the code as it was when it opened: anything
     // changed since (typed, or another tool) would be silently undone
     if (host.text() !== S.orig) { setMsg("The code changed while this sketch was open, so Finish would undo that. Cancel and sketch again.", "err"); return; }
     let next;
     try { next = finishText(); } catch (e) { setMsg(esc(e.message || e), "err"); return; }
+    const only = S.feat === "none" || !S.canUse;
     close();
     const res = await host.commit(next);
-    host.setHint(res.ok ? "Sketch finished: written into the code as <code>sketch({ … })</code>."
+    ghosts(host.text());
+    if (res.ok && !only) host.frameIfOut?.();
+    host.setHint(res.ok ? (only ? (p ? "Sketch saved as a draft (its outline is not closed yet): it shows as blue lines. Press <b>S</b> and pick it under Edit to carry on."
+      : "Sketch saved on its own: it shows as blue lines. To make a shape from it, press <b>S</b> and pick it under Edit, then set Feature to Extrude or Revolve.")
+      : "Sketch finished: written into the code as <code>sketch({ … })</code>.")
       : `The sketch was written, but the build failed: ${esc(res.failure?.reason ?? "")}. Ctrl+Z takes it back.`);
   }
   function cancel() { endChoose(); close(); host.setHint("Sketch cancelled; the code is as it was."); }
   function close() {
     if (!S) return;
+    document.body.classList.remove("dz-sketching");
     fadeModel(false);
     closeDimBox();
     restoreCam();
@@ -1306,6 +1396,42 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
     panel = null;
     orbit.removeEventListener?.("change", onView);
     S = null;
+    ghosts(host.text());
+  }
+
+  // ---- sketches nothing uses yet: drawn on the model so they are not lost ----
+  const ghostGroup = new THREE.Group();
+  ghostGroup.name = "design-sketch-ghosts";
+  ghostGroup.renderOrder = 997;
+  scene.add(ghostGroup);
+  const ghostMat = new THREE.LineBasicMaterial({ color: 0x4f9dff, depthTest: false, transparent: true, opacity: 0.9 });
+  const ghostCons = new THREE.LineDashedMaterial({ color: 0xffa94d, dashSize: 1.2, gapSize: 0.8, depthTest: false, transparent: true, opacity: 0.7 });
+  function ghosts(text) {
+    clearGroup(ghostGroup);
+    if (text == null || S) return 0;
+    const m = parseCode(text);
+    if (!m.ok) return 0;
+    let n = 0;
+    for (const c of m.calls) {
+      if (c.name !== "sketch") continue;
+      const nm = /(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*$/.exec(text.slice(Math.max(0, c.start - 60), c.start))?.[1];
+      if (!nm) continue;
+      // used anywhere else: its feature shows it
+      if ((text.match(new RegExp(`\\b${nm.replace(/\$/g, "\\$")}\\b`, "g")) || []).length > 1) continue;
+      try {
+        const sk = M.readSketch(text, c), fr = planeFrame(sk.on);
+        const w = ([u, v]) => fr.origin.clone().addScaledVector(fr.x, u).addScaledVector(fr.y, v);
+        for (const k of sk.curves) {
+          const g = new THREE.BufferGeometry().setFromPoints(curvePoints(k, sk.points).map(w));
+          const l = new THREE.Line(g, k.construction ? ghostCons : ghostMat);
+          if (k.construction) l.computeLineDistances();
+          l.renderOrder = 997;
+          ghostGroup.add(l);
+        }
+        n++;
+      } catch { /* a sketch the reader cannot open is simply not drawn */ }
+    }
+    return n;
   }
 
   // ---- where to sketch: a world plane, a flat face clicked, or a sketch() to edit ----
@@ -1330,12 +1456,12 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
     chooser = document.createElement("div");
     chooser.id = "dz-sk";
     chooser.className = "dz-ui";
-    chooser.innerHTML = `<h3>Sketch</h3><div class="sec"><span class="k">New sketch on</span><div class="row">`
-      + ["XY", "XZ", "YZ"].map((p) => `<button type="button" data-plane="${p}">${p} plane</button>`).join("")
+    chooser.innerHTML = `<h3>Sketch <small>pick where to draw</small><button type="button" class="x" title="Cancel (Esc)" aria-label="Cancel">×</button></h3><div class="sec"><span class="k">New sketch on</span><div class="row">`
+      + ["XY", "XZ", "YZ"].map((p) => `<button type="button" data-plane="${p}" title="${{ XY: "Flat on the bed, seen from the top", XZ: "Standing up, seen from the front", YZ: "Standing up, seen from the side" }[p]}"><span>${p} plane</span></button>`).join("")
       + `</div><div class="msg">…or click a flat face of the model.</div>`
       + `<label class="f" title="A construction plane: the plane (or face) moved this far along its normal"><span>Offset</span><input type="number" data-plane-k="d" step="1" value="${choosePlane.d}" /></label>`
       + `<label class="f" title="A plane at an angle: tilted about the plane's own X axis"><span>Tilt °</span><input type="number" data-plane-k="tilt" step="15" value="${choosePlane.tilt}" /></label></div>`
-      + (existing.length ? `<div class="sec"><span class="k">Edit</span><div class="row">${existing.map((e, i) => `<button type="button" data-edit="${i}">${esc(e.name)}</button>`).join("")}</div></div>` : "")
+      + (existing.length ? `<div class="sec"><span class="k">Edit</span><div class="row">${existing.map((e, i) => `<button type="button" data-edit="${i}" title="Open ${esc(e.name)} again"><span>${esc(e.name)}</span></button>`).join("")}</div></div>` : "")
       + `<div class="ft"><button type="button" class="cancel">Cancel</button></div>`;
     document.body.appendChild(chooser);
     chooser.addEventListener("change", (e) => {
@@ -1348,7 +1474,7 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
       if (p) { endChoose(); open({ on: M.offsetPlane(p.dataset.plane, choosePlane.d, choosePlane.tilt) }); return; }
       const ed = e.target.closest("[data-edit]");
       if (ed) { const x = existing[+ed.dataset.edit]; endChoose(); open({ sketchCall: x, name: x.name }); return; }
-      if (e.target.closest(".cancel")) endChoose();
+      if (e.target.closest(".cancel, h3 .x")) endChoose();
     });
     return existing.map((e) => e.name);
   }
@@ -1383,6 +1509,11 @@ export function createSketcher({ host, THREE, scene, camera, orbit, renderer }) 
     chooserClick,
     preferTool,
     down, move, up, key,
+    // a right-click on the pad (the viewer's shape menu has no place in a sketch)
+    rightClick: () => stepBack(),
+    ghosts,
+    say: (text, cls = "") => { if (S) setMsg(text, cls); },
+    closeForMe,
     // for tests: work in plane coordinates
     tool: (t) => { setTool(t); renderPanel(); },
     clickPlane: (uv, opts = {}) => { const [x, y] = toScreen(uv); click(x, y, { detail: 1, ...opts }); },

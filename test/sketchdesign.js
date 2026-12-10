@@ -1696,5 +1696,51 @@ console.log("\nPrimitives, materials into the code, the explode plan\n");
   check("…and nothing ends up below the floor", plan.bodies.every((b, i) => b.box.min.z + plan.moves[i].z >= -1e-6));
 }
 
+// ------------------------------------------------- closing the loop (2026-12-09)
+// A user could not "close the loop": an outline ended a hair beside its start
+// and nothing said so or offered to fix it. The model side of the fix.
+{
+  console.log("\nClosing the loop");
+  // three sides of a box, the fourth ending 0.3 mm short of the start
+  const sk = SM.emptySketch("XY");
+  SM.addLine(sk, [0, 0], [20, 0]); SM.addLine(sk, [20, 0], [20, 10]); SM.addLine(sk, [20, 10], [0, 10]); SM.addLine(sk, [0, 10], [0.2, 0.25]);
+  check("a near miss is seen as two open ends, not a closed profile", SM.openEnds(sk).length === 2 && !!SM.profileProblem(sk));
+  check("the run's far open end is found from its other end (what the close ring points at)",
+    SM.farEnd(sk, SM.openEnds(sk)[0]) === SM.openEnds(sk)[1] && SM.farEnd(sk, SM.openEnds(sk)[1]) === SM.openEnds(sk)[0]);
+  const r = SM.closeEnds(sk, 0.5, { bridge: true });
+  check("ends that nearly meet are joined into one point: the profile closes", r.merged === 1 && r.bridged === 0 && !SM.openEnds(sk).length && SM.profileProblem(sk) === null, JSON.stringify(r));
+  // an open L: exactly two ends far apart get the line between them
+  const L = SM.emptySketch("XY");
+  SM.addLine(L, [0, 0], [30, 0]); SM.addLine(L, [30, 0], [30, 15]);
+  const rl = SM.closeEnds(L, 0.5, { bridge: true });
+  check("exactly two open ends far apart are bridged with a line", rl.merged === 0 && rl.bridged === 1 && L.curves.length === 3 && SM.profileProblem(L) === null);
+  // three open ends: nothing to guess
+  const Y = SM.emptySketch("XY");
+  SM.addLine(Y, [0, 0], [10, 0]); SM.addLine(Y, [10, 0], [20, 10]); SM.addLine(Y, [40, 0], [50, 0]);
+  const ry = SM.closeEnds(Y, 0.5, { bridge: true });
+  check("more than two open ends, none near: left alone", ry.merged === 0 && ry.bridged === 0 && Y.curves.length === 3);
+  check("a closed loop has no far end to close onto", (() => { const c = SM.emptySketch("XY"); SM.addRect(c, [0, 0], [10, 10]); return SM.farEnd(c, 0) === -1 && !SM.openEnds(c).length; })());
+
+  // an unfinished sketch kept as "Sketch only" is a draft: it builds round it
+  const open = SM.emptySketch("XY");
+  SM.addLine(open, [0, 0], [30, 0]); SM.addLine(open, [30, 0], [30, 15]);
+  const code = SM.sketchCode(open);
+  check("an open outline is written as a draft", /draft: true/.test(code));
+  let ok = true, why = "";
+  try { evaluate(`const s = ${code};\nreturn cube([10, 10, 10]);`); } catch (e) { ok = false; why = String(e.message); }
+  check("a draft sketch does not fail the model it sits in", ok, why);
+  let said = "";
+  try { evaluate(`const s = ${code};\nreturn linearExtrude({ h: 5 }, s);`); } catch (e) { said = String(e.message); }
+  check("extruding a draft says it is a draft, in plain words", /draft/.test(said) && /close its outline/.test(said), said);
+  let threw = false;
+  try { evaluate(`return sketch({ on: "XY", points: [[0, 0], [10, 0], [10, 5]], curves: [["line", 0, 1], ["line", 1, 2]] });`); } catch { threw = true; }
+  check("without draft: true an open outline is still an error", threw);
+  const closed = SM.emptySketch("XY");
+  SM.addRect(closed, [0, 0], [10, 10]);
+  check("a closed outline is never written as a draft", !/draft/.test(SM.sketchCode(closed)));
+  const back = SM.readSketch(`const s = ${code};`, { start: 10, end: 10 + code.length });
+  check("a draft reads back into the sketcher as it was drawn", back.curves.length === 2 && back.points.length === 3);
+}
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

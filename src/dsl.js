@@ -1813,7 +1813,17 @@ export function sketch(spec = {}) {
     if (!Number.isFinite(x) || !Number.isFinite(y)) throw new TypeError(`sketch(): skip ${i} isn't an [x, y] point`);
     return [x, y];
   });
-  const profile = sketchProfile(solved, curves, skip);
+  let profile;
+  try { profile = sketchProfile(solved, curves, skip); } catch (e) {
+    // draft: true (the sketcher's "Sketch only" on an outline not closed yet)
+    // keeps a sketch that makes no profile, so the rest of the model still
+    // builds; a feature handed one says why it cannot use it.
+    if (!spec.draft) throw e;
+    const why = String(e?.message || e).replace(/^sketch\(\):\s*/, "");
+    const draft = { __brepscript2d: true, draft: why, on: spec.on ?? null, rules: [], sketch: { points: solved, curves, constraints, dims } };
+    Object.defineProperty(draft, "pts", { enumerable: true, get() { throw new TypeError(`this sketch is a draft and makes no shape yet (${why}). Open it in Design > Sketch, close its outline, and finish it again.`); } });
+    return draft;
+  }
   const left = profile.leftOut ?? { strays: [], loose: [] };
   // the rules again, by position, for the kernel's sketch record (sketchOf)
   const rules = [...constraints, ...dims].map((c) => ({ type: GLYPH[c.type], at: c.ids.map((k) => solved[k]), value: c.value ?? null }));
@@ -3230,6 +3240,23 @@ export function finish(name, ...children) {
   if (!id) throw new Error('finish() needs a material name, e.g. finish("balsa", wing)');
   const shape = kids.length === 1 ? kids[0] : group(...kids);
   return node({ ...shape, finish: id });
+}
+
+// A Shine lab look (viewer/shinelab.js: silk, glitter, holographic foil, foil colours inside a
+// see-through body).
+//
+//   shine("galaxy", lid)       that part, in its own colour
+//   shine("galaxy")            the whole model (the window does this; here it is a no-op)
+//
+// On a part it is a finish, "shine:galaxy", so it reaches each piece, survives a rebuild and travels in the
+// parts list exactly as finish() does. The whole-model form changes no geometry, so headless it does
+// nothing: the viewer puts its own shine() over this one to set the look.
+export function shine(name, ...children) {
+  const id = String(name || "").trim();
+  if (!id) throw new Error('shine() needs a look name, e.g. shine("galaxy", lid)');
+  const kids = collect(children);
+  if (!kids.length) return undefined;
+  return finish(`shine:${id}`, ...kids);
 }
 
 // Emissive tag — the same threading, for a part that should glow.

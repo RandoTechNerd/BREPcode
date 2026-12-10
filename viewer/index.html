@@ -9222,18 +9222,27 @@
     // dark at the corners. It draws only while the background IS the stage's
     // own colour, so a snapshot or a product shot that swaps the background
     // for its own gets exactly the background it asked for.
+    // A tablet flickered in squares on the two stages that have this backdrop (Showcase and Studio bright) and
+    // stopped the moment the backdrop was switched off. Moving the quad off the far plane and changing the
+    // grain did not cure it; what is left that three's own background quad does not do is `discard`, which
+    // tile renderers are known to handle badly on a full-screen first draw. So there is no discard here now:
+    // when the backdrop must not show (a snapshot swapped the background), the VERTEX shader folds the quad
+    // to a point outside the view and nothing is drawn at all.
+    // ?backdrop=off never draws it, ?backdrop=plain draws it with no grain: for telling the cause apart on
+    // a device that still misbehaves.
+    const BACKDROP_MODE = new URLSearchParams(location.search).get("backdrop") || "";
     const stageBackdrop = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), new THREE.ShaderMaterial({
       depthTest: false, depthWrite: false, toneMapped: false,
-      uniforms: { uA: { value: new THREE.Color() }, uB: { value: new THREE.Color() }, uOn: { value: 0 } },
-      vertexShader: "varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 1.0, 1.0); }",
-      fragmentShader: `varying vec2 vUv; uniform vec3 uA, uB; uniform float uOn;
+      uniforms: { uA: { value: new THREE.Color() }, uB: { value: new THREE.Color() }, uOn: { value: 0 }, uGrain: { value: BACKDROP_MODE === "plain" ? 0 : 1 } },
+      vertexShader: "uniform float uOn; varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy * uOn + (1.0 - uOn) * 2.0, 0.0, 1.0); }",
+      fragmentShader: `varying vec2 vUv; uniform vec3 uA, uB; uniform float uGrain;
         void main() {
-          if (uOn < 0.5) discard;
           vec2 p = (vUv - vec2(0.5, 0.56)) * vec2(1.0, 1.15);
           float d = smoothstep(0.12, 0.85, length(p) * 1.35);
           // a hair of noise: a dark gradient bands in eight bits without it
-          float n = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-          gl_FragColor = vec4(mix(uA, uB, d) + n * 0.004, 1.0);
+          // (no sin() of a big number: a phone's sin loses its precision there and the noise turns to blocks)
+          float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5;
+          gl_FragColor = vec4(mix(uA, uB, d) + n * 0.004 * uGrain, 1.0);
           #include <colorspace_fragment>
         }`,
     }));
@@ -9330,7 +9339,7 @@
         else if (grid && !st.grid) grid.visible = false;
         fitStage();
       }
-      stageBackdrop.visible = !!st?.edge && !mat.stageBg;   // a backdrop you picked is flat, as picked
+      stageBackdrop.visible = !!st?.edge && !mat.stageBg && BACKDROP_MODE !== "off";   // a backdrop you picked is flat, as picked
       if (st?.edge && !mat.stageBg) {
         stageBackdrop.material.uniforms.uA.value.set(st.bg);
         stageBackdrop.material.uniforms.uB.value.set(st.edge);
@@ -10976,6 +10985,8 @@
       openShapeMenuAt(e.clientX, e.clientY);
     });
     function openShapeMenuAt(clientX, clientY) {
+      // a sketch is open: the right-click ends the curve being drawn
+      if (designUI?.sketchRightClick?.()) { shapeMenu.classList.remove("open"); return; }
       const rect = renderer.domElement.getBoundingClientRect();
       raycaster.setFromCamera(new THREE.Vector2(
         ((clientX - rect.left) / rect.width) * 2 - 1,
@@ -15098,6 +15109,29 @@ ${joined}${SITE_TAIL}`), joined);
           await new Promise((r) => setTimeout(r, 30));   // let that paint first
         }
       } catch { /* an estimate must never break a build */ }
+      // Sketches and nothing else (Design mode's "Sketch only" on an empty
+      // plate): not a failed build, a plate with sketches waiting on it.
+      if ((!shape || !shape.__brepscript) && /\bsketch\s*\(/.test(typed) && !/\breturn\b/.test(typed.replace(/\/\/[^\n]*/g, ""))) {
+        token++;
+        if (previewGroup.children.length) clearMeshPreview();
+        clearHistGhost();
+        clearModel();
+        clearDragPreview();
+        clearHandles();
+        clearSplit();
+        clearOutlines();
+        featureMap = null; mapText = null; lastSolids = []; workerHasModel = false;
+        asm.update(null);
+        cancelWorkerBuild();
+        lastShape = null;
+        clearNegatives();
+        seatGrid();
+        updateDims();
+        lastBuildFailure = null;
+        setStatus("", "A sketch, no shape yet: extrude or revolve it to make one.");
+        fireBuilt(true);
+        return;
+      }
       if (!shape || !shape.__brepscript) {
         lastBuildFailure = { reason: "the code did not return a shape", stage: "code" };
         setStatus("err", diagnose(src, null, shape));
@@ -32820,6 +32854,33 @@ let SIMPLIFY_TARGET = 10000;
         });
       },
       text: () => code.value,
+      // After a sketch the camera goes back to where it was, which may not
+      // hold what the sketch just made (a new body off to one side): frame
+      // the model when a good part of it is off screen, else leave the view.
+      frameIfOut() {
+        const seen = modelScreenBox();
+        if (!seen) return false;
+        const vis = Math.max(0, Math.min(seen.right, innerWidth) - Math.max(seen.left, 0)) * Math.max(0, Math.min(seen.bottom, innerHeight) - Math.max(seen.top, 0));
+        const all = Math.max(1, (seen.right - seen.left) * (seen.bottom - seen.top));
+        if (vis / all > 0.85) return false;
+        // frameModel() stands down in Design mode (the view is the user's);
+        // here the model has left that view, so aim at it, same angle
+        const box = new THREE.Box3().setFromObject(modelGroup);
+        if (box.isEmpty()) return false;
+        const center = box.getCenter(new THREE.Vector3());
+        const radius = Math.max(box.getSize(new THREE.Vector3()).length() / 2, 0.001);
+        const dir = camera.position.clone().sub(controls.target);
+        if (dir.lengthSq() < 1e-9) dir.set(...HOME_DIR);
+        dir.normalize();
+        controls.target.copy(center);
+        camera.position.copy(center).addScaledVector(dir, fitDistance(radius));
+        camera.near = Math.max(radius / 1000, 0.001);
+        camera.far = Math.max(radius * 1000, 100);
+        camera.updateProjectionMatrix();
+        controls.update();
+        framedRadius = radius;
+        return true;
+      },
       // the untouched starter cube (a placeholder, not anyone's model)
       starterText: () => code.defaultValue,
       isStarter: () => code.value.trim() === code.defaultValue.trim(),

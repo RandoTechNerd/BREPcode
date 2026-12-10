@@ -246,6 +246,13 @@ export function editLabel(prev, next) {
   const [a, b] = removed ? [oA, oB] : [nA, nB];
   const map = parseCode(text);
   if (!map.ok) return "Edit code";
+  // a sketch finished (with the feature made from it, if any): it read
+  // "Edit code", which told nobody that the step was their sketch
+  const sketches = (t) => (t.match(/\bsketch\s*\(/g) || []).length;
+  if (sketches(next) > sketches(prev)) {
+    const added = next.slice(nA, nB);
+    return /\blinearExtrude\s*\(/.test(added) ? "Sketch + extrude" : /\brevolve\s*\(/.test(added) ? "Sketch + revolve" : "Sketch";
+  }
   // a named value: the slider for it, or its number typed
   const param = map.params.find((q) => a >= q.valueStart && b <= q.valueEnd);
   if (param) return `Set ${param.name}`;

@@ -50,8 +50,12 @@ For a Shine lab look (silk, glitter, holographic foil, foil colours inside a see
 body; all of them side by side at brepcode.com/shine) there is `shine`:
 
 ```js
-shine("galaxy", lid)          // only that part, in its own colour
-// shine: inner hex mosaic    // a line anywhere in the code: the whole model
+group(
+  shine("galaxy", cube([20, 20, 8])),   // only that part, in its own colour
+  translate([30, 0, 0], cube([20, 20, 8])),
+)
+// and a line like the next one, anywhere in the code, is the whole model:
+// shine: inner hex mosaic
 ```
 
 `shine("galaxy")` with no shape is the whole model too. A look is named by its id

@@ -131,7 +131,6 @@ const CSS = `
 #dz-params { top: 56px; right: 12px; width: 360px; max-height: calc(100vh - 150px); overflow: auto; padding: 0 0 10px; z-index: 31; }
 body.dz-ribbon #dz-params { top: 104px; }
 #dz-params h3 { margin: 0; padding: 9px 12px 7px; font-size: 13px; font-weight: 650; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border, #26314a); }
-#dz-params h3 .x { margin-left: auto; border: 0; background: transparent; cursor: pointer; color: var(--muted, #8ea0c0); font-size: 15px; }
 #dz-params table { width: calc(100% - 24px); margin: 8px 12px 0; border-collapse: collapse; font-size: 12px; }
 #dz-params th { text-align: left; font-weight: 500; color: var(--muted, #8ea0c0); font-size: 11px; padding: 2px 4px; }
 #dz-params td { padding: 2px 4px; vertical-align: middle; }

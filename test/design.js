@@ -722,7 +722,17 @@ console.log("\nPhase 2: wiring\n");
     /if \(rightHeld\) \{ menuOnRelease = true; return; \}/.test(html)
     && /const still = rightDown && Math\.hypot\(e\.clientX - rightDown\[0\], e\.clientY - rightDown\[1\]\) <= 6;[\s\S]{0,80}if \(still\) openShapeMenuAt\(e\.clientX, e\.clientY\);/.test(html));
   const sketcherSrc = readFileSync(new URL("../viewer/design/sketcher.js", import.meta.url), "utf8");
-  check("sketch Finish refuses when the code changed while it was open (it would undo that)", /async function finish\(\) \{[\s\S]{0,400}if \(host\.text\(\) !== S\.orig\) \{ setMsg\(/.test(sketcherSrc));
+  check("sketch Finish refuses when the code changed while it was open (it would undo that)", /async function finish\(\) \{[\s\S]{0,1400}if \(host\.text\(\) !== S\.orig\) \{ setMsg\(/.test(sketcherSrc));
+  // closing the loop: the sketcher's own safety nets (review 2026-12-09)
+  const shellSrc = readFileSync(new URL("../viewer/design-shell.js", import.meta.url), "utf8");
+  check("sketch: an open end pulls a click in from further out than any other snap", /for \(const i of M\.openEnds\(S\.sk\)\)[\s\S]{0,300}label: "Open end"/.test(sketcherSrc) && /const CLOSE_PX = 22;/.test(sketcherSrc));
+  check("sketch: a click that slid while the button was down still lands part way through a curve", /S\.tool !== "select" && \(S\.pending\.length \|\| Math\.hypot\(e\.clientX - x0, e\.clientY - y0\) <= SLIP_PX\)/.test(sketcherSrc));
+  check("sketch: Finish is never a dead button: it says why, offers to close the outline or keep the sketch", !/class="ok"\$\{[^}]*disabled/.test(sketcherSrc) && /data-act="sketch-only"/.test(sketcherSrc) && /data-act="close"/.test(sketcherSrc));
+  check("sketch: a right-click ends the curve being drawn instead of opening the shape menu", /sketchRightClick\(\) \{/.test(shellSrc) && /if \(designUI\?\.sketchRightClick\?\.\(\)\) \{ shapeMenu\.classList\.remove\("open"\); return; \}/.test(html));
+  check("sketch: the browser and timeline do not pick the model while a sketch is open", /function pickRow\(row\) \{\s*if \(sketchBusy\(\)\) return;/.test(shellSrc) && /function pickStep\(step\) \{\s*if \(sketchBusy\(\)\) return;/.test(shellSrc));
+  check("sketch: a sketch with no shape yet is a plate with sketches, not a failed build", /A sketch, no shape yet: extrude or revolve it to make one\./.test(html));
+  check("Design panels share one footer: same size buttons, the main action last, always in view", /\.dz-ui \.ft \{[^}]*position: sticky; bottom: 0;/.test(shellSrc) && /\.dz-ui \.ft button \{ min-width: 78px; height: 30px;/.test(shellSrc)
+    && !/#dz-dlg \.ft button \{/.test(readFileSync(new URL("../viewer/design/dialogs.js", import.meta.url), "utf8")) && !/#dz-sk \.ft button \{/.test(sketcherSrc));
   check("a feature dialog closes an open sketch first", /if \(dialog\) await dialog\.cancel\(\);\s*\/\/[^\n]*\n\s*if \(sketcher\?\.active \|\| sketcher\?\.choosing\) sketcher\.cancel\(\);/.test(shell));
   check("rotate and scale are gizmo modes", /rotate: "rotate", scale: "scale"/.test(shell));
   check("a failed build reaches Design mode with the kernel's reason", /designUI\?\.buildResult\?\.\(ok, ok \? null : lastBuildFailure\)/.test(html)

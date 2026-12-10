@@ -8,10 +8,9 @@
 // Material and Lighting controls, so the two always agree.
 
 const CSS = `
-#dz-props { top: 56px; right: 12px; width: 286px; padding: 0 0 10px; z-index: 31; }
+#dz-props { top: 56px; right: 12px; width: 300px; padding: 0 0 10px; z-index: 31; }
 body.dz-ribbon #dz-props { top: 104px; }
 #dz-props h3 { margin: 0; padding: 9px 12px 7px; font-size: 13px; font-weight: 650; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border, #26314a); }
-#dz-props h3 .x { margin-left: auto; border: 0; background: transparent; cursor: pointer; color: var(--muted, #8ea0c0); font-size: 15px; }
 #dz-props table { width: calc(100% - 24px); margin: 8px 12px 0; border-collapse: collapse; font-size: 12px; }
 #dz-props td { padding: 3px 0; vertical-align: top; }
 #dz-props td:first-child { color: var(--muted, #8ea0c0); width: 92px; }
