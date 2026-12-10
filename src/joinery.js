@@ -20,6 +20,7 @@
 // Same circular-import note as src/parts.js: dsl.js re-exports this module, and
 // that is safe because nothing here CALLS a dsl function while the modules are
 // still evaluating — every call happens later, when a user's model runs.
+import { tagged } from "./tags.js";
 import { cylinder, cone, translate, rotate, union, group, clearance, layout } from "./dsl.js";
 
 const num = (v, name, fallback) => {
@@ -49,7 +50,8 @@ export const JOIN_FIT = {
 // The pin itself. Chamfered at both ends, because a printed pin has an elephant
 // foot on the first layer and a lip on the last, and either will stop it
 // entering a hole cut to size.
-export function dowelPin(opts = {}) {
+export function dowelPin(opts = {}) { return tagged(dowelPin_(opts), "pin"); }
+function dowelPin_(opts = {}) {
   const d = num(opts.d ?? opts.diameter, "d", 4);
   const len = num(opts.len ?? opts.length ?? opts.h, "len", 12);
   const ch = num(opts.chamfer, "chamfer", Math.min(0.8, d / 5));

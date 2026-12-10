@@ -46,6 +46,18 @@ file, before the model, where a reader will find them.
 For a real filament instead, `filament:` takes any spool name (`violet-flake`,
 `gold-flake`, `tri-bbp`, …) and paints the whole model in it — glitter, gradient and all.
 
+For a Shine lab look (silk, glitter, holographic foil, foil colours inside a see-through
+body; all of them side by side at brepcode.com/shine) there is `shine`:
+
+```js
+shine("galaxy", lid)          // only that part, in its own colour
+// shine: inner hex mosaic    // a line anywhere in the code: the whole model
+```
+
+`shine("galaxy")` with no shape is the whole model too. A look is named by its id
+(`silk-film`, `galaxy`, `holo-hex-flake`, `inner-hex-mosaic`, `opal-depth`, …) or its name
+as the Shine lab shows it. `finish()` and `filament:` take a look name as well.
+
 ## Lighting that reads right
 
 `key` is the main light, `fill` softens the shadow side, `rim` separates the

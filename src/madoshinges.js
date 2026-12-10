@@ -51,6 +51,7 @@
 // joints never go on a bottom face (they would hang), and leaf tops get
 // sockets when the joint is a male one, so nothing collides at 90 degrees.
 
+import { tagged } from "./tags.js";
 import { cube, cylinder, sphere, translate, rotate, union, difference, intersection, group, colorize } from "./dsl.js";
 import { MADOS, madosPart, madosAssets, madosSpec } from "./mados.js";
 
@@ -407,7 +408,8 @@ function knuckle(sgn, x0, x1, H, R) {
 
 // One hinge, both leaves, laid out flat for printing (0 degrees, on z = 0).
 // Returns a group of two solids: leaf A (blue) and leaf B (orange).
-export function madosHinge(o = {}) {
+export function madosHinge(o = {}) { return tagged(madosHinge_(o), "hinge"); }
+function madosHinge_(o = {}) {
   const s = madosHingeOptions(o);
   if (s.style === "insert") return insertHinge(s);
   if (s.style === "swivel") return swivelHinge(s);

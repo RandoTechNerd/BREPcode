@@ -43,7 +43,9 @@ THE PARTS LIST comes from assembly() itself. Each part can say what it is:
     name: { shape, color, finish, count, place,
             buy: "Micro Swiss NG Revo direct drive, M3301",    // bought, not printed: no STL is written, the list says buy
             material: "6061 aluminium, black anodised",         // or "PETG", "PTFE", "hardened steel"
-            note: "mounting holes estimated" }                  // one line for the list
+            note: "mounting holes estimated",                   // one line for the list
+            tags: ["hinge", "load path"] }                      // what it is or does: free words, carried to get_state, parts.csv and strength_check
+A part that uses pinHinge, livingHinge, madosHinge, snapHook, snapCatch, dovetail, dovetailSlot, dowelPin, cableClip or a casefinity latch is tagged by itself too (hinge, snap, dovetail, pin, clip, latch), so only add tags the verbs cannot know. A part whose shape is a gear() is tagged "gear" by itself and carries its module, teeth and axis, so strength_check can put the tooth load between two meshing gears (load: { gear, with, torqueNmm }). Tag hinges, pins, snaps and anything in the load path when you write the assembly, from the brief onward: the tags are how later steps know what a part is for.
 Name parts for what they are (extruder_motor, heat_sink, revo_nozzle, bowden_tube), one part per thing that has its own colour or material, and give every part of one bought item the same kit: name so the list reads as the shopping list it is. Hardware that comes many times is one part with count and place.
 
 HOW IT LOOKS is the finish, used by render's studio preset, and the colour:

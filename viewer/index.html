@@ -78,6 +78,7 @@
       var go = function () {
         var u = new URL(href || location.href);
         u.searchParams.set("b", String(build || Date.now()).replace(/[^\w.-]+/g, "-"));
+        window.__bcFreshening = true;    // tells the page's own leave-handler this is a reload, not a goodbye
         location.replace(u.toString());
       };
       try {
@@ -957,6 +958,94 @@
        how the content ended up outside the box. */
     /* flex:none — a window in the dock keeps the size it asked for. See #dock. */
     .card { max-height: calc(100dvh - 32px); flex: none; }
+
+    /* ---- Model View Preservation: the split screen (Settings) -------------
+       A tester liked the floating windows until enough were open that the
+       model was gone behind them. With this on, nothing can cover it: the
+       page itself (the 3D view and everything laid out over it) is narrowed
+       to the left part of the window, and the dock, which already holds every
+       window and the button row, becomes a column in the part that is left.
+       `contain: layout` is what makes that one rule enough: it turns <body>
+       into the box that position:fixed children measure from as well, so
+       toolbars, the view cube and the status line all follow the 3D view
+       without being told. --split-w / --split-h come from applySplit(). */
+    #split-pane, #split-divider { display: none; }
+    html.split-view body {
+      width: calc(100% - var(--split-w, 0px)); height: calc(100% - var(--split-h, 0px));
+      position: relative; contain: layout; overflow: visible;
+    }
+    html.split-view #split-pane {
+      display: block; position: fixed; z-index: 9; left: 100%; top: 0;
+      width: var(--split-w); height: 100dvh; box-sizing: border-box;
+      background: var(--bg); border-left: 1px solid var(--border);
+    }
+    html.split-view #split-divider {
+      display: block; position: fixed; z-index: 60; left: 100%; top: 0;
+      width: 14px; margin-left: -7px; height: 100dvh;
+      cursor: col-resize; touch-action: none; outline: none;
+    }
+    #split-divider::before {
+      content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 46px;
+      margin: -23px 0 0 -2px; border-radius: 2px; background: var(--muted3); opacity: .75;
+      transition: background-color .12s ease, opacity .12s ease;
+    }
+    #split-divider:hover::before, #split-divider.dragging::before, #split-divider:focus-visible::before {
+      background: var(--accent, #5b8cff); opacity: 1;
+    }
+    html.split-view #dock {
+      position: fixed; left: 100%; right: auto; top: 0; bottom: 0;
+      width: var(--split-w); max-height: none; box-sizing: border-box;
+      padding: 12px 12px 0 14px; align-items: stretch;
+      overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+    }
+    /* the button row stays at the foot of the column, over whatever scrolls */
+    html.split-view #buttons {
+      margin-top: auto; max-width: 100%; box-sizing: border-box;
+      overflow-x: auto; flex-wrap: nowrap; background: var(--bg);
+      padding: 8px 3px 10px;
+      /* above every window: each one takes a rising z-index as it is touched */
+      z-index: 2147483000;
+    }
+    html.split-view #buttons > * { flex: none; }
+    /* Every window is a row of the column, wherever it was floating before.
+       Its old spot is kept in its inline style and comes back when the split
+       is turned off; !important is what outranks that inline style here. */
+    html.split-view #dock > .card.open:not(.expanded):not(.maxed) {
+      position: relative !important; inset: auto !important;
+      width: auto !important; max-width: none !important;
+      /* never taller than the column above the button row, so its header and
+         its last line are both reachable; its own body scrolls past that */
+      max-height: calc(100dvh - 84px) !important;
+      margin: 0 !important; align-self: stretch;
+    }
+    html.split-view #dock > .card.open:not(.expanded):not(.maxed) > header { cursor: default; }
+    /* maximised fills the column, not the 3D view */
+    html.split-view #dock > .card.expanded {
+      inset: 0 auto var(--dock-clear, 76px) 100% !important; width: var(--split-w) !important;
+      border-radius: 0;
+    }
+    html.split-view #snap-ghost { display: none !important; }
+    /* Narrow: side by side would leave neither half usable, so the windows go
+       underneath and the bar is dragged up and down. */
+    html.split-stacked #split-pane {
+      left: 0; top: 100%; width: 100%; height: var(--split-h);
+      border-left: 0; border-top: 1px solid var(--border);
+    }
+    html.split-stacked #split-divider {
+      left: 0; top: 100%; width: 100%; height: 14px; margin: -7px 0 0; cursor: row-resize;
+    }
+    html.split-stacked #split-divider::before { width: 46px; height: 4px; margin: -2px 0 0 -23px; }
+    html.split-stacked #dock {
+      left: 0; right: auto; top: 100%; bottom: auto; width: 100%; height: var(--split-h);
+      max-height: none; padding: 12px 10px 0;
+    }
+    html.split-stacked #dock > .card.open:not(.expanded):not(.maxed) {
+      max-height: calc(var(--split-h) - 84px) !important;
+    }
+    html.split-stacked #dock > .card.expanded {
+      inset: 100% auto auto 0 !important; width: 100% !important;
+      height: calc(var(--split-h) - var(--dock-clear, 76px)) !important;
+    }
     .card > .card-body {
       flex: 0 1 auto; min-height: 0; overflow-y: auto; overflow-x: hidden;
       overscroll-behavior: contain;
@@ -1311,13 +1400,13 @@
       margin-left: auto; color: var(--warn); text-align: right;
       min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
-    #anchor-btn, #neg-btn, #mat-btn, #params-btn, #parts-btn {
+    #anchor-btn, #neg-btn, #mat-btn, #params-btn, #parts-btn, #fit-btn {
       flex: none; display: grid; place-items: center;
       width: 24px; height: 24px; padding: 0;
       background: transparent; border: 0; border-radius: 6px;
       color: var(--muted3); cursor: pointer;
     }
-    #anchor-btn:hover, #neg-btn:hover, #mat-btn:hover, #params-btn:hover, #parts-btn:hover { color: var(--icon-hover); background: rgba(255,255,255,.07); }
+    #anchor-btn:hover, #neg-btn:hover, #mat-btn:hover, #params-btn:hover, #parts-btn:hover, #fit-btn:hover { color: var(--icon-hover); background: rgba(255,255,255,.07); }
     /* Lit only when this model HAS dimensions to turn. On a model without
        any it stays inert — the panel still opens and explains how to get
        them, but nothing invites the click. */
@@ -3774,6 +3863,8 @@
                keep one implementation no matter how they're launched -->
           <button id="drill-btn" hidden></button>
           <button id="measure-btn" hidden></button>
+          <!-- Notes (viewer/notes.js): pin a few words to a spot on the model -->
+          <button id="notes-btn" hidden></button>
           <button id="section-btn" hidden></button>
           <button id="shave-btn" hidden></button>
           <button id="scale-btn" hidden></button>
@@ -3833,6 +3924,13 @@
               <path d="M4.4 7.4 5.8 8.8M6.6 5.2 8.7 7.3M8.8 3 10.2 4.4" />
             </svg>
             <span><b>Measure <small class="beta">beta</small></b><small>click corners, edges or faces for real numbers</small></span>
+          </button>
+          <button data-act="notes-btn">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+                 stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M3 2.5h7l3 3v8H3z" /><path d="M10 2.5v3h3" /><path d="M5.5 8h5M5.5 10.500h3.500" />
+            </svg>
+            <span><b>Notes</b><small>pin a few words to a spot on the model</small></span>
           </button>
           <button data-act="section-btn">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
@@ -3950,6 +4048,11 @@
           <button data-act="lab:filamentpaint">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M3 13 13 3M9 3h4v4" /><rect x="2" y="9" width="5" height="5" /></svg>
             <span><b>Filament painting</b><small>a photo printed in stacked colour layers</small></span>
+          </button>
+          <!-- Strength Lab: Developer mode only (data-lab, viewer/devmode.js) until its numbers have met real prints -->
+          <button data-act="lab:strengthlab" data-lab title="Strength Lab (lab: Developer mode)">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M2 4h3v8H2zM11 4h3v8h-3zM5 7h6M5 9h6" /></svg>
+            <span><b>Strength Lab</b><small>stress heat map, materials, remove unneeded material</small></span>
           </button>
           <!-- The shelf. Not a click-a-face tool like the ones above — it puts
                a ready-made part into the code — so it sits with the cutter at
@@ -4663,6 +4766,8 @@
             </select></label>
           <label class="set-row set-check" title="Off: opening or closing the editor and other windows leaves the camera alone, so the model stays exactly where you put it."><input type="checkbox" id="set-move-for-windows" />
             <span>Move model for windows</span></label>
+          <label class="set-row set-check" title="A split screen that keeps the model in view: the 3D view stays on the left, every window opens in a column on the right, and you drag the bar between them to share out the room. On a narrow screen the windows go underneath instead."><input type="checkbox" id="set-split-view" />
+            <span>Model View Preservation (split screen)</span></label>
           <label class="set-row"><span>Editor opens</span>
             <select id="set-editor-home">
               <option value="right">Filling the right</option>
@@ -4682,6 +4787,10 @@
             </select></label>
           <label class="set-row set-check" title="The cube button in the top-right corner that shows the model real size through your phone's camera. Off hides it; a shared link still offers See it on your desk."><input type="checkbox" id="set-ar-cube" />
             <span>Show the corner cube (see it on your desk)</span></label>
+          <!-- Off by default: a new model starts in plain solid material. On,
+               the filament / material picked for the last model carries over. -->
+          <label class="set-row set-check" title="Off: every new model starts in plain, solid material, whatever the last one was shown in (a glitter or see-through filament does not follow you). On: the material you picked last stays on for the next model."><input type="checkbox" id="set-keep-material" />
+            <span>Keep my material for new models</span></label>
           <!-- A 3Dconnexion SpaceMouse over WebHID (viewer/spacemouse.js): shown
                only where the browser has WebHID (Chrome, Edge, the desktop app). -->
           <div class="set-row" id="set-3dmouse-row" hidden title="Push the cap to pan, pull it to zoom, twist and tilt to turn. Left button fits the view, right button looks from the top. Once connected it reconnects on its own next time.">
@@ -4709,6 +4818,7 @@
                 <select id="set-start-mode">
                   <option value="code">Code</option>
                   <option value="design">Design</option>
+                  <option value="tinker">Tinker</option>
                   <option value="last">The mode I used last</option>
                 </select></label>
               <!-- Desktop alpha only (hidden elsewhere): which B-rep kernel builds
@@ -4725,7 +4835,7 @@
             <button id="set-tidy" class="hist-btn" title="Put every open window back in its spot">Tidy windows</button>
             <button id="set-lights" class="hist-btn" title="Back to the default studio lighting">Default lighting</button>
             <button id="set-reset" class="hist-btn" title="Settings back to how they ship">Reset settings</button>
-            <button id="set-reload" class="hist-btn" title="Load a fresh copy of BREPcode, the same as a hard refresh: use it if something looks stuck or out of date. Your model is kept.">Reload BREPcode</button>
+            <button id="set-reload" class="hist-btn" title="Load a fresh copy of BREPcode, the same as a hard refresh: use it if something looks stuck or out of date. Your model is kept, as it is when you refresh the page.">Reload BREPcode</button>
           </div>
           <!-- Desktop only: one click writes the MCP entry that lets that AI
                app drive this window (desktop/aiconnect.cjs). -->
@@ -5063,8 +5173,19 @@
               <option value="pla">Translucent PLA</option>
               <option value="petg">PETG - glossy, see-through</option>
               <option value="natural">Natural / clear</option>
+              <option value="shine-lab" data-lab>Shine lab</option>
             </select>
           </label>
+          <!-- The Shine lab filament (Developer mode): every look from the Shine lab
+               page (shine.html, viewer/shinelab.js), on the model in the window. -->
+          <label class="mat-row" id="mat-shine-row" style="display:none" title="A look from the Shine lab: silk, glitter, holographic foil, or foil colours inside a see-through body">
+            <span>Shine look</span>
+            <select id="mat-shine"></select>
+          </label>
+          <div class="mat-row" id="mat-vivid-row" style="display:none" title="Push the foil colours from pastel toward a strong rainbow"><span>Vivid</span>
+            <input type="range" id="mat-vivid" min="0" max="100" value="0" />
+            <output id="mat-vivid-o">off</output>
+          </div>
           <!-- Only means anything on a spool that HAS flake, so the row hides
                itself the rest of the time rather than sitting there greyed and
                inviting a drag that does nothing. -->
@@ -5579,6 +5700,8 @@
     import { initModeSwitch } from "./design.js";
     import { moveText, ridersOf, instanceSpan } from "./design-move.js";
     import { initDesignShell } from "./design-shell.js";
+    import { initTinker } from "./tinker.js";
+    import { initNotes } from "./notes.js";
     import { createHandleDots } from "./handle-dots.js";
     import { boxCornerText, numberFieldsFor, writeNumbers } from "./design-edit.js";
     import { createAssemblyView, FINISH_TABLE, softboxStudio } from "./assemblyview.js";
@@ -6108,6 +6231,7 @@
     import * as sdfApi from "../src/sdf.js";
     import { VISITOR_DEFAULTS, visitorSummary } from "../src/visitor.js";
     import { inspectMesh, weldTriangles, healthSummary } from "../src/meshhealth.js";
+    import { paintSplit, remapTriColours, plateOffset } from "./meshwork.js";
     import { chooseFreeRect } from "./stagefit.js";
     import { repairMesh, repairBinaryStl, repairSummary, meshFromAsciiStl } from "../src/meshrepair.js";
     // More on-demand modules: exporters (only on download/import), the chatbot
@@ -6123,6 +6247,81 @@
     // offers its Simplify button
     let _simplify;
     const getSimplify = () => (_simplify ??= import("./simplify.js"));
+
+    // HEAVY MESH WORK, OFF THIS THREAD (viewer/mesh-worker.js). Reading a
+    // dense file, checking it for holes and simplifying it each froze the tab
+    // for seconds to a minute on a 2-million-triangle import. They run in one
+    // worker now, started the first time a job needs it:
+    //   meshJob(op, args, { onProgress(stage, frac) }) -> a promise of the result
+    //   cancelMeshJobs() stops whatever is running (the worker is ended; the
+    //   next job starts a new one) and rejects it with { cancelled: true }
+    // Where a worker cannot start at all (some embedded browsers), the same
+    // code runs here on the page instead, as slowly as it used to.
+    let meshWorker = null, meshWorkerBroken = false, meshSeq = 0;
+    const meshJobs = new Map();          // id -> { resolve, reject, onProgress, inline }
+    function meshWorkerUp() {
+      if (meshWorker || meshWorkerBroken) return meshWorker;
+      try {
+        const w = new Worker(new URL("./mesh-worker.js", import.meta.url), { type: "module" });
+        let proven = false;
+        w.onmessage = (e) => {
+          const m = e.data || {};
+          if (m.ready) { proven = true; return; }
+          const job = meshJobs.get(m.id);
+          if (!job) return;
+          if (m.progress) { job.onProgress?.(m.progress.stage, m.progress.frac); return; }
+          meshJobs.delete(m.id);
+          if (m.ok) job.resolve(m.result); else job.reject(new Error(m.error || "the mesh job failed"));
+        };
+        w.onerror = (e) => {
+          e.preventDefault?.();
+          if (meshWorker === w) meshWorker = null;
+          try { w.terminate(); } catch { /* already gone */ }
+          const waiting = [...meshJobs.values()];
+          meshJobs.clear();
+          // Never answered at all: it could not load here, so do the work on
+          // the page. Died mid-job (out of memory, most likely): say so, the
+          // page would only run out the same way.
+          if (!proven) { meshWorkerBroken = true; for (const j of waiting) j.inline(); }
+          else for (const j of waiting) j.reject(new Error(e.message || "the mesh worker stopped"));
+        };
+        meshWorker = w;
+      } catch { meshWorkerBroken = true; }
+      return meshWorker;
+    }
+    function meshJob(op, args, { onProgress, quiet = false } = {}) {
+      return new Promise((resolve, reject) => {
+        const inline = async () => {
+          try {
+            const { ops } = await import("./mesh-worker.js");
+            resolve(await ops[op](args, onProgress));
+          } catch (e) { reject(e); }
+        };
+        const w = meshWorkerUp();
+        if (!w) { inline(); return; }
+        const id = ++meshSeq;
+        meshJobs.set(id, { resolve, reject, onProgress, inline, quiet });
+        try { w.postMessage({ id, op, args }); } catch { meshJobs.delete(id); inline(); }
+      });
+    }
+    // (a quiet job is one nobody is waiting on by name, like the health check:
+    // it does not make the status line's X a "stop the mesh job" button)
+    function cancelMeshJobs() {
+      if (![...meshJobs.values()].some((j) => !j.quiet)) return false;
+      try { meshWorker?.terminate(); } catch { /* already gone */ }
+      meshWorker = null;
+      const waiting = [...meshJobs.values()];
+      meshJobs.clear();
+      for (const j of waiting) j.reject(Object.assign(new Error("stopped"), { cancelled: true }));
+      return true;
+    }
+    // "Reading ponytail.3mf: 62%" from the worker's stage reports
+    const MESH_STAGE = { opening: "opening", unzipping: "unzipping", reading: "reading the triangles", placing: "placing the parts",
+      colours: "reading the colours", preparing: "preparing the picture" };
+    const meshReadProgress = (name) => (stage, frac) => {
+      const what = MESH_STAGE[stage] || stage;
+      setStatus("busy", `Reading ${name}: ${what}${typeof frac === "number" ? ` ${Math.round(frac * 100)}%` : ""}…`);
+    };
     // the brick-stagger slicer (mesh only, never the kernel) — loaded the first
     // time someone exports G-code and not before
     let _slicer;
@@ -6233,6 +6432,10 @@
       lastMode: "code",        // the Code | Design side last switched to, for startMode "last"
       toolbarSide: "left",     // Design mode's tool bar: top (a strip) | left (a column down the left edge)
       arCube: false,           // the top-right "see it on your desk" cube; hidden unless turned on
+      keepMaterial: false,     // a new model keeps the last one's filament / material (off: plain, solid)
+      splitView: false,        // Model View Preservation: 3D view on the left, every window in a column on the right
+      splitW: 0.36,            // ...the share of the width that column takes (the divider sets it)
+      splitH: 0.48,            // ...and of the height, when a narrow screen puts the windows underneath
     };
     const prefs = (() => {
       try { return { ...PREFS_DEFAULTS, ...JSON.parse(localStorage.getItem("brepcode-prefs") || "{}") }; }
@@ -7108,6 +7311,9 @@
     // The render loop sizes the rotate gizmo's rings every frame, long before
     // the gizmo section below exists.
     let ringRescale = () => {};
+    // ...and asks whether a dense preview should be drawn as its lighter copy
+    // this frame (set once the preview section below exists).
+    let previewLightTick = () => {};
 
     function resize() {
       const w = stage.clientWidth, h = stage.clientHeight;
@@ -7184,6 +7390,7 @@
       if (!(camGlide || camMoved || now < wakeUntil || now - lastDraw > 200)) return;
       lastDraw = now;
       idleFrames++;
+      previewLightTick(now, !!(camGlide || camMoved));
       fadeAxisLabels();
       measureRescale();       // markers and labels hold their size on screen
       sizeHandleDots?.();     // …and so do the selection's handle dots
@@ -7775,7 +7982,7 @@
       bundle.gradA.value.setRGB(...fx.gradA);
       bundle.gradB.value.setRGB(...fx.gradB);
       bundle.gradC.value.setRGB(...fx.gradC);
-      bundle.flake.value = fx.flake;
+      bundle.flake.value = fx.shine ? 0 : fx.flake;   // a Shine lab recipe draws the flake instead
       bundle.flakeD.value = fx.flakeDensity;
       bundle.flakeS.value = fx.flakeSize;
       bundle.flakeK.value = fx.flakeStrength;
@@ -8278,6 +8485,9 @@
       pla: { label: "Translucent PLA", t: 0.3, ior: 1.46, rough: 0.42, atten: 16, env: 1.8, a: 0.86 },
       petg: { label: "PETG — glossy, see-through", t: 0.52, ior: 1.57, rough: 0.16, atten: 26, env: 2.4, a: 0.7 },
       natural: { label: "Natural / clear", t: 0.68, ior: 1.5, rough: 0.08, atten: 55, env: 3, a: 0.55 },
+      // Developer mode: a look from the Shine lab (viewer/shinelab.js), chosen in the row under the picker.
+      // Solid as far as three is concerned (t 0): a see-through look fades itself in its own shader.
+      "shine-lab": { label: "Shine lab", t: 0, ior: 1.5, rough: null, atten: 0, env: 1, a: 1, shine: true },
     };
 
     // Transmission needs something to refract, and thickness has to be in the
@@ -8300,7 +8510,8 @@
       // And flake in clear plastic is the whole look of a glitter spool: shown
       // opaque it is a painted speckle. So a spool with flake is see-through
       // however it was named.
-      const t = spoolSeeThrough(f) ? f.t : 0;
+      // A spool with a Shine lab recipe is drawn by that shader, body and all: it is not also refracted.
+      const t = spoolSeeThrough(f) && !f.spool?.shine ? f.t : 0;
       m.transmission = t;
       m.userData.spoolGloss = t > 0 && f.spool?.clear ? 0.4 : 0;
       m.ior = f.ior;
@@ -8339,8 +8550,112 @@
         m.attenuationDistance = Infinity;
         m.envMapIntensity = mat.envInt ?? 1;
       }
+      // Last, because a look sets its own gloss, film and see-through over all of the above.
+      applyShine(m, f.shine ? (mat.shineLook || "silk-film") : (f.spool?.shine ?? null));
     }
     function spoolSeeThrough(f) { return mat.filamentChosen || !!f?.spool?.flake || !!f?.spool?.clear; }
+
+    // ---- Shine lab looks (viewer/shinelab.js) --------------------------------
+    // The Shine lab filament and every spool with a `shine` recipe draw with the lab's shader, added to the
+    // part's own after it. Loaded the first time one is asked for; a part with no look keeps the program
+    // it always had (its own cache key), so nothing compiles and nothing slows down until then.
+    //   want  a look id ("galaxy"), or { look, fk } where fk overrides the look's flake recipe; null takes it off
+    let SHINE = null, _shine = null, shineSharedU = null;
+    const getShine = () => (_shine ??= import("./shinelab.js").then((M) => (SHINE = M)));
+    window.__brepShine = () => ({ loaded: !!SHINE, shared: shineSharedU, on: !!solidMaterial.userData.shineOn, look: solidMaterial.userData.shineU?.uSlLook.value ?? null, recipe: solidMaterial.userData.shineU?.uSlFkC.value.toArray() ?? null, flakeOld: sharedFx.flake.value });
+    function applyShine(m, want) {
+      if (!want) {
+        if (m.userData.shineOn) {
+          SHINE.clearShine(m, m.userData.shineU);
+          m.userData.shineOn = false;
+          m.onBeforeCompile = m.userData.fx ? injectTexWith(m.userData.fx) : injectTex;
+          m.customProgramCacheKey = () => "brep-solid";
+          m.needsUpdate = true;
+        }
+        return;
+      }
+      if (!SHINE) {
+        getShine().then(() => applyMaterial()).catch((e) => console.warn("shine lab:", e));
+        return;
+      }
+      const spec = typeof want === "string" ? { look: want } : want;
+      const look = SHINE.findLook(spec.look) || SHINE.findLook("silk-film");
+      if (!shineSharedU) {
+        // The app's stage is lit softer and more evenly than the lab's: the foil takes less of it (or a
+        // mosaic washes out), a flake needs more of it to flash at all, and the body is kept more solid,
+        // because a part here has holes and far walls showing through that the lab's models do not.
+        shineSharedU = SHINE.shineShared({ up: 1, light: 0.3, glint: 2.6 });
+        shineSharedU.uSlClarity.value = 0.55;
+      }
+      shineSharedU.uSlScale.value = shinePartScale();
+      const u = (m.userData.shineU ??= SHINE.shineUniforms(shineSharedU));
+      if (!m.userData.shineOn) {
+        const base = m.userData.fx ? injectTexWith(m.userData.fx) : injectTex;
+        m.onBeforeCompile = (s) => { base(s); SHINE.patchShine(s, u); };
+        m.customProgramCacheKey = () => "brep-solid-shine";
+        m.userData.shineOn = true;
+        // a rebuild changes the part's size without coming back through here: follow it as it is drawn
+        m.onBeforeRender = () => { if (m.userData.shineOn) shineSharedU.uSlScale.value = shinePartScale(); };
+      }
+      shineSharedU.uSlAmt.value = mat.sparkle ?? 1;
+      shineSharedU.uSlVivid.value = mat.shineVivid ?? 0;
+      SHINE.setShineLook(m, u, look, { amt: mat.sparkle ?? 1, recipe: spec.fk || null });
+    }
+    // How big the model is against the 90 mm the looks were drawn for (see uSlScale). Measured a few times
+    // a second at most (from the boxes three already keeps), since every part asks, every frame.
+    let shineScaleAt = -1e9, shineScale = 1;
+    function shinePartScale() {
+      const now = performance.now();
+      if (now - shineScaleAt < 250) return shineScale;
+      shineScaleAt = now;
+      const bb = new THREE.Box3().setFromObject(modelGroup);
+      if (!bb.isEmpty()) {
+        const s = bb.getSize(new THREE.Vector3());
+        shineScale = Math.min(1.6, Math.max(0.2, Math.max(s.x, s.y, s.z) / 90));
+      }
+      return shineScale;
+    }
+    // The lighting a Shine lab look is shown in: a darker room, a strong key and a rim from behind, which
+    // is what a flake or a foil facet needs to flash against. Borrowed and handed back exactly as a named
+    // spool's is (applySpoolLook, restoreUserLook).
+    const SHINE_RIG = { key: 150, fill: 46, rim: 124, ambient: 34, exposure: 104, opacity: 100, bg: "#0a0c11" };
+    function applyShineRig() {
+      if (!lightBackup) {
+        lightBackup = Object.fromEntries(["ambient", "key", "fill", "rim", "exposure", "opacity", "bg", "rimcol", "fillcol"].map((k) => [k, mat[k]]));
+        bgBackup = matUserBg;
+      }
+      Object.assign(mat, SHINE_RIG);
+      matUserBg = true;
+    }
+    // The rows under the Filament picker that belong to a Shine lab look: which look (the Shine lab
+    // filament only), how vivid its foil colours are, and the Sparkle dial as its strength.
+    function updateShineRows() {
+      const lab = mat.filament === "shine-lab";
+      const recipe = lab || !!FILAMENTS[mat.filament]?.spool?.shine;
+      $("mat-shine-row").style.display = lab ? "" : "none";
+      $("mat-vivid-row").style.display = recipe ? "" : "none";
+      if (recipe) $("mat-sparkle-row").style.display = "";
+      $("mat-vivid").value = Math.round((mat.shineVivid ?? 0) * 100);
+      $("mat-vivid-o").textContent = (mat.shineVivid ?? 0) > 0 ? `${(mat.shineVivid).toFixed(1)}×` : "off";
+      if (!lab) return;
+      getShine().then((S) => {
+        const sel = $("mat-shine");
+        if (!sel.options.length) {
+          for (const group of S.SHINE_GROUPS) {
+            const g = document.createElement("optgroup");
+            g.label = group;
+            for (const l of S.SHINE_LOOKS) {
+              if (l.group !== group || l.id === "plain") continue;
+              const o = document.createElement("option");
+              o.value = l.id; o.textContent = l.name; o.title = l.note;
+              g.appendChild(o);
+            }
+            sel.appendChild(g);
+          }
+        }
+        sel.value = S.findLook(mat.shineLook) ? mat.shineLook : "silk-film";
+      }).catch(() => {});
+    }
     const solidMaterial = makeSolidMat(0x9fb4d6);
     const featureColors = {};          // featureId -> "#hex" per-shape override (right-click menu)
     const featureFinish = {};          // featureId -> material name, right-click override
@@ -8498,8 +8813,20 @@
       }
       _fil ??= import("./filaments.js");
       _fil.then((F) => {
-        const spool = F.findSpool ? F.findSpool(name) : null;
-        if (!spool) return;
+        // "shine:galaxy" (what shine("galaxy", part) writes) is a Shine lab look and nothing else
+        let spool = /^\s*shine\s*:/i.test(String(name)) ? null : (F.findSpool ? F.findSpool(name) : null);
+        if (!spool) {
+          // Not a spool: a Shine lab look, by id or by name, on this piece in its own colour.
+          getShine().then((S) => {
+            const look = S.lookNamed(name);
+            if (!look) return;
+            m.transmission = 0;
+            m.attenuationDistance = Infinity;
+            ensureEnv().then((t) => { m.envMap = t; m.needsUpdate = true; }).catch(() => {});
+            applyShine(m, look.id);
+          }).catch(() => {});
+          return;
+        }
         const fx = F.fxFor(spool);
         const bb = new THREE.Box3().setFromObject(modelGroup);
         fillFxBundle(m.userData.fx, fx, mat.sparkle ?? 1,
@@ -8508,6 +8835,8 @@
         m.color.set(spool.base);
         m.roughness = spool.rough ?? fam.rough ?? m.roughness;
         m.ior = fam.ior ?? m.ior;
+        // a spool with a Shine lab recipe is drawn by that shader, body and all (see applyFilament)
+        if (spool.shine) spool = { ...spool, t: 0 };
         m.transmission = spool.t ?? 0;
         m.thickness = spool.t ? Math.max(1, (bb.isEmpty() ? 10 : bb.getSize(new THREE.Vector3()).z)) : 0;
         m.attenuationDistance = spool.atten ? spool.atten * (spool.t ? SEE_BEND : 1) : Infinity;
@@ -8530,6 +8859,10 @@
             m.side = THREE.DoubleSide;
           }
           ensureEnv().then((t) => { m.envMap = t; m.needsUpdate = true; }).catch(() => {});
+        }
+        if (spool.shine) {
+          ensureEnv().then((t) => { m.envMap = t; m.needsUpdate = true; }).catch(() => {});
+          getShine().then(() => applyShine(m, spool.shine)).catch(() => {});
         }
         m.needsUpdate = true;
       }).catch(() => { /* a finish that will not load must not break the build */ });
@@ -9731,6 +10064,19 @@
       mat.sparkle = +e.target.value / 100;
       $("mat-sparkle-o").textContent = `${mat.sparkle.toFixed(1)}×`;
       sharedFx.sparkle.value = mat.sparkle;
+      // a Shine lab look takes the same dial as its strength (it also sets the gloss and the film)
+      if (solidMaterial.userData.shineOn) applyMaterial();
+      saveMat();
+    });
+    $("mat-shine").addEventListener("change", (e) => {
+      mat.shineLook = e.target.value;
+      applyMaterial();
+      saveMat();
+    });
+    $("mat-vivid").addEventListener("input", (e) => {
+      mat.shineVivid = +e.target.value / 100;
+      $("mat-vivid-o").textContent = mat.shineVivid > 0 ? `${mat.shineVivid.toFixed(1)}×` : "off";
+      if (shineSharedU) shineSharedU.uSlVivid.value = mat.shineVivid;
       saveMat();
     });
     // ---- named spools, loaded last ------------------------------------
@@ -9798,6 +10144,9 @@
           }
           sel.appendChild(g);
         }
+        // the Shine lab entry stays the last thing in the list, under every spool
+        const shineOpt = sel.querySelector('option[value="shine-lab"]');
+        if (shineOpt) sel.appendChild(shineOpt);
         // a spool restored from a previous session can be selected now
         // a spool saved under a name it no longer has (cc-witchcraft is now
         // violet-flake): the same spool, under its name now
@@ -9812,6 +10161,8 @@
         // glitter under full ambient is a white block with no glitter in it.
         const kept = FILAMENTS[mat.filament]?.spool;
         if (kept && !lightBackup) { applySpoolLook(kept); applyMaterial(); }
+        // and the Shine lab filament with its stage, the same way
+        if (mat.filament === "shine-lab" && !lightBackup) { applyShineRig(); applyMaterial(); }
         applySpoolFx();
         return F;
       }).catch(() => null));
@@ -9830,6 +10181,7 @@
         sharedFx.layer.value = 0;
         $("mat-sparkle-row").style.display = "none";
         $("mat-layers-row").style.display = "none";
+        updateShineRows();
         return;
       }
       _fil.then((F) => {
@@ -9838,7 +10190,7 @@
         sharedFx.gradA.value.setRGB(...fx.gradA);
         sharedFx.gradB.value.setRGB(...fx.gradB);
         sharedFx.gradC.value.setRGB(...fx.gradC);
-        sharedFx.flake.value = fx.flake;
+        sharedFx.flake.value = fx.shine ? 0 : fx.flake;   // a Shine lab recipe draws the flake instead
         sharedFx.flakeD.value = fx.flakeDensity;
         sharedFx.flakeS.value = fx.flakeSize;
         sharedFx.flakeK.value = fx.flakeStrength;
@@ -9854,6 +10206,7 @@
         sharedFx.sparkle.value = mat.sparkle ?? 1;
         const bb = new THREE.Box3().setFromObject(modelGroup);
         if (!bb.isEmpty()) { sharedFx.lo.value = bb.min.z; sharedFx.hi.value = bb.max.z; }
+        updateShineRows();
       });
     }
 
@@ -9996,6 +10349,9 @@
       if (sp) {
         mat.color = sp.base;
         applySpoolLook(sp);          // lighting + opacity tuned for THIS spool
+      } else if (mat.filament === "shine-lab") {
+        restoreUserLook();
+        applyShineRig();             // the stage the lab's looks need
       } else {
         restoreUserLook();           // back to a generic filament: hand it back
       }
@@ -10007,6 +10363,9 @@
       // say so rather than let it read as a broken control
       hint.innerHTML = mat.filament === "opaque"
         ? "Back to <b>opaque</b> filament."
+        : mat.filament === "shine-lab"
+        ? "<b>Shine lab</b>: pick a look in the row below. Sparkle is its strength and Vivid pushes the foil "
+          + "colours toward a strong rainbow. See them all side by side on the <a href=\"./shine.html\" target=\"_blank\" rel=\"noopener\">Shine lab page</a>."
         : `<b>${FILAMENTS[mat.filament].label}</b> — light passes through and picks up the colour on `
           + `the way, at the real refractive index (PLA 1.46, PETG 1.57). It shows most where there `
           + `is something BEHIND it: parts stacked back to front tint each other, while a single part `
@@ -10035,7 +10394,8 @@
         || mat.metal > 50 || (mat.exposure ?? 100) > 125 || mat.filmic
         || mat.key > d.key * 1.5 || mat.ambient > d.ambient * 1.6 || mat.fill > d.fill * 2 || mat.rim > 120;
     }
-    function resetLook() {
+    function resetLook(e) {
+      const quiet = e === "quiet";
       // Reset the LOOK, keep the palette: colours the user added are their own
       // work, not part of the material, and silently binning them on a reset is
       // both surprising and unrecoverable.
@@ -10052,7 +10412,7 @@
       clearPreset();
       applyTheme(localStorage.getItem("brepcode-theme") || "dark");   // restores themed background
       applyMaterial(); saveMat();
-      hint.innerHTML = "Materials and lighting are back to the baseline — "
+      if (!quiet) hint.innerHTML = "Materials and lighting are back to the baseline — "
         + "colours in your <b>code</b> are untouched, and your saved swatches are still there.";
     }
     $("mat-reset").addEventListener("click", resetLook);
@@ -11096,7 +11456,7 @@
       const blockers = [$("buttons").getBoundingClientRect()];
       const sw = $("mode-switch")?.getBoundingClientRect();
       if (sw?.width) blockers.push(sw);
-      if (inDesign()) for (const id of ["dz-bar", "dz-side", "dz-time"]) {
+      if (inDesign()) for (const id of ["dz-bar", "dz-side", "dz-time", "tk-bar", "tk-shapes"]) {
         const e = document.getElementById(id);
         const r = e && !e.hidden && getComputedStyle(e).display !== "none" ? e.getBoundingClientRect() : null;
         if (r?.width && r.height) blockers.push(r);
@@ -11325,7 +11685,8 @@
       // run down to the dock buttons
       return { top: Math.round((under ? bar.bottom : bar ? 0 : 56 - ZM) + ZM), bottom: H - ZM, col };
     }
-    const inDesign = () => document.body.classList.contains("design-mode");
+    // the layout Design and Tinker share: their own panels on the left, the app's windows in a right-hand column
+    const inDesign = () => document.body.classList.contains("design-mode") || document.body.classList.contains("tinker-mode");
     // Which right-column cards are open, so the editor can give the bottom
     // half to the assistant (or info, params, ...) and the Design dialogs can
     // step left of the column instead of sliding under it.
@@ -11501,7 +11862,7 @@
       if (!r.width) return;
       const hit = (o) => o && o.width && Math.max(0, Math.min(r.right, o.right) - Math.max(r.left, o.left)) * Math.max(0, Math.min(r.bottom, o.bottom) - Math.max(r.top, o.top)) > 40;
       const others = [...document.querySelectorAll(".card.open")].filter((c) => c !== card).map((c) => c.getBoundingClientRect());
-      if (inDesign()) for (const id of ["dz-bar", "dz-side", "dz-time"]) { const e = document.getElementById(id); if (e && !e.hidden && getComputedStyle(e).display !== "none") others.push(e.getBoundingClientRect()); }
+      if (inDesign()) for (const id of ["dz-bar", "dz-side", "dz-time", "tk-bar", "tk-shapes"]) { const e = document.getElementById(id); if (e && !e.hidden && getComputedStyle(e).display !== "none") others.push(e.getBoundingClientRect()); }
       if (!others.some(hit)) return;
       if (!card.classList.contains("floating")) {
         card.style.width = `${r.width}px`; card.style.left = `${r.left}px`; card.style.top = `${r.top}px`;
@@ -11927,6 +12288,9 @@
         // and carry it across the screen.
         if (e.target.closest("#tools-menu, #more-menu, #shape-menu")) return;
         if (card.classList.contains("maxed")) return;
+        // Model View Preservation: the windows live in the column, and a drag
+        // would only carry one back over the model it is keeping clear
+        if (document.documentElement.classList.contains("split-view")) return;
         // Maximised: pulling the header down brings the window back to its
         // own size under the pointer and carries on as a drag, the way a
         // desktop window does. A plain click (or the double-click) does not.
@@ -12186,10 +12550,12 @@
       $("set-chat-home").value = prefs.chatHome;
       $("set-snap").checked = !!prefs.snapZones;
       $("set-move-for-windows").checked = !!prefs.moveForWindows;
+      $("set-split-view").checked = !!prefs.splitView;
       $("set-starter-cube").checked = prefs.starterCube !== false;
       $("set-start-mode").value = prefs.startMode;
       $("set-toolbar-side").value = prefs.toolbarSide;
       $("set-ar-cube").checked = !!prefs.arCube;
+      $("set-keep-material").checked = !!prefs.keepMaterial;
     }
     // Both are body classes: the Design toolbar refits on any body class
     // change (design-shell.js), and CSS does the rest.
@@ -12218,7 +12584,7 @@
     // usual homes). Windows you dragged somewhere keep their spot unless they
     // now sit on a Design panel.
     function relayoutForDesign() {
-      const chrome = ["dz-bar", "dz-side", "dz-time", "dz-dlg", "dz-sk"].map((id) => document.getElementById(id))
+      const chrome = ["dz-bar", "dz-side", "dz-time", "dz-dlg", "dz-sk", "tk-bar", "tk-shapes", "tk-insp"].map((id) => document.getElementById(id))
         .filter((e) => e && !e.hidden).map((e) => e.getBoundingClientRect()).filter((r) => r.width && r.height);
       for (const c of document.querySelectorAll(".card.open")) {
         if (c.classList.contains("expanded") || c.classList.contains("maxed")) continue;
@@ -12320,6 +12686,88 @@
     $("set-editor-home").addEventListener("change", (e) => { setPref("editorHome", e.target.value); rehomeWindows(); });
     $("set-chat-home").addEventListener("change", (e) => { setPref("chatHome", e.target.value); rehomeWindows(); });
     $("set-snap").addEventListener("change", (e) => setPref("snapZones", e.target.checked));
+
+    // ---- Model View Preservation: the split screen -------------------------
+    //
+    // Off, nothing here does anything and the windows float as they always
+    // have. On, the CSS (html.split-view) narrows the page to the left part
+    // of the window and stands the dock up as a column in the rest; this
+    // half only decides how big that column is, and lets the bar between the
+    // two be dragged. The share is remembered as a fraction, so it survives a
+    // window of a different size, and is clamped so neither side can be
+    // dragged shut.
+    const SPLIT = { minPane: 300, minView: 320, minPaneH: 170, minViewH: 180, stackBelow: 760 };
+    const splitOn = () => document.documentElement.classList.contains("split-view");
+    const splitPane = document.createElement("div");
+    splitPane.id = "split-pane";
+    const splitBar = document.createElement("div");
+    splitBar.id = "split-divider";
+    splitBar.tabIndex = 0;
+    splitBar.setAttribute("role", "separator");
+    splitBar.setAttribute("aria-label", "Divider between the model and the windows");
+    splitBar.title = "Drag to share the room between the model and the windows. Double-click to put it back.";
+    document.body.append(splitPane, splitBar);
+    const clampN = (v, lo, hi) => Math.min(Math.max(v, lo), Math.max(lo, hi));
+    function applySplit() {
+      const root = document.documentElement, on = !!prefs.splitView;
+      const stacked = on && innerWidth < SPLIT.stackBelow;
+      let w = 0, h = 0;
+      if (stacked) h = Math.round(clampN((Number(prefs.splitH) || 0.48) * innerHeight, SPLIT.minPaneH, innerHeight - SPLIT.minViewH));
+      else if (on) w = Math.round(clampN((Number(prefs.splitW) || 0.36) * innerWidth, SPLIT.minPane, innerWidth - SPLIT.minView));
+      root.style.setProperty("--split-w", `${w}px`);
+      root.style.setProperty("--split-h", `${h}px`);
+      const was = splitOn();
+      root.classList.toggle("split-view", on);
+      root.classList.toggle("split-stacked", stacked);
+      splitBar.setAttribute("aria-orientation", stacked ? "horizontal" : "vertical");
+      splitBar.setAttribute("aria-valuenow", String(Math.round(100 * (stacked ? h / innerHeight : w / innerWidth))));
+      return was !== on;
+    }
+    // the windows are laid out again whenever the split itself comes or goes
+    function setSplit(on) {
+      setPref("splitView", !!on);
+      if (!applySplit()) return;
+      syncDockClear(); markDockShared(); windowsChanged();
+    }
+    const moveSplit = (clientX, clientY) => {
+      if (document.documentElement.classList.contains("split-stacked")) prefs.splitH = clampN((innerHeight - clientY) / innerHeight, 0.05, 0.95);
+      else prefs.splitW = clampN((innerWidth - clientX) / innerWidth, 0.05, 0.95);
+      applySplit();
+    };
+    splitBar.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      try { splitBar.setPointerCapture(e.pointerId); } catch { /* synthetic pointers throw */ }
+      splitBar.classList.add("dragging");
+      const move = (ev) => moveSplit(ev.clientX, ev.clientY);
+      const up = () => {
+        splitBar.classList.remove("dragging");
+        splitBar.removeEventListener("pointermove", move);
+        splitBar.removeEventListener("pointerup", up);
+        splitBar.removeEventListener("pointercancel", up);
+        savePrefs(); syncDockClear(); markDockShared();
+      };
+      splitBar.addEventListener("pointermove", move);
+      splitBar.addEventListener("pointerup", up);
+      splitBar.addEventListener("pointercancel", up);
+    });
+    splitBar.addEventListener("dblclick", () => {
+      prefs.splitW = PREFS_DEFAULTS.splitW; prefs.splitH = PREFS_DEFAULTS.splitH;
+      savePrefs(); applySplit();
+    });
+    // the arrow keys move it too, a step at a time
+    splitBar.addEventListener("keydown", (e) => {
+      const stacked = document.documentElement.classList.contains("split-stacked");
+      const step = { ArrowLeft: stacked ? 0 : 1, ArrowRight: stacked ? 0 : -1, ArrowUp: stacked ? 1 : 0, ArrowDown: stacked ? -1 : 0 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const k = stacked ? "splitH" : "splitW";
+      prefs[k] = clampN((Number(prefs[k]) || 0.4) + step * 0.02, 0.05, 0.95);
+      savePrefs(); applySplit();
+    });
+    addEventListener("resize", applySplit);
+    applySplit();
+    $("set-split-view").addEventListener("change", (e) => setSplit(e.target.checked));
     $("set-starter-cube").addEventListener("change", (e) => setPref("starterCube", e.target.checked));
     // Turning it back on tidies up at once, rather than at the next window move.
     $("set-move-for-windows").addEventListener("change", (e) => {
@@ -12364,6 +12812,7 @@
       }).catch(() => {});
     }
     $("set-ar-cube").addEventListener("change", (e) => { setPref("arCube", e.target.checked); applyChromePrefs(); });
+    $("set-keep-material").addEventListener("change", (e) => setPref("keepMaterial", e.target.checked));
     // Kernel: shown where SMLib ships, the desktop alpha (natively) and the
     // website (as WebAssembly), not in the standard desktop build. "js" is the
     // engine switch (JS kernel only); the other two pick the kernel the split
@@ -12388,11 +12837,15 @@
     }
     // a hard refresh without the keys (OrcaSlicer's tab has none); the model
     // survives through the autosave, so it is flushed first
-    // The model rides across in sessionStorage (this tab only): a plain load
-    // opens on the starter, and the autosave is only offered after a crash.
+    // The model rides across in sessionStorage (this tab only), the same way
+    // it does on the browser's own refresh (reloadCarry): a new visit opens on
+    // the starter, and the autosave is only offered after a crash.
     $("set-reload").addEventListener("click", async () => {
       try { await saveSnapshot(); } catch { /* the autosave keeps the last good copy */ }
-      try { sessionStorage.setItem("brepcode-reload-carry", JSON.stringify({ code: code.value, name: modelName || "" })); } catch { /* private mode */ }
+      try {
+        sessionStorage.setItem("brepcode-reload-carry", JSON.stringify({ code: code.value, name: modelName || "" }));
+        carryWritten = true;         // pagehide must not replace it with a refresh-only one
+      } catch { /* private mode */ }
       window.__brepFreshReload(document.querySelector('meta[name="brepcode-build"]')?.content);
     });
     $("set-tidy").addEventListener("click", () => {
@@ -12467,7 +12920,7 @@ ${c.after}`;
     }
 
     $("set-reset").addEventListener("click", () => {
-      Object.assign(prefs, PREFS_DEFAULTS); savePrefs(); applyOrbitPref(); applyChromePrefs(); applyLangPref(); syncSettingsUI(); rehomeWindows();
+      Object.assign(prefs, PREFS_DEFAULTS); savePrefs(); applyOrbitPref(); applyChromePrefs(); applyLangPref(); syncSettingsUI(); applySplit(); rehomeWindows();
       toast("Settings are back to how they ship.");
     });
     syncSettingsUI();
@@ -12720,7 +13173,7 @@ ${c.after}`;
     function paramsEmptyState() {
       const d = document.createElement("div");
       d.id = "params-empty";
-      d.innerHTML = "Nothing to turn yet — this model's numbers are written straight "
+      d.innerHTML = "Nothing to turn yet: this model's numbers are written straight "
         + "into its shapes.<br><br>Give one a <b>name</b> at the top of the code and it "
         + "appears here as a slider:<br><br>"
         + "<code>const WIDTH = 40;</code><br><code>cube([WIDTH, 30, 12])</code>";
@@ -12732,17 +13185,36 @@ ${c.after}`;
         ask.id = "params-ask";
         ask.style.cssText = "margin-top:14px; font-size:12px; padding:4px 11px";
         ask.textContent = "Add parameters for me";
-        ask.addEventListener("click", () => {
+        // Rewriting code is a job for a real AI. The built-in helper only
+        // knows the catalog: sent this request, it offered a tester a
+        // spinning top and a flexi name. So with nothing connected the button
+        // says what it needs and offers the ways to connect, and sends nothing.
+        const canRewrite = () => aiConnected() || chatLink.on() || (aiProvider.value === "builtin" && premiumOn());
+        ask.addEventListener("click", async () => {
           toggleCard(chatCard, chatBtn, true);
-          ensureChat();
+          await ensureChat();
+          if (!canRewrite()) {
+            offerConnectAI("Adding parameters means rewriting this model's code, and that needs an AI connected. "
+              + "The built-in helper can't do it. Pick one and I will set it up, then press “Add parameters for me” again:");
+            return;
+          }
           const inp = $("chat-input");
-          inp.value = "Rewrite this model so every size that could reasonably be adjusted is a "
+          // "Ask the AI:" sends it past the catalog-first answer, which reads
+          // "named" and "top" as things to look up
+          inp.value = "Ask the AI: rewrite this model so every size that could reasonably be adjusted is a "
             + "named constant at the top, with the geometry using the names. Keep the shape "
-            + "exactly as it is — same dimensions, same features, nothing added or removed.";
+            + "exactly as it is: same dimensions, same features, nothing added or removed.";
           sendChat();
         });
         d.appendChild(document.createElement("br"));
         d.appendChild(ask);
+        const needs = document.createElement("div");
+        needs.id = "params-ask-note";
+        needs.className = "note";
+        needs.style.cssText = "margin-top:6px";
+        needs.textContent = canRewrite() ? "Your AI rewrites the code with names. The shape stays the same."
+          : "Needs AI connected. Press it to see the ways to connect.";
+        d.appendChild(needs);
       }
       return d;
     }
@@ -13404,7 +13876,11 @@ ${c.after}`;
       input.setSelectionRange(input.value.length, input.value.length);
 
       const lock = (keep) => {
-        if (keep) { modelName = input.value.trim().slice(0, 60); ownName(modelName); }
+        if (keep) {
+          const was = modelName;
+          modelName = input.value.trim().slice(0, 60); ownName(modelName);
+          try { renameProject(was, modelName); } catch { /* the history is set up further down */ }
+        }
         const span = document.createElement("span");
         span.className = "sub";
         span.id = "model-name";
@@ -13684,15 +14160,40 @@ ${c.after}`;
     //
     // Ignored entirely when the name is not one of the nine, with the list — an
     // unrecognised filament must never resolve to a near neighbour.
+    // A Shine lab look for the WHOLE model, named in code. Resolves true when the name was a look.
+    //   // shine: galaxy        a line anywhere in the code, the same way // filament: works
+    //   shine("galaxy")          the same thing as a call
+    // (one part: shine("galaxy", part), which is finish("shine:galaxy", part))
+    function nameShineLook(want) {
+      return getShine().then((S) => {
+        const look = S.lookNamed(want);
+        if (!look) return false;
+        if (mat.filament === "shine-lab" && mat.shineLook === look.id) return true;
+        mat.filament = "shine-lab";
+        mat.shineLook = look.id;
+        mat.filamentChosen = false;      // named in code, not picked by hand
+        restoreUserLook();
+        applyShineRig();
+        $("mat-filament").value = "shine-lab";
+        applySpoolFx();
+        applyMaterial();
+        saveMat();
+        return true;
+      }).catch(() => false);
+    }
+    const shineMiss = (what, F) => getShine().then((S) => {
+      hint.innerHTML = `<b>${what}</b>: no such spool or Shine lab look. Spools: ${F.spoolNames().join(", ")}. `
+        + `Looks: ${S.lookNames().join(", ")}.`;
+    }).catch(() => {});
     function applyFilamentDirective(src) {
-      const m = /(?:^|\n)\s*(?:\/\/|#)\s*filament\s*:\s*([^\n\r]+)/i.exec(src || "");
+      const m = /(?:^|\n)\s*(?:\/\/|#)\s*(filament|shine)\s*:\s*([^\n\r]+)/i.exec(src || "");
       if (!m) return;
-      const want = m[1].trim().replace(/[;,.]+$/, "");
+      const want = m[2].trim().replace(/[;,.]+$/, "");
+      const lookOnly = m[1].toLowerCase() === "shine";
       const go = (F) => {
-        const sp = F.findSpool(want);
+        const sp = lookOnly ? null : F.findSpool(want);
         if (!sp) {
-          hint.innerHTML = `<b>// filament: ${esc(want)}</b> — no such spool. `
-            + `Try one of: ${F.spoolNames().join(", ")}.`;
+          nameShineLook(want).then((ok) => { if (!ok) shineMiss(`// ${m[1].toLowerCase()}: ${esc(want)}`, F); });
           return;
         }
         if (mat.filament === sp.id) return;
@@ -13722,10 +14223,9 @@ ${c.after}`;
       const set = (F) => {
         const sp = F.findSpool(name);
         if (!sp) {
-          // Loud, and with the list — a silently ignored filament() is how you
-          // end up demoing the wrong colour to the people who make it.
-          hint.innerHTML = `<b>filament(${esc(JSON.stringify(name))})</b> — no such spool. `
-            + `Try one of: ${F.spoolNames().join(", ")}.`;
+          // Not a spool: a Shine lab look. Else loud, and with the lists — a silently ignored
+          // filament() is how you end up demoing the wrong colour to the people who make it.
+          nameShineLook(name).then((ok) => { if (!ok) shineMiss(`filament(${esc(JSON.stringify(name))})`, F); });
           return;
         }
         if (mat.filament === sp.id) return;          // already there, no churn
@@ -13741,6 +14241,17 @@ ${c.after}`;
       // the build does not wait on it and nothing re-runs.
         if (FIL) set(FIL); else loadSpools().then((F) => F && set(F));
         return shape;
+      },
+      // shine("galaxy")             the whole model in a Shine lab look (viewer/shinelab.js)
+      // shine("galaxy", part)       only that part, in its own colour
+      //
+      // The look for a part rides on the node as a finish ("shine:galaxy"), so it reaches each piece the
+      // way any finish() does, survives a rebuild and travels in the parts list. Viewer-only, like
+      // filament(): the geometry and every export are the same whichever look is named.
+      shine: (name, ...shapes) => {
+        if (shapes.length) return vocab.finish(`shine:${String(name ?? "").trim()}`, ...shapes);
+        loadSpools().then((F) => nameShineLook(name).then((ok) => { if (!ok && F) shineMiss(`shine(${esc(JSON.stringify(name))})`, F); }));
+        return undefined;
       },
     });
 
@@ -14242,6 +14753,7 @@ ${joined}${SITE_TAIL}`), joined);
     let modelIsImport = false;   // imported meshes: drag orbits instead of manipulating
     let lastFeatures = [];   // the kernel feature history from that build
     let designUI = null;     // Design mode's shell (design-shell.js), once it is up
+    let tinkerUI = null;     // Tinker mode's shell (tinker.js), once it is up
 
     // featureId -> { kind, start, end, codes, exact?, pattern?, name? }.
     //
@@ -14491,6 +15003,10 @@ ${joined}${SITE_TAIL}`), joined);
       // during the pre-build yield below, so a build that never returns can
       // no longer eat the code that started it.
       saveSnapshot().catch(() => { /* recovery is best-effort by design */ });
+      // ...and the copy a refresh of this tab brings back (reloadCarry). Kept
+      // current here rather than left to the page's last moments: a browser
+      // does not promise those run before the next page starts reading.
+      stashForReload();
       // Any build at all retires a held one — whether it was pressed, or the
       // user edited the code and moved on. A Build button offering to build
       // something that is no longer in the editor is worse than no button.
@@ -14502,7 +15018,9 @@ ${joined}${SITE_TAIL}`), joined);
       refreshParams();
       const typed = code.value.trim();
       applyFilamentDirective(typed);
-      if (!typed) {
+      // a Tinker plate with nothing solid on it yet: only its comment lines
+      const emptyPlate = typed.includes("\n// tinker: ") && !typed.split("\n").some((l) => l.trim() && !l.trim().startsWith("//"));
+      if (!typed || emptyPlate) {
         // A cleared editor must not leave a ghost model with a stale click-map —
         // nor a preview of an import the code no longer mentions.
         token++;
@@ -14520,8 +15038,11 @@ ${joined}${SITE_TAIL}`), joined);
         clearNegatives();
         seatGrid();
         updateDims();
-        setStatus("", "Type a model to begin.");
+        setStatus("", emptyPlate ? "An empty plate." : "Type a model to begin.");
         fixnote.textContent = ""; fixnote.title = "";
+        // Tinker is waiting to hear the plate is clear (its own empty plate, or an
+        // undo all the way back to an empty editor)
+        if (emptyPlate || tinkerUI?.isActive()) fireBuilt(true);
         return;
       }
 
@@ -15035,7 +15556,90 @@ ${joined}${SITE_TAIL}`), joined);
       undoBtn.disabled = hist.i <= 0;
       redoBtn.disabled = hist.i >= hist.stack.length - 1;
     }
+    // ---- projects ---------------------------------------------------------
+    // A wholly new design made in the chat is a new PROJECT: it gets its own
+    // name, and (unless Settings says to keep it) starts in plain material
+    // rather than the filament the last model happened to be shown in. The
+    // history remembers which project each step belongs to, so Back across
+    // that line puts the previous project's name and filament back with its
+    // code. Kept beside the stack by the step's text (the stack itself stays a
+    // list of strings; everything else reads it that way).
+    const projectOf = new Map();
+    const projectNow = () => ({ name: modelName, filament: mat.filament || "opaque", chosen: !!mat.filamentChosen });
+    function noteProject(text = code.value) {
+      projectOf.delete(text);
+      projectOf.set(text, projectNow());
+      if (projectOf.size > 400) projectOf.delete(projectOf.keys().next().value);
+    }
+    // A name typed by hand is the name of the project: every step of it takes it.
+    function renameProject(was, now) {
+      for (const p of projectOf.values()) if (p.name === was) p.name = now;
+      noteProject();
+    }
+    // Back or Forward landed on a step: its project's name and filament with it.
+    function restoreProject() {
+      const p = projectOf.get(code.value);
+      if (!p) return;
+      if (p.name !== modelName) {
+        modelName = p.name;
+        try { localStorage.setItem("brepcode-modelname", modelName); } catch { /* private mode */ }
+        paintName();
+      }
+      const want = p.filament || "opaque";
+      if (want === (mat.filament || "opaque")) return;
+      if (want === "opaque") { resetLook("quiet"); return; }
+      const put = (F) => {
+        const sp = F?.findSpool?.(want);
+        if (!sp) return;
+        mat.filament = sp.id; mat.filamentChosen = p.chosen; mat.color = sp.base;
+        applySpoolLook(sp); applySpoolFx(); applyMaterial(); saveMat();
+      };
+      if (FIL) put(FIL); else loadSpools().then(put);
+    }
+    // A name for a new design: its own first comment line when the code has
+    // one ("// Planetary gear fidget toy"), else the request without its
+    // opening words ("make me a ...").
+    function projectNameFor(src, request) {
+      const skip = /^(made in|from the brepcode|filament|notes|tinker|units?|all (sizes|dimensions)|parameters?|sizes?|dimensions?|params?)\b/i;
+      for (const line of String(src || "").split("\n").slice(0, 6)) {
+        const m = /^\s*\/\/\s*(.+?)\s*$/.exec(line);
+        if (!m) { if (line.trim()) break; continue; }
+        const t = m[1].replace(/[.:;]+$/, "").replace(/\s+/g, " ");
+        if (t.length >= 3 && t.length <= 60 && !skip.test(t) && /[a-z]/i.test(t) && !/[=;(){}]/.test(t)) return t;
+      }
+      let t = String(request || "").replace(/\s+/g, " ").trim()
+        .replace(/^(please\s+)?((can|could|would) you\s+)?(please\s+)?(make|design|build|create|draw|model|generate|give|print|i want|i need|i'd like|i would like|let's make|lets make)(\s+(me|us))?(\s+(a|an|the|some))?\s+/i, "")
+        .replace(/^(a|an|the|some)\s+/i, "").replace(/[.!?]+$/, "");
+      if (t.length > 44) t = t.slice(0, 44).replace(/\s+\S*$/, "");
+      return t ? t[0].toUpperCase() + t.slice(1) : "";
+    }
+    // Starting one. `pendingProject` waits for the build that works (a first
+    // attempt that fails and is repaired is still the same new project).
+    let pendingProject = null;
+    function beginNewProject(request) {
+      noteProject();                                   // the model being left, under its own name
+      pendingProject = { request, from: modelName };
+      // plain, solid material unless they asked to keep theirs; the new code can
+      // still name a filament of its own, which is applied when it builds
+      if (!prefs.keepMaterial && lookOverridesDesign()) resetLook("quiet");
+    }
+    function nameNewProject(src) {
+      if (!pendingProject) return;
+      const nm = projectNameFor(src, pendingProject.request);
+      pendingProject = null;
+      if (nm) {
+        modelName = nm.slice(0, 60);
+        try { localStorage.setItem("brepcode-modelname", modelName); } catch { /* private mode */ }
+        ownName(modelName);
+        paintName();
+      }
+      noteProject();                                   // this step, and the ones after it, are the new project's
+    }
+    window.brepscript = window.brepscript || {};
+    window.brepscript.project = () => ({ ...projectNow(), pending: !!pendingProject });
+
     function pushHistory(v = code.value) {
+      if (!restoring && hist.stack[hist.i] !== v) noteProject(v);
       if (restoring || hist.stack[hist.i] === v) return;
       hist.stack = hist.stack.slice(0, hist.i + 1);
       hist.stack.push(v);
@@ -15050,6 +15654,7 @@ ${joined}${SITE_TAIL}`), joined);
       restoring = true;
       code.value = hist.stack[next];
       restoring = false;
+      restoreProject();
       updateHistButtons();
       closeComplete();
       updateHint();
@@ -15101,7 +15706,7 @@ ${joined}${SITE_TAIL}`), joined);
         : "Build cancelled. The code is unchanged; press ▶ Build or edit it to start again.";
       return true;
     }
-    $("build-cancel").addEventListener("click", cancelBuildAndRevert);
+    $("build-cancel").addEventListener("click", () => { if (!cancelMeshJobs()) cancelBuildAndRevert(); });
     // Esc reaches it without hunting for the X, but must not steal Escape from
     // someone typing in the editor or a dialog.
     addEventListener("keydown", (e) => {
@@ -15123,6 +15728,7 @@ ${joined}${SITE_TAIL}`), joined);
       restoring = true;
       code.value = hist.stack[i];
       restoring = false;
+      restoreProject();
       updateHistButtons();
       closeComplete(); updateHint(); buildFromHistory();
       if (histCard.classList.contains("open")) renderHistory();
@@ -16720,8 +17326,8 @@ ${joined}${SITE_TAIL}`), joined);
       if (pendingSimplify) {
         const p = pendingSimplify;
         hint.innerHTML = `<b>${name}</b> needs a solid to cut, and ${esc(p.fileName)} is still a `
-          + `view-only preview — at ${(p.totalTris / 1000).toFixed(0)}k triangles it is too dense for the `
-          + `modelling kernel to turn into one. Simplify it and every edit tool works on it: `;
+          + `preview: ${(p.totalTris / 1000).toFixed(0)}k triangles to look at, more than the modelling kernel `
+          + `can turn into a solid. Simplify makes a lighter copy that is one, and every edit tool works on that: `;
         offerSimplify(hint, p.fileName, p.objects, p.partColours, p.off, p.totalTris);
         return;
       }
@@ -17333,7 +17939,7 @@ ${joined}${SITE_TAIL}`), joined);
           + `work a few millimetres further along.`;
         return;
       }
-      shaveUndo.push({ kind: "shave", mesh, positions: P.slice(0) });
+      shaveUndo.push({ kind: "shave", mesh, positions: P.slice(0), colours: mesh.geometry.attributes.color?.array.slice(0) || null });
       if (shaveUndo.length > 20) shaveUndo.shift();
       applyShaved(mesh, res.positions);
       shaveTopoFor = null;                       // the mesh changed; topology is stale
@@ -17349,8 +17955,20 @@ ${joined}${SITE_TAIL}`), joined);
         + `then Export to save the STL.`;
     }
 
-    function applyShaved(mesh, positions) {
+    function applyShaved(mesh, positions, colours = null) {
       const g = mesh.geometry;
+      // A painted part carries a colour per corner, and the cut changes how
+      // many corners there are: every triangle that survives keeps its
+      // colour, a new cap takes the part's own. (An undo hands back the
+      // colours it saved.)
+      if (g.attributes.color) {
+        const c = new THREE.Color(mesh.userData.partColour || "#9fb4d6");
+        const col = colours?.length === positions.length ? colours
+          : remapTriColours(g.attributes.position.array, g.attributes.color.array, positions, [c.r, c.g, c.b]);
+        g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+        delete mesh.userData.triState;            // counted the old triangles
+      }
+      dropPreviewLight();                         // the lighter copy was of the old shape
       g.setAttribute("position", new THREE.BufferAttribute(positions, 3));
       g.deleteAttribute("normal");
       g.computeVertexNormals();
@@ -17363,9 +17981,10 @@ ${joined}${SITE_TAIL}`), joined);
     // uses what is on screen rather than what was imported.
     function syncPendingSimplify() {
       if (!pendingSimplify) return;
-      const parts = previewGroup.children.filter((m) => m.isMesh && m.geometry?.attributes?.position);
+      const parts = previewParts();
       if (!parts.length) return;
-      pendingSimplify.objects = parts.map((m) => ({ positions: m.geometry.attributes.position.array }));
+      pendingSimplify.objects = parts.map((m) => ({ positions: m.geometry.attributes.position.array, paint: m.userData.paint || undefined }));
+      pendingSimplify.partColours = parts.map((m) => m.userData.partColour || `#${m.material?.color?.getHexString?.() || "9fb4d6"}`);
       // The offer was written with the ORIGINAL count on it; keep the sentence
       // honest as triangles come off.
       pendingSimplify.totalTris = parts.reduce((n, m) => n + m.geometry.attributes.position.count / 3, 0);
@@ -17374,8 +17993,8 @@ ${joined}${SITE_TAIL}`), joined);
       pendingSimplify.off = [0, 0, 0];
       const t = pendingSimplify.totalTris;
       if (buildBarNote && !buildBar.hidden) {
-        buildBarNote.innerHTML = `<b>${esc(pendingSimplify.fileName)}</b> — ${(t / 1000).toFixed(0)}k `
-          + `triangles is too dense to build as a solid. Simplify it to drill, cut and boolean it.`;
+        buildBarNote.innerHTML = `<b>${esc(pendingSimplify.fileName)}</b> is a preview: ${(t / 1000).toFixed(0)}k triangles, `
+          + `too many to build as a solid. Simplify makes a lighter copy you can drill, cut and boolean.`;
       }
     }
 
@@ -17383,7 +18002,7 @@ ${joined}${SITE_TAIL}`), joined);
       const last = shaveUndo.pop();
       if (!last) return false;
       if (last.kind === "simplify") return restoreSimplify(last);
-      applyShaved(last.mesh, last.positions);
+      applyShaved(last.mesh, last.positions, last.colours);
       shaveTopoFor = null;
       syncPendingSimplify();
       const left = shaveUndo.filter((u) => u.kind === "shave").length;
@@ -17406,13 +18025,27 @@ ${joined}${SITE_TAIL}`), joined);
     // copy did.
     function snapshotPreview() {
       if (!pendingSimplify) return null;
-      const parts = previewGroup.children.filter((m) => m.isMesh && m.geometry?.attributes?.position);
+      const parts = previewParts();
       if (!parts.length) return null;
       return {
         kind: "simplify",
         fileName: pendingSimplify.fileName,
-        objects: parts.map((m) => ({ positions: m.geometry.attributes.position.array.slice(0) })),
-        partColours: parts.map((m) => `#${m.material?.color?.getHexString?.() || "9fb4d6"}`),
+        // (the paint rides along as it is: nothing changes it once the preview is down)
+        objects: parts.map((m) => ({ positions: m.geometry.attributes.position.array.slice(0), paint: m.userData.paint || undefined })),
+        partColours: parts.map((m) => m.userData.partColour || `#${m.material?.color?.getHexString?.() || "9fb4d6"}`),
+        // The picture as it stands (normals, which triangles are painted what,
+        // the paint skin), so putting a dense preview back does not work all
+        // of it out again with the page stopped. Where a shave has changed
+        // the triangles since, the stale parts are simply left out.
+        prep: { parts: parts.map((m) => {
+          const n = m.geometry.attributes.normal?.array, count = m.geometry.attributes.position.count;
+          const sk = previewGroup.children.find((c) => c.userData.skinOf === m)?.userData.skin;
+          return {
+            normals: n?.length === count * 3 ? n : null,
+            triState: m.userData.triState?.length === count / 3 ? m.userData.triState : null,
+            skin: sk || null,
+          };
+        }) },
         off: [0, 0, 0],       // what is on screen is already positioned
         totalTris: parts.reduce((n, m) => n + m.geometry.attributes.position.count / 3, 0),
         code: code.value,
@@ -17439,7 +18072,7 @@ ${joined}${SITE_TAIL}`), joined);
       pushHistory();                     // the revert is a step in History too
       updateHint?.();
       SIMPLIFY_TARGET = snap.target;
-      showMeshPreview(snap.objects, snap.partColours, snap.off);
+      showMeshPreview(snap.objects, snap.partColours, snap.off, snap.prep);
       shaveTopoFor = null;               // different mesh object; topology is stale
       hint.innerHTML = `↩︎ Put <b>${esc(snap.fileName)}</b> back the way it was — `
         + `${(snap.totalTris / 1000).toFixed(0)}k triangles, every shave still on it. `
@@ -17469,14 +18102,18 @@ ${joined}${SITE_TAIL}`), joined);
     }
 
     function scalePreview(factor) {
-      const parts = previewGroup.children.filter((m) => m.isMesh && m.geometry?.attributes?.position);
+      const parts = previewParts();
       if (!parts.length) return false;
-      for (const m of parts) {
+      dropPreviewLight();
+      // the parts, the paint skins lying on them, and the paint each part keeps for Simplify
+      for (const m of previewGroup.children.filter((c) => c.isMesh && c.geometry?.attributes?.position)) {
         const a = m.geometry.attributes.position.array;
         for (let i = 0; i < a.length; i++) a[i] *= factor;
         m.geometry.attributes.position.needsUpdate = true;
         m.geometry.computeBoundingSphere();
         m.geometry.computeBoundingBox();
+        const pp = m.userData.paint?.positions;
+        if (pp) for (let i = 0; i < pp.length; i++) pp[i] *= factor;
       }
       seatGrid(); frameModel(); updateDims();
       syncPendingSimplify();
@@ -19326,6 +19963,7 @@ ${joined}${SITE_TAIL}`), joined);
       relief: () => import("./tools/relief.js"),
       meshfx: () => import("./tools/meshfx.js"),
       filamentpaint: () => import("./tools/filamentpaint.js"),
+      strengthlab: () => import("./tools/strengthlab.js").then((m) => (strengthMod = m)),
     };
     // World-space triangles of what is on screen, as one Float32Array of
     // x,y,z × 3 per triangle (the same meshes the colour 3MF export reads).
@@ -19336,12 +19974,46 @@ ${joined}${SITE_TAIL}`), joined);
       }
       return new Float32Array(out);
     }
+    function labParts() {
+      const by = new Map();
+      for (const m of modelGroup.children) {
+        const pos = m.geometry?.attributes?.position;
+        if (!pos || !m.visible) continue;
+        const inst = asm.active && m.userData.asm !== undefined ? asm.instances[m.userData.asm] : null;
+        const name = inst?.name || safeModelName() || "model";
+        let p = by.get(name);
+        // what the part is, as the code tagged it (assembly tags:, note:, a gear() inside): a gear's axis moves with its copy
+        let gear = null;
+        if (!p && inst?.spec?.gear && inst.world) { const W = new THREE.Matrix4().fromArray(inst.world), G = inst.spec.gear; gear = { ...G, at: new THREE.Vector3(...G.at).applyMatrix4(W).toArray(), axis: new THREE.Vector3(...G.axis).transformDirection(W).toArray() }; }
+        if (!p) by.set(name, p = { name, tags: inst?.spec?.tags ?? [], note: inst?.spec?.note ?? null, gear, material: inst?.spec?.material ?? null, finish: inst?.spec?.finish ?? null, color: "#" + m.material.color.getHexString(), chunks: [], n: 0 });
+        const idx = m.geometry.index, n = idx ? idx.count : pos.count, out = new Float32Array(n * 3);
+        for (let i = 0; i < n; i++) { const v = idx ? idx.getX(i) : i; out[i * 3] = pos.getX(v); out[i * 3 + 1] = pos.getY(v); out[i * 3 + 2] = pos.getZ(v); }
+        p.chunks.push(out); p.n += out.length;
+      }
+      return [...by.values()].map(({ chunks, n, ...p }) => { const tris = new Float32Array(n); let o = 0; for (const c of chunks) { tris.set(c, o); o += c.length; } return { ...p, tris }; });
+    }
+    // Strength Lab's last result for get_state, without loading the tool to ask (it registers itself when it opens)
+    let strengthMod = null;
+    const strengthSummary = () => { try { return strengthMod?.summary() || null; } catch { return null; } };
     function labHost() {
       return {
         THREE,
         hasModel: () => lastSolids.length > 0,
         triangles: labTriangles,
         colorGroups: () => colorGroupsForExport(),
+        // the model part by part (an assembly's parts by name, else one), each with its triangles and what
+        // the code says it is made of: Strength Lab gives every part its own material
+        parts: () => labParts(),
+        // the model's dials (the same ones the Parameters card shows), and turning one: builds, then resolves
+        params: async () => { const P = await ensureParams(); return P.findParams(code.value).map((p) => ({ name: p.name, label: p.label, kind: p.kind, value: paramValueOf(p), min: p.min, max: p.max, step: p.step, unit: p.unit || null, choices: p.choices || null, group: p.group })); },
+        setParam: async (name, value) => {
+          const P = await ensureParams();
+          if (P.applyParam(code.value, name, value, null) === code.value) return { changed: false, ok: true };
+          const settled = buildSettled();
+          await setParam(name, value, null);
+          await settled;
+          return { changed: true, ok: status.className !== "err", text: statusText.textContent || "" };
+        },
         modelName: () => safeModelName(),
         plate: () => currentPlate(),
         getCode: () => code.value,
@@ -20510,6 +21182,7 @@ ${joined}${SITE_TAIL}`), joined);
     // reopen someone else's model instead of the user's own work.
     const HANDOFF_KEY = "brepcode-handoff";
     async function openHandoff() {
+      if (reloadCarry()?.overUrl) return false;
       if (!/[#&]open=handoff\b/.test(location.hash)) return false;
       let payload = null;
       try { payload = JSON.parse(sessionStorage.getItem(HANDOFF_KEY) || "null"); } catch { payload = null; }
@@ -20703,9 +21376,75 @@ ${joined}${SITE_TAIL}`), joined);
     // will replace whatever is on the plate, so nothing else should put
     // something there first.
     function urlCarriesModel() {
+      if (reloadCarry()?.overUrl) return false;   // a refresh of an edited link: the edits come back
+      return addressNamesModel();
+    }
+    function addressNamesModel() {
       return /[#&](m|s)=/.test(location.hash) || /[#&]open=handoff\b/.test(location.hash)
         || PRETTY_PATH.test(location.pathname);
     }
+
+    // The model on screen survives a reload of this tab: Settings > Reload
+    // BREPcode, the "updated" bar, and (since a tester lost an hour to F5) the
+    // browser's own refresh. It rides in sessionStorage, so it is this tab
+    // only: a new tab or a new visit still opens on the starter.
+    //
+    // The button writes its carry itself. Otherwise one is written at every
+    // rebuild and again as the page leaves (stashForReload), and that one is
+    // honoured only when this load IS a refresh, so walking from /app to /make
+    // in the same tab does not drag the old model along.
+    // (the key is spelled out where it is used: this is asked during boot,
+    // before a const down here would exist)
+    function loadWasRefresh() {
+      const kind = (w) => { try { return w.performance.getEntriesByType("navigation")[0]?.type; } catch { return ""; } };
+      if (kind(window) === "reload") return true;
+      // framed in the site's own page: refreshing that page is the refresh
+      return window.parent !== window && kind(window.parent) === "reload";
+    }
+    // Read once, at first ask. null when there is nothing to bring back.
+    function reloadCarry() {
+      if (window.__bcCarry !== undefined) return window.__bcCarry;
+      let c = null;
+      try {
+        c = JSON.parse(sessionStorage.getItem("brepcode-reload-carry") || "null");
+        sessionStorage.removeItem("brepcode-reload-carry");
+      } catch { c = null; }
+      if (!c?.code || typeof c.code !== "string") c = null;
+      else if (c.auto && !loadWasRefresh()) c = null;
+      // A link's own model normally wins over a carry. Not on a refresh of
+      // work that was edited after the link opened (or of a handoff, whose
+      // payload is spent): the address would put the unedited model back.
+      if (c) c.overUrl = !!(c.edited && addressNamesModel());
+      return (window.__bcCarry = c);
+    }
+    let carryWritten = false;        // the Reload button wrote its own
+    function stashForReload() {
+      if (carryWritten) return;
+      try {
+        reloadCarry();               // never write over one that has not been read yet
+        // not yet applied (the page is leaving again before boot finished,
+        // as the stale-build check does): pass the same one along
+        const waiting = window.__bcCarry && !window.__bcCarry.applied ? window.__bcCarry : null;
+        const src = waiting ? waiting.code : code.value;
+        // A cleared editor is not carried, and neither is what was there before.
+        // An imported mesh lives in memory, not in the code: the code alone
+        // would come back as a build error, so that model is not carried.
+        if (!src.trim() || /\bimportedMesh\s*\(/.test(src)) { sessionStorage.removeItem("brepcode-reload-carry"); return; }
+        sessionStorage.setItem("brepcode-reload-carry", JSON.stringify({
+          code: src,
+          name: waiting ? waiting.name : (modelName || ""),
+          // the fresh-copy reload navigates rather than refreshes: trusted like the button
+          auto: !window.__bcFreshening,
+          // (a fresh-copy reload on arrival has not opened the link's model yet)
+          edited: waiting ? !!waiting.edited : !window.__bcFreshening && src !== window.__bcUrlCode,
+        }));
+      } catch { /* private mode, or a quota: the autosave still has it */ }
+    }
+    // beforeunload runs before a desktop refresh starts. Phones often skip
+    // it, so pagehide and "tab hidden" cover those.
+    addEventListener("beforeunload", stashForReload);
+    addEventListener("pagehide", stashForReload);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") stashForReload(); });
 
     // A lazily loaded module that must not fail for want of a second try.
     //
@@ -20862,6 +21601,7 @@ ${joined}${SITE_TAIL}`), joined);
     }
 
     async function openSharedModel() {
+      if (reloadCarry()?.overUrl) return false;
       const shortName = /[#&]s=/.test(location.hash) || PRETTY_PATH.test(location.pathname);
       if (!/[#&]m=/.test(location.hash) && !shortName) return false;
       // off a QR code: fetch the camera viewer while the model builds
@@ -20922,6 +21662,7 @@ ${joined}${SITE_TAIL}`), joined);
         // first pass — the same ordering the .bcode drop-load depends on.
         await registerPackedMeshes(exp, meshes);
         code.value = source;
+        window.__bcUrlCode = source;     // so a refresh can tell edited from as-opened
         if (openedSlug) noteShort(openedSlug);
         // the owner opening their own link refreshes its preview picture (links
         // made before pictures existed get one this way), once it has built
@@ -20971,6 +21712,15 @@ ${joined}${SITE_TAIL}`), joined);
         $("landing-name").textContent = modelName || "A shared model";
         setStatus("busy", "…");
         await rebuild();
+        // A shared model with named sizes shows them: the Parameters window
+        // opens with the landing card (where there is room for both), so the
+        // sliders are the first thing to try, not something to go looking for.
+        try {
+          if (roomForHomes() && (await ensureParams()).findParams(code.value).length && !paramsCard.classList.contains("open")) {
+            toggleCard(paramsCard, paramsBtn, true);
+            refreshParams(true);
+          }
+        } catch { /* the model still opens without its sliders on show */ }
         // After the build, because the part's size is not known until it exists,
         // and after the card is open, because its height decides the framing.
         frameForLanding();
@@ -25391,6 +26141,33 @@ let SIMPLIFY_TARGET = 10000;
       return hostLocations().some((L) => /[?&](flatpack|flat-pack|origami)=1(&|$)/i.test(L.search) || /^#(flat-?pack|origami)$/i.test(L.hash)
         || (/(^|\/)(flat-?pack|origami)\/?(index\.html)?$/i.test(L.pathname) && !/(^|\/)m\/(flat-?pack|origami)\/?$/i.test(L.pathname)));
     }
+    // The flat pack's options card (viewer/flatpack.js): the few dials that
+    // matter for the shape on the plate, as buttons. It writes the model's own
+    // dials, so Params and the chat stay in step. Shown whenever a flat pack is
+    // placed; it takes itself down when something else is on the plate.
+    async function showFlatPackCard() {
+      try {
+        const [F, cat, P] = await Promise.all([import("./flatpack.js"), import("../src/catalog/index.js"), ensureParams()]);
+        const fam = cat.FAMILIES.find((f) => f.id === F.FAMILY_ID);
+        if (!fam) return;
+        F.showFlatPack({
+          family: fam,
+          read: () => (F.isFlatPackCode(code.value) ? Object.fromEntries(P.findParams(code.value).map((p) => [p.name, p.value])) : null),
+          set: (name, value) => setParam(name, value),
+          exportFile: () => $("export-btn").click(),
+          openParams: () => {
+            if (!paramsCard.classList.contains("open")) toggleCard(paramsCard, paramsBtn, true);
+            refreshParams(true);
+            // Params opens in the card's corner: the card steps aside
+            const fp = $("fp"), r = paramsCard.getBoundingClientRect();
+            if (fp && r.width && r.right + 8 + fp.offsetWidth < innerWidth) { fp.style.left = `${Math.round(r.right + 8)}px`; windowsChanged(); }
+          },
+          status: () => ({ kind: status.className, text: $("status-text")?.textContent || "" }),
+          windowsChanged: () => windowsChanged(),
+          cubeHTML: buildCubeHTML,
+        });
+      } catch { /* the Params dials are still there */ }
+    }
     async function openFlatPack({ fromAddress = false } = {}) {
       let F, cat, schema;
       const retry = "?b=" + encodeURIComponent(document.querySelector('meta[name="brepcode-build"]')?.content || Date.now());
@@ -25415,8 +26192,14 @@ let SIMPLIFY_TARGET = 10000;
       }
       const fam = cat.FAMILIES.find((f) => f.id === F.FAMILY_ID);
       if (!fam) return;
-      // sliders, not code: the Parameters card is the interface
+      // buttons and sliders, not code: the options card is the interface
+      quietEditor = true;
       if (modeSwitch.mode !== "code") modeSwitch.setMode("code");
+      if (!F.isFlatPackCode(code.value)) {
+        modelName = "Flat pack";
+        try { localStorage.setItem("brepcode-modelname", modelName); } catch { /* private */ }
+        paintName();
+      }
       // a flat pack already on the plate keeps its dial settings
       let kept = null;
       if (F.isFlatPackCode(code.value)) {
@@ -25720,7 +26503,107 @@ let SIMPLIFY_TARGET = 10000;
     const dragGroup = new THREE.Group();
     scene.add(dragGroup);
 
+    // A LIGHTER COPY WHILE THE VIEW IS MOVING, only where it is needed.
+    //
+    // A dense preview is drawn in full: on a recent GPU 2 million triangles
+    // turn at the screen's own rate and there is nothing to fix. Where they
+    // do not (frames further than 45 ms apart, eight times running, while the
+    // view is being turned), the mesh worker makes a copy of about 300k
+    // triangles, and from then on THAT is what is drawn while the camera
+    // moves; a fifth of a second after it stops, the full preview is back.
+    // It is a picture only: the ruler, clicks, Shave, Scale, Simplify and
+    // every export keep reading the full mesh, which never left.
+    const previewLightGroup = new THREE.Group();
+    previewLightGroup.visible = false;
+    scene.add(previewLightGroup);
+    const LIGHT_MIN_TRIS = 600000, LIGHT_TARGET = 300000;
+    const previewLight = { state: "idle", stamp: 0, slow: 0, seen: 0, lastMove: -1e9, prevFrame: 0, showing: false, told: false };
+    const previewTriCount = () => previewParts().reduce((n, m) => n + m.geometry.attributes.position.count / 3, 0);
+    function dropPreviewLight() {
+      previewLight.stamp++;
+      previewLight.state = "idle";
+      previewLight.slow = 0;
+      previewLight.seen = 0;
+      previewLight.showing = false;
+      previewLightGroup.visible = false;
+      previewGroup.visible = true;
+      for (const c of [...previewLightGroup.children]) { c.geometry?.dispose?.(); c.material?.dispose?.(); previewLightGroup.remove(c); }
+    }
+    async function makePreviewLight() {
+      const L = previewLight;
+      if (L.state === "asking") return false;
+      const parts = previewParts();
+      const total = previewTriCount();
+      if (!parts.length || total < 1000) return false;
+      const stamp = ++L.stamp;
+      L.state = "asking";
+      try {
+        const made = [];
+        for (const m of parts) {
+          const pos = m.geometry.attributes.position.array;
+          const r = await meshJob("light", { positions: pos, triState: m.userData.triState || null,
+            target: Math.max(2000, Math.round(LIGHT_TARGET * (pos.length / 9) / total)) }, { quiet: true });
+          if (stamp !== L.stamp) return false;       // the preview changed while this was being made
+          made.push([m, r]);
+        }
+        for (const c of [...previewLightGroup.children]) { c.geometry?.dispose?.(); c.material?.dispose?.(); previewLightGroup.remove(c); }
+        for (const [m, r] of made) {
+          const g = new THREE.BufferGeometry();
+          g.setAttribute("position", new THREE.BufferAttribute(r.positions, 3));
+          g.setAttribute("normal", new THREE.BufferAttribute(r.normals, 3));
+          if (r.triState && m.userData.paint) g.setAttribute("color", new THREE.BufferAttribute(triColours(r.triState, paintPalette(m.userData.paint), m.userData.partColour), 3));
+          const mat = m.material.clone();
+          mat.vertexColors = !!g.attributes.color;
+          if (!mat.vertexColors) mat.color.set(m.userData.partColour || "#9fb4d6");
+          const mesh = new THREE.Mesh(g, mat);
+          mesh.raycast = () => {};                   // a picture: clicks go to the real preview
+          previewLightGroup.add(mesh);
+        }
+        L.state = "ready";
+        if (!L.told && pendingSimplify) {
+          L.told = true;
+          const note = document.createElement("div");
+          note.className = "note";
+          note.style.marginTop = "6px";
+          note.textContent = "Turning this many triangles was slow on this machine, so a lighter copy is drawn while the view moves. "
+            + "The full detail is back the moment it stops, and nothing about the model has changed.";
+          hint.appendChild(note);
+        }
+        wake();
+        return true;
+      } catch {
+        if (stamp === L.stamp) L.state = "off";      // no lighter copy to be had: the full preview is drawn, as before
+        return false;
+      }
+    }
+    previewLightTick = (now, moving) => {
+      const L = previewLight;
+      if (!previewGroup.children.length) return;
+      if (moving) L.lastMove = now;
+      const turning = now - L.lastMove < 200;
+      // two frames in three slower than 45 ms, over 24 frames of turning: this
+      // machine cannot turn the full mesh. (A count over a window, so one
+      // hiccup from something else on the computer does not set it off.)
+      if (L.state === "idle" && turning && now - L.prevFrame < 400) {
+        L.seen++;
+        if (now - L.prevFrame > 45) L.slow++;
+        if (L.seen >= 24) {
+          if (L.slow >= 16 && previewTriCount() >= LIGHT_MIN_TRIS) makePreviewLight();
+          L.seen = 0; L.slow = 0;
+        }
+      }
+      L.prevFrame = now;
+      const want = L.state === "ready" && turning;
+      if (want !== L.showing) {
+        L.showing = want;
+        previewLightGroup.visible = want;
+        previewGroup.visible = !want;
+      }
+      if (L.showing) wake(300);                      // keep drawing until the full preview is back
+    };
+
     function clearMeshPreview() {
+      dropPreviewLight();
       if (pendingSimplify) clearHeavyHold();   // the bar was offering THIS preview
       pendingSimplify = null;             // that preview is gone; so is its offer
       modelGroup.visible = true;          // the preview hid it; it comes back
@@ -25738,37 +26621,61 @@ let SIMPLIFY_TARGET = 10000;
     // triangles lying on the part: over the preview, and over the built
     // model for as long as the code is still what the import wrote. Move or
     // cut a part and the skin no longer fits it, so it is put away.
-    function paintDecal(o, offset) {
-      const P = o?.paint;
-      if (!P?.states?.length) return null;
-      const n = P.positions.length;
-      const pos = new Float32Array(n), col = new Float32Array(n);
-      for (let k = 0; k < n; k += 3) {
-        pos[k] = P.positions[k] + offset[0];
-        pos[k + 1] = P.positions[k + 1] + offset[1];
-        pos[k + 2] = P.positions[k + 2] + offset[2];
-      }
+    // state -> [r, g, b], in the colour space the vertex colours are drawn in:
+    // the extruder's own colour, or a stand-in where the file names none
+    function paintPalette(P) {
       const cache = new Map(), c = new THREE.Color();
-      for (let t = 0; t < P.states.length; t++) {
-        const s = P.states[t];
+      return (s) => {
         let rgb = cache.get(s);
         if (!rgb) {
           c.set(P.colors?.[s - 1] || ["#e63946", "#2a9d8f", "#f4a261", "#457b9d", "#8d5fd3"][(s - 1) % 5]);
           cache.set(s, rgb = [c.r, c.g, c.b]);
         }
+        return rgb;
+      };
+    }
+    // a colour per corner for a part: each triangle's painted state, or the
+    // part's own colour where it is not painted
+    function triColours(triState, rgbOf, partColour) {
+      const col = new Float32Array(triState.length * 9);
+      const c = new THREE.Color(partColour), b0 = c.r, b1 = c.g, b2 = c.b;
+      for (let t = 0, o = 0; t < triState.length; t++, o += 9) {
+        const s = triState[t];
+        let r = b0, g = b1, b = b2;
+        if (s) { const rgb = rgbOf(s); r = rgb[0]; g = rgb[1]; b = rgb[2]; }
+        col[o] = r; col[o + 1] = g; col[o + 2] = b; col[o + 3] = r; col[o + 4] = g; col[o + 5] = b; col[o + 6] = r; col[o + 7] = g; col[o + 8] = b;
+      }
+      return col;
+    }
+    // the pieces of paint finer than the part's own triangles, as a skin lying on it
+    // (skin: { positions, states, normals? }, already where the part sits)
+    function paintSkin(skin, rgbOf) {
+      const n = skin.states.length;
+      if (!n) return null;
+      const col = new Float32Array(n * 9);
+      for (let t = 0; t < n; t++) {
+        const rgb = rgbOf(skin.states[t]);
         for (let k = 0; k < 9; k += 3) { col[t * 9 + k] = rgb[0]; col[t * 9 + k + 1] = rgb[1]; col[t * 9 + k + 2] = rgb[2]; }
       }
       const g = new THREE.BufferGeometry();
-      g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+      g.setAttribute("position", new THREE.BufferAttribute(skin.positions, 3));
       g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-      g.computeVertexNormals();
+      if (skin.normals?.length === skin.positions.length) g.setAttribute("normal", new THREE.BufferAttribute(skin.normals, 3));
+      else g.computeVertexNormals();
       const mesh = new THREE.Mesh(g, new THREE.MeshStandardMaterial({
         vertexColors: true, roughness: 0.62, metalness: 0.03,
         polygonOffset: true, polygonOffsetFactor: -0.6, polygonOffsetUnits: -3,   // just in front of the part it lies on
       }));
       mesh.raycast = () => {};          // a skin: clicks go to the part under it
+      mesh.userData.paintSkin = true;   // ...and it is not a part: Shave, Scale, Simplify and undo skip it
+      mesh.userData.skin = { positions: skin.positions, states: skin.states };
       return mesh;
     }
+    // The parts of the preview on screen. NOT simply every mesh in the group:
+    // a paint skin is a mesh too, and counting it as a part is how a painted
+    // 2093k-triangle import was reported, simplified "from 4207k" and put
+    // back by undo as two parts on top of each other.
+    const previewParts = () => previewGroup.children.filter((m) => m.isMesh && !m.userData.paintSkin && m.geometry?.attributes?.position);
     // ...AND IT STAYS ON THROUGH EDITS. Each painted import keeps its skin
     // (importPaint, by the name importedMesh() is called with). After every
     // build the model's tree is walked for those imports and the moves each
@@ -26513,7 +27420,7 @@ let SIMPLIFY_TARGET = 10000;
       window.brepscriptWake?.();
     }
 
-    function showMeshPreview(objects, colours, offset) {
+    function showMeshPreview(objects, colours, offset, prep = null) {
       clearMeshPreview();
       // EMPTY the real model, don't just hide it. The picker raycasts
       // modelGroup.children directly and three.js does not skip invisible
@@ -26531,25 +27438,57 @@ let SIMPLIFY_TARGET = 10000;
       lastShape = null;
       modelGroup.visible = false;
       for (const c of [...paintGroup.children]) { c.geometry?.dispose?.(); c.material?.dispose?.(); paintGroup.remove(c); }
+      // `prep` (from the mesh worker's "read" job, for a dense file): the
+      // parts arrive already moved onto the plate, with their normals and the
+      // paint sorted, so nothing here walks millions of numbers. Without it
+      // (a lighter file, an undo) the same things are worked out on the spot.
+      const inPlace = !offset[0] && !offset[1] && !offset[2];
       objects.forEach((o, i) => {
         if (o.negative) return;          // a hole to cut, not a part to see
+        const ready = prep?.parts?.[i] || null;
         const g = new THREE.BufferGeometry();
-        const p = new Float32Array(o.positions.length);
-        for (let k = 0; k < p.length; k += 3) {
-          p[k] = o.positions[k] + offset[0];
-          p[k + 1] = o.positions[k + 1] + offset[1];
-          p[k + 2] = o.positions[k + 2] + offset[2];
+        let p = o.positions;
+        if (!(inPlace && p instanceof Float32Array)) {
+          p = new Float32Array(o.positions.length);
+          for (let k = 0; k < p.length; k += 3) {
+            p[k] = o.positions[k] + offset[0];
+            p[k + 1] = o.positions[k + 1] + offset[1];
+            p[k + 2] = o.positions[k + 2] + offset[2];
+          }
         }
         g.setAttribute("position", new THREE.BufferAttribute(p, 3));
-        g.computeVertexNormals();
+        if (ready?.normals?.length === p.length) g.setAttribute("normal", new THREE.BufferAttribute(ready.normals, 3));
+        else g.computeVertexNormals();
         g.computeBoundingSphere();
+        const partColour = colours[i] || "#9fb4d6";
+        // PAINT, where the file has it: a triangle painted whole is coloured
+        // in place (one mesh, one draw), and only the pieces of a triangle
+        // painted in part ride on top as a thin skin. Drawing all the paint
+        // as a second skin showed a 2-million-triangle bust as 4.2 million.
+        let paint = null, split = null;
+        if (o.paint?.states?.length) {
+          let pp = o.paint.positions;
+          if (!inPlace) {
+            pp = new Float32Array(pp.length);
+            for (let k = 0; k < pp.length; k += 3) { pp[k] = o.paint.positions[k] + offset[0]; pp[k + 1] = o.paint.positions[k + 1] + offset[1]; pp[k + 2] = o.paint.positions[k + 2] + offset[2]; }
+          }
+          paint = { positions: pp, states: o.paint.states, colors: o.paint.colors };
+          split = ready?.triState ? { triState: ready.triState, skin: ready.skin || null } : paintSplit(p, paint);
+        }
+        const rgbOf = paint ? paintPalette(paint) : null;
+        const whole = split ? split.triState.some((s) => s) : false;
+        if (whole) g.setAttribute("color", new THREE.BufferAttribute(triColours(split.triState, rgbOf, partColour), 3));
         const m = new THREE.MeshStandardMaterial({
-          color: new THREE.Color(colours[i] || "#9fb4d6"),
+          color: new THREE.Color(whole ? "#ffffff" : partColour), vertexColors: whole,
           roughness: 0.62, metalness: 0.03, flatShading: false,
         });
-        previewGroup.add(new THREE.Mesh(g, m));
-        const decal = paintDecal(o, offset);
-        if (decal) previewGroup.add(decal);
+        const mesh = new THREE.Mesh(g, m);
+        mesh.userData.partColour = partColour;
+        mesh.userData.paint = paint;                 // the part's paint, where the part now sits
+        if (whole) mesh.userData.triState = split.triState;
+        previewGroup.add(mesh);
+        const skin = split?.skin ? paintSkin(split.skin, rgbOf) : null;
+        if (skin) { skin.userData.skinOf = mesh; previewGroup.add(skin); }
       });
       previewGroup.updateMatrixWorld(true);
       seatGrid();
@@ -26693,26 +27632,40 @@ let SIMPLIFY_TARGET = 10000;
       line.style.marginTop = "6px";
       line.textContent = "checking the mesh…";
       el.appendChild(line);
+      const parts = objects.map((o) => o.positions).filter((p) => p?.length);
+      let total = 0;
+      for (const p of parts) total += p.length;
+      const weldAll = () => {
+        const coords = new Float32Array(total);
+        let at = 0;
+        for (const p of parts) { coords.set(p, at); at += p.length; }
+        return weldTriangles(coords);
+      };
+      const say = (stats, welded = null) => {
+        line.textContent = healthSummary(stats);
+        if (!stats.watertight) {
+          // Not a refusal — plenty of open meshes still slice and print. It
+          // is the KERNEL that will not sew them, and that is worth knowing
+          // before waiting for a build that cannot succeed.
+          line.textContent += " — the kernel needs a closed surface, so a solid build may fail";
+          line.style.color = "var(--warn, #e0a030)";
+          // The repair works from the geometry already in hand, so this path
+          // does not need the original file the way the failure path does.
+          // (welded only when Repair is actually pressed, if it is not to hand)
+          offerRepair(el, null, { mesh: welded || weldAll, name: fileName });
+        }
+      };
+      // A dense mesh is checked in the mesh worker: here, on the page, the
+      // same check froze the tab for 13 s on a 2-million-triangle import,
+      // starting just after its first picture appeared.
+      if (total / 9 > 60000) {
+        meshJob("health", { parts }, { quiet: true }).then((stats) => say(stats), () => line.remove());
+        return;
+      }
       setTimeout(() => {
         try {
-          let total = 0;
-          for (const o of objects) total += o.positions.length;
-          const coords = new Float32Array(total);
-          let at = 0;
-          for (const o of objects) { coords.set(o.positions, at); at += o.positions.length; }
-          const welded = weldTriangles(coords);
-          const stats = inspectMesh(welded);
-          line.textContent = healthSummary(stats);
-          if (!stats.watertight) {
-            // Not a refusal — plenty of open meshes still slice and print. It
-            // is the KERNEL that will not sew them, and that is worth knowing
-            // before waiting for a build that cannot succeed.
-            line.textContent += " — the kernel needs a closed surface, so a solid build may fail";
-            line.style.color = "var(--warn, #e0a030)";
-            // The repair works from the geometry already in hand, so this path
-            // does not need the original file the way the failure path does.
-            offerRepair(el, null, { mesh: welded, name: fileName });
-          }
+          const welded = weldAll();
+          say(inspectMesh(welded), welded);
         } catch {
           line.remove();               // a health note is never worth an error
         }
@@ -26736,7 +27689,21 @@ let SIMPLIFY_TARGET = 10000;
       async function runSimplify() {
         const target = +(simpTarget.value || SIMPLIFY_TARGET);
         for (const x of buttons) { x.disabled = true; x.textContent = "simplifying…"; }
-        setStatus("busy", `Decimating ${(totalTris / 1000).toFixed(0)}k → ~${(target / 1000).toFixed(0)}k triangles…`);
+        // What is on screen NOW, not what the file arrived with: a shave or a
+        // scale since then lives in the preview, and pendingSimplify follows it.
+        const live = pendingSimplify?.fileName === fileName ? pendingSimplify : null;
+        const src = live?.objects || objects;
+        const srcColours = live?.partColours || partColours;
+        const srcOff = live?.off || off;
+        const srcTris = src.reduce((n, o) => n + o.positions.length / 9, 0);
+        const fromK = `${(srcTris / 1000).toFixed(0)}k`, toK = `${(target / 1000).toFixed(0)}k`;
+        // Two waits, told apart: simplifying (in the mesh worker, so the view
+        // still turns and the X stops it) and then the kernel building the
+        // solid from what is left.
+        let phase = "simplify", stage = "decimating", tBuild = 0;
+        const STAGE = { decimating: "merging triangles", checking: "checking it is still closed", colours: "carrying the colours over" };
+        const saySimplify = (s) => setStatus("busy", `Simplifying ${fromK} triangles to about ${toK}: ${STAGE[stage] || stage}${s ? `, ${s}s` : ""}. You can still turn the model; X stops this.`);
+        saySimplify(0);
         await new Promise((r) => setTimeout(r, 30));
         // Decimation is under a second; it is the KERNEL that takes the time,
         // and how long depends steeply on how many triangles it is handed.
@@ -26745,18 +27712,22 @@ let SIMPLIFY_TARGET = 10000;
         const t0 = performance.now();
         const eta = buildEstimate(target);
         const tick = setInterval(() => {
-          const s = Math.round((performance.now() - t0) / 1000);
+          if (phase === "simplify") { saySimplify(Math.round((performance.now() - t0) / 1000)); return; }
+          const s = Math.round((performance.now() - tBuild) / 1000);
           if (s > 3) {
             // the estimate is an upper bound, not a countdown — a simple shape
             // routinely beats it several times over
             setStatus("busy", s < eta
-              ? `Building the solid — ${s}s, allow up to about ${eta}s. The preview stays until it lands.`
-              : `Building the solid — ${s}s. Past the ~${eta}s guide; complex shapes take longer.`);
+              ? `Building the solid: ${s}s, allow up to about ${eta}s. The preview stays until it lands.`
+              : `Building the solid: ${s}s. Past the ~${eta}s guide; complex shapes take longer.`);
           }
         }, 1000);
         try {
-          const S = await getSimplify();
-          const slim = await S.simplifyObjects(objects, target);
+          // In the mesh worker. Here on the page this was 5 s of frozen tab
+          // for a 2-million-triangle part before the build even started.
+          const slim = await meshJob("simplify", { objects: src, target },
+            { onProgress: (st) => { if (st !== stage) { stage = st; saySimplify(Math.round((performance.now() - t0) / 1000)); } } });
+          phase = "build"; tBuild = performance.now();
           const kept = slim.reduce((n, o) => n + o.positions.length / 9, 0);
           // The full-resolution triangles are dead weight from here on — a
           // Benchy's are 16MB of Float64 — and the sewing that follows runs on
@@ -26768,7 +27739,7 @@ let SIMPLIFY_TARGET = 10000;
           const back = snapshotPreview();
           setStatus("busy", `Building ${slim.length} simplified part${slim.length === 1 ? "" : "s"} (${Math.round(kept / 1000)}k triangles)…`);
           await new Promise((r) => setTimeout(r, 30));
-          await importObjectsAsParts(fileName, slim, partColours, off);
+          await importObjectsAsParts(fileName, slim, srcColours, srcOff);
           // ...and ONLY now drop the preview. Clearing it first left the
           // screen empty for however long the kernel took, which reads as a
           // crash rather than as work in progress.
@@ -26807,8 +27778,15 @@ let SIMPLIFY_TARGET = 10000;
             else setStatus("warn", `${fileName} came in as ${slim.length} separate parts, so it can't be rebuilt as one exact solid. Each part is an editable mesh.`);
           }
         } catch (e) {
-          for (const x of buttons) { x.disabled = false; x.textContent = "simplify failed — try again"; }
-          setStatus("err", `Simplify failed: ${String(e?.message || e).slice(0, 90)}`);
+          if (!e?.cancelled) {
+            for (const x of buttons) { x.disabled = false; x.textContent = "simplify failed — try again"; }
+            setStatus("err", `Simplify failed: ${String(e?.message || e).slice(0, 90)}`);
+          } else {
+            // stopped with the X: the buttons go back to what they offered
+            for (const x of buttons) { x.disabled = false; x.innerHTML = label; }
+            attachFidelity(buildNowBtn, simpTarget, label);
+            setStatus("ok", `Simplify stopped. ${fileName} is unchanged: still the preview, at ${fromK} triangles.`);
+          }
         } finally {
           clearInterval(tick);
         }
@@ -26830,8 +27808,8 @@ let SIMPLIFY_TARGET = 10000;
       // A hint line is easy to scroll past or overwrite; this is the one place
       // that always says what the model needs before it can be edited.
       buildBar.hidden = false;
-      buildBarNote.innerHTML = `<b>${esc(fileName)}</b> — ${(totalTris / 1000).toFixed(0)}k triangles is `
-        + `too dense to build as a solid. Simplify it to drill, cut and boolean it.`;
+      buildBarNote.innerHTML = `<b>${esc(fileName)}</b> is a preview: ${(totalTris / 1000).toFixed(0)}k triangles, `
+        + `too many to build as a solid. Simplify makes a lighter copy you can drill, cut and boolean.`;
       buildNowBtn.disabled = false;
       buildNowBtn.innerHTML = label;
       buildNowBtn.title = "Decimate the mesh and open it as an editable solid";
@@ -26845,35 +27823,35 @@ let SIMPLIFY_TARGET = 10000;
     // VIEW-ONLY preview — orbit it, measure it with the ruler, read its
     // colours — with the editor left untouched and the edit tools refusing
     // (they already refuse whenever a preview is up).
-    async function showViewOnlyPreview(file, buf, ext, triLabel) {
-      setStatus("busy", `Reading ${file.name} for a view-only preview…`);
+    // The file is read in the mesh worker (the page keeps answering, a
+    // progress line counts through it, and the X stops it), which hands the
+    // parts back already placed on the plate with the picture prepared.
+    async function showViewOnlyPreview(file, _buf, ext, triLabel) {
+      setStatus("busy", `Reading ${file.name} for a preview…`);
       await new Promise((r) => setTimeout(r, 30));
-      const inv = await getInventory();
-      let objects = [], colours = [];
-      if (ext === "3mf") {
-        objects = await inv.parse3MFObjects(buf);
-        colours = await inv.parse3MFPartColours(buf).catch(() => []);
-      } else {
-        objects = [{ positions: await inv.parseModelFile(file.name, buf) }];
+      let res;
+      try {
+        res = await meshJob("read", { file, name: file.name, ext, prepAbove: 0 }, { onProgress: meshReadProgress(file.name) });
+      } catch (e) {
+        if (e?.cancelled) { setStatus("ok", `Stopped reading ${file.name}. Nothing was changed.`); return; }
+        throw e;
       }
+      const objects = res.objects || [], colours = res.colours || [];
       if (!objects.length || !objects.some((o) => o.positions?.length)) {
         throw new Error("no geometry found in that file");
       }
-      let mnx = Infinity, mny = Infinity, mnz = Infinity, mxx = -Infinity, mxy = -Infinity;
-      for (const o of objects) {
-        const p = o.positions;
-        for (let i = 0; i < p.length; i += 3) {
-          if (p[i] < mnx) mnx = p[i]; if (p[i] > mxx) mxx = p[i];
-          if (p[i + 1] < mny) mny = p[i + 1]; if (p[i + 1] > mxy) mxy = p[i + 1];
-          if (p[i + 2] < mnz) mnz = p[i + 2];
-        }
-      }
-      const off = [-(mnx + mxx) / 2, -(mny + mxy) / 2, -mnz];
-      showMeshPreview(objects, colours, off);
-      setStatus("ok", `${file.name}: view-only preview (${triLabel} — too dense to edit in the browser)`);
-      hint.innerHTML = `<b>${esc(file.name)}</b> is showing as a <b>view-only preview</b> — orbit it, and the ruler shows its true size, but ${triLabel} is too dense for the modelling kernel. `;
+      const off = res.prep ? [0, 0, 0] : plateOffset(objects);
+      showMeshPreview(objects, colours, off, res.prep);
       const total = objects.reduce((n, o) => n + o.positions.length / 9, 0);
+      setStatus("ok", `${file.name}: preview only, all ${(total / 1000).toFixed(0)}k triangles. Simplify it to edit it.`);
+      hint.innerHTML = previewOnlyNote(file.name, total, `${triLabel} is more than the modelling kernel can turn into a solid`);
       offerSimplify(hint, file.name, objects, colours, off, total);
+    }
+    // What a preview is and is not, in one place so every route says the same thing.
+    function previewOnlyNote(name, total, why) {
+      return `<b>${esc(name)}</b> is on screen as a <b>preview</b>: every one of its ${Math.round(total).toLocaleString("en-US")} triangles, `
+        + `to look at, turn and measure, with nothing left out. It is not a solid yet (${why}), so the edit tools wait. `
+        + `<b>Simplify</b> makes a lighter copy that is a real solid you can drill, cut and export; the preview stays as it is until then. `;
     }
 
     // An import replaces the code; "Keep the current model" in the drop menu
@@ -26909,7 +27887,7 @@ let SIMPLIFY_TARGET = 10000;
       autoPlaced = true;
       if (mb > 60 && /^(stl|obj|3mf)$/.test(file.name.toLowerCase().split(".").pop())) {
         try {
-          return await showViewOnlyPreview(file, await file.arrayBuffer(),
+          return await showViewOnlyPreview(file, null,
             file.name.toLowerCase().split(".").pop(), `${mb.toFixed(0)} MB`);
         } catch (err) {
           setStatus("err", `Couldn't preview ${file.name}: ${String(err?.message || err).slice(0, 80)}`);
@@ -26981,6 +27959,7 @@ let SIMPLIFY_TARGET = 10000;
         // assembly path below the chain takes over: parts registered apart,
         // colours written into the code as colorize().
         let objects = null, partColours = [];
+        let meshPrep = null;       // set when the mesh worker already placed the parts and prepared their preview
         if (ext === "svg") {
           // vector art -> extruded solid (stencil source / TPU screen-print positive)
           setStatus("busy", `Extruding ${file.name}…`);
@@ -27033,14 +28012,32 @@ let SIMPLIFY_TARGET = 10000;
           // which is what the file described in the first place.
           setStatus("busy", `Reading ${file.name}…`);
           await new Promise((r) => setTimeout(r, 30));
-          const inv = await getInventory();
-          objects = await inv.parse3MFObjects(buf);
+          if (file.size > 3e6) {
+            // A big project is read in the mesh worker, with progress and a
+            // working X: on the page a 27 MB, 2-million-triangle bust froze
+            // the tab for 30 s before anything appeared. Past the size the
+            // kernel will take on, the worker also prepares the preview.
+            const kernelLimit = Math.floor(150.5 / (NATIVE_KERNEL ? 0.00008 : 0.0015));
+            let res;
+            try {
+              res = await meshJob("read", { file, name: file.name, ext: "3mf", prepAbove: kernelLimit }, { onProgress: meshReadProgress(file.name) });
+            } catch (e) {
+              if (e?.cancelled) { setStatus("ok", `Stopped reading ${file.name}. Nothing was changed.`); return; }
+              throw e;
+            }
+            objects = res.objects || [];
+            partColours = res.colours || [];
+            meshPrep = res.prep || null;
+          } else {
+            const inv = await getInventory();
+            objects = await inv.parse3MFObjects(buf);
+            // A slicer project records what the model should LOOK like, in two
+            // places that have to be read together: which extruder each part
+            // prints on, and what filament is loaded in each extruder. Without
+            // them a 4-colour Benchy arrives as eight identical grey slices.
+            if (objects.length) partColours = await inv.parse3MFPartColours(buf, { objects }).catch(() => []);
+          }
           if (!objects.length) throw new Error("no geometry found in that 3MF");
-          // A slicer project records what the model should LOOK like, in two
-          // places that have to be read together: which extruder each part
-          // prints on, and what filament is loaded in each extruder. Without
-          // them a 4-colour Benchy arrives as eight identical grey slices.
-          partColours = await inv.parse3MFPartColours(buf).catch(() => []);
         }
 
         // ---- the parts road: a 3MF project, or an OBJ with vertex colours --
@@ -27054,16 +28051,8 @@ let SIMPLIFY_TARGET = 10000;
           const total = objects.reduce((n, o) => n + o.positions.length / 9, 0);
           // ONE shared offset for every part. Recentring each on its own would
           // stack them all at the origin and destroy the assembly.
-          let mnx = Infinity, mny = Infinity, mnz = Infinity, mxx = -Infinity, mxy = -Infinity;
-          for (const o of objects) {
-            const p = o.positions;
-            for (let i = 0; i < p.length; i += 3) {
-              if (p[i] < mnx) mnx = p[i]; if (p[i] > mxx) mxx = p[i];
-              if (p[i + 1] < mny) mny = p[i + 1]; if (p[i + 1] > mxy) mxy = p[i + 1];
-              if (p[i + 2] < mnz) mnz = p[i + 2];
-            }
-          }
-          const off = [-(mnx + mxx) / 2, -(mny + mxy) / 2, -mnz];
+          // (nothing left to move when the mesh worker has already placed them)
+          const off = meshPrep ? [0, 0, 0] : plateOffset(objects);
 
           // Warn with a real ESTIMATE, not a threshold nobody can interpret.
           // Measured on this kernel, an 8-part 33k-triangle assembly takes 50s
@@ -27074,12 +28063,12 @@ let SIMPLIFY_TARGET = 10000;
           // (the desktop app's native mesh kernel is some twenty times
           // quicker than the figure above: 61k triangles in 3 s, measured)
           const guessSec = Math.round(total * (NATIVE_KERNEL ? 0.00008 : 0.0015));
-          if (guessSec > 150) {
+          if (guessSec > 150 || meshPrep) {
             // a build would freeze the tab for minutes — show it instead,
             // colours and all (the parts + palette are already parsed)
-            showMeshPreview(objects, partColours, off);
-            setStatus("ok", `${file.name}: view-only preview (~${(total / 1000).toFixed(0)}k triangles across ${objects.length} parts — too dense to edit)`);
-            hint.innerHTML = `<b>${esc(file.name)}</b> is showing as a <b>view-only preview</b> with its real colours — a full build would take ~${Math.round(guessSec / 60)} minutes with the tab frozen. `;
+            showMeshPreview(objects, partColours, off, meshPrep);
+            setStatus("ok", `${file.name}: preview only, all ${(total / 1000).toFixed(0)}k triangles${objects.length > 1 ? ` in ${objects.length} parts` : ""}. Simplify it to edit it.`);
+            hint.innerHTML = previewOnlyNote(file.name, total, `building it as it is would take about ${Math.max(1, Math.round(guessSec / 60))} minutes`);
             offerSimplify(hint, file.name, objects, partColours, off, total);
             return;
           }
@@ -27435,7 +28424,7 @@ let SIMPLIFY_TARGET = 10000;
         try {
           const [{ meshFromBinaryStl, inspectMesh: inspect }, repairMod] = await Promise.all([
             import("../src/meshhealth.js"), import("../src/meshrepair.js")]);
-          const mesh = already?.mesh
+          const mesh = (typeof already?.mesh === "function" ? already.mesh() : already?.mesh)
             || meshFromBinaryStl(new Uint8Array(await file.arrayBuffer()));
           if (!mesh) throw new Error("this one is not a binary STL, so it cannot be repaired here");
           const fixed = repairMod.repairMesh(mesh);
@@ -31587,6 +32576,37 @@ let SIMPLIFY_TARGET = 10000;
     }
     const houseAiReady = () => !!houseCfg();
     const premiumOn = () => LOCKED.mode === "premium" && premiumVisit && !!houseCfg();
+    // The visitor's OWN AI can really answer: Claude Code where it can run, a
+    // local or in-browser model, or a provider WITH its key. A provider picked
+    // in the settings with no key behind it answers nothing, so it must not
+    // stand in the way of the house AI (someone typed the code, saw "unlocked",
+    // and still got the built-in helper's catalog guesses).
+    const ownAiUsable = () => aiProvider.value === "claude-code" || aiProvider.value === "local" || aiProvider.value === "browser"
+      || (aiProvider.value !== "builtin" && !!aiKey.value.trim());
+    // A way to the AI under ANY reply the AI did not write, whenever one is
+    // there to ask: the house AI (the code, or the demo), or the visitor's own.
+    // The same request, as typed, goes to it.
+    function tryWithAI(text) {
+      if (!text || !(ownAiUsable() || houseAiReady())) return null;
+      const row = document.createElement("div");
+      row.className = "quick-row";
+      row.setAttribute("role", "group");
+      row.setAttribute("aria-label", "Ask the AI");
+      const b = document.createElement("button");
+      b.className = "quick-chip try-ai";
+      chipFace(b, "Try with AI", "robot");
+      b.title = "Send this request, as you typed it, to the AI";
+      b.addEventListener("click", () => {
+        row.remove();
+        if (!ownAiUsable()) houseNext = houseCfg();      // no AI of their own: the house AI answers this one
+        chatInput.value = `ask the AI instead: ${text}`;
+        sendChat();
+      });
+      row.appendChild(b);
+      chatMsgs.appendChild(row);
+      chatMsgs.scrollTop = chatMsgs.scrollHeight;
+      return row;
+    }
     // THE MODEL PICKER beside the chat input: lists the house models, keeps
     // the choice in localStorage, and only shows when a house AI exists.
     const HOUSE_PICK_KEY = "brepcode-house-model";
@@ -31645,6 +32665,8 @@ let SIMPLIFY_TARGET = 10000;
     async function applyHelperCode(text, src, show, r = null, said = null) {
       const volBefore = r?.sizeGuard ? modelVolume() : 0;
       const nameBefore = catalogNameOf(code.value);
+      const newDesign = !!r?.fromCatalog && !!catalogNameOf(src) && catalogNameOf(src) !== nameBefore;
+      if (newDesign) { noteProject(); if (!prefs.keepMaterial && lookOverridesDesign()) resetLook("quiet"); }
       const res = await applyGeneratedCode(src, { show });
       // The chat put a new catalog design on screen, or sized it for another
       // object: the model takes that design's name, so a link or a file saved
@@ -31653,7 +32675,7 @@ let SIMPLIFY_TARGET = 10000;
       // typed by hand.
       if (res.ok && r?.fromCatalog) {
         const nm = catalogNameOf(src);
-        if (nm && nm !== nameBefore) { modelName = nm; ownName(modelName); paintName(); }
+        if (nm && nm !== nameBefore) { modelName = nm; ownName(modelName); paintName(); noteProject(); }
       }
       if (res.ok && r?.sizeGuard && code.value === src) {
         // A round/bevel that changed nothing (every edge refused, the part
@@ -31824,6 +32846,7 @@ let SIMPLIFY_TARGET = 10000;
         document.querySelector(`.mat-tab[data-tab="${tab}"]`)?.click();
       },
       featureId: (mesh) => mesh?.userData?.featureId ?? null,
+      toggleNotes: () => $("notes-btn").click(),
     });
     // Code mode's windows stay where they were. Design moves them out of its
     // panels' way; leaving Design puts back every window the user did not
@@ -31856,13 +32879,126 @@ let SIMPLIFY_TARGET = 10000;
     // Settings > Advanced > "Opens in" picks the starting side; a link's
     // ?mode= beats it (design.js).
     const startMode = prefs.startMode === "last" ? prefs.lastMode : prefs.startMode;
+    // ---- Notes (viewer/notes.js): a few words pinned to a spot, in every mode.
+    // They are one comment line at the end of the code, so they travel with it.
+    // Only comment lines after the model change here: the click map still fits.
+    function writeTrailer(text) {
+      const was = code.value;
+      if (text === was) return;
+      code.value = text;
+      if (mapText === was) mapText = text;
+      pushHistory();
+    }
+    const notesUI = initNotes({
+      THREE, camera, renderer, stage,
+      text: () => code.value,
+      write: writeTrailer,
+      pickAt: (x, y) => pickModelAt(x, y),
+      anchorFor: (s) => tinkerUI?.anchorFor(s) ?? {},
+      onArm: (on) => { $("notes-btn").classList.toggle("active", on); designUI?.notesArmed?.(on); },
+    });
+    $("notes-btn").addEventListener("click", () => notesUI.toggle());
+    window.brepscript.notes = () => notesUI;
+
+    // ---- Tinker mode (viewer/tinker.js): drag-and-drop shapes on the same model.
+    // Its scene is written out as plain BREPcode (src/tinker.js); this is its reach.
+    const redoBtnEl = $("redo-btn");
+    tinkerUI = initTinker({
+      THREE, scene, camera, renderer, orbit: controls, stage, notes: notesUI,
+      text: () => code.value,
+      // one undo step, then the usual build
+      commit(text) {
+        code.value = text;
+        pushHistory();
+        return new Promise((resolve) => {
+          onceBuilt((ok) => resolve({ ok, failure: ok ? null : lastBuildFailure }));
+          buildAfterToolEdit().then((ran) => { if (ran === false) resolve({ ok: true, failure: null, held: true }); });
+        });
+      },
+      writeQuiet: writeTrailer,
+      // An edit the kernel refused: its step leaves the history and the model
+      // from before it is built again. (Not Undo: that goes to whatever the
+      // history holds, which need not be the model that was on screen.)
+      putBack(text) {
+        if (hist.stack[hist.i] === code.value && hist.i > 0) { hist.stack.splice(hist.i, 1); hist.i--; }
+        code.value = text;
+        if (hist.stack[hist.i] !== text) pushHistory();
+        updateHistButtons();
+        return rebuild();
+      },
+      sites: () => (featureMap && mapText === code.value ? featureMap : null),
+      modelMeshes: () => modelGroup.children,
+      onBuilt,
+      setHint: (html) => { hint.innerHTML = html; },
+      toast: (text, kind) => toast(text, kind),
+      isStarter: () => code.value.trim() === code.defaultValue.trim(),
+      lastFailure: () => lastBuildFailure,
+      undo: () => { if (!undoBtn.disabled) undoBtn.click(); },
+      redo: () => { if (!redoBtnEl.disabled) redoBtnEl.click(); },
+      canUndo: () => !undoBtn.disabled,
+      canRedo: () => !redoBtnEl.disabled,
+      // another tool of the app's owns the pointer right now
+      busy: () => measureArmed || drillArmed || shaveArmed || codeArmed || finsArmed || embossArmed,
+      floor: () => grid,
+      floorRestore: () => { grid.visible = $("grid-show").checked; seatGrid(); },
+      overlays: (on) => { dimsGroup.visible = on; handleGroup.visible = on; },
+      clearSelection: () => clearHandles(),
+      lightTheme: () => currentTheme === "light",
+      home: () => snapView("home"),
+      frameBox(box) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(...box.getSize(new THREE.Vector3()).toArray()));
+        box.getCenter(m.position);
+        m.updateMatrixWorld(true);
+        frameModel(m);
+        m.geometry.dispose();
+      },
+      // A shape built on the side (a hole's ghost): its faces as geometries,
+      // on its own key in the worker so the model the exporters read stays put.
+      async sideBuild(src) {
+        const keep = lastRunText;
+        let shape;
+        try { shape = evaluate(src); } finally { lastRunText = keep; }
+        const { PartHistory } = await getKernel();
+        const ph = new PartHistory();
+        await dsl.compile(shape, ph, []);
+        const json = await ph.toJSON();
+        const r = await workerCall({ op: "build", key: "tinker", json, engine: buildEngine(), kernel: buildKernel(), rustWasmUrl: window.__BREP_RUST_WASM_URL });
+        return r.solids.flatMap((sd) => adoptFaceData(sd.name, sd.faces, null, true)).map((m) => m.geometry);
+      },
+      openExport: () => $("export-btn").click(),
+      share: () => exportAs("share"),
+      // The first shape on an empty plate is a new model: plain, solid material
+      // unless Settings says to keep the last one's (a glitter filament left on
+      // from another model painted over every shape's own colour).
+      newModelLook() { if (!prefs.keepMaterial && lookOverridesDesign()) resetLook("quiet"); },
+      // the app's colour themes (the same chips as Settings)
+      themes: () => [...document.querySelectorAll(".theme-chip")].map((c) => [c.dataset.theme, c.textContent.trim()]),
+      themeNow: () => currentTheme,
+      setTheme: (name) => document.querySelector(`.theme-chip[data-theme="${name}"]`)?.click(),
+      // the solid materials finish() knows, the window's look, the model's sliders
+      finishes: () => Object.keys(FINISH_TABLE),
+      look: (mode) => window.brepscriptLook(mode),
+      lookNow: () => $("look")?.value ?? "preview",
+      paramCount: async () => (await ensureParams()).findParams(code.value).length,
+      openParams() {
+        if (!paramsCard.classList.contains("open")) toggleCard(paramsCard, paramsBtn, true);
+        refreshParams(true);
+      },
+      setMode: (m) => modeSwitch.setMode(m),
+      openSketch: () => { modeSwitch.setMode("design"); designUI.openSketch(); },
+    });
+    window.brepscript.tinker = () => tinkerUI;
+    // a whole model put in the editor as one undo step and built (checks, the console)
+    window.brepscript.loadCode = async (text) => { code.value = text; pushHistory(); await rebuild(); };
+
     const modeSwitch = initModeSwitch({ start: startMode, onChange: (m) => {
       if (prefs.lastMode !== m) setPref("lastMode", m);
-      if (m === "design") rememberCodeLayout();
+      if (m !== "code" && !codeLayout) rememberCodeLayout();
       designUI.setActive(m === "design");
-      // after the Design panels have appeared (or gone), so they can be measured
+      tinkerUI.setActive(m === "tinker");
+      // after the Design or Tinker panels have appeared (or gone), so they can be measured
       requestAnimationFrame(() => requestAnimationFrame(() => {
-        if (m === "design") { relayoutForDesign(); noteDesignLayout(); }
+        if (m !== "code") { relayoutForDesign(); noteDesignLayout(); }
         else restoreCodeLayout();
       }));
     } });
@@ -32127,6 +33263,8 @@ let SIMPLIFY_TARGET = 10000;
       code.value = newCode;
       pushHistory();
       paintPartsBar();
+      // a flat pack, however it got here (/flat-pack, the Toolbox, the chat): its options card
+      if (/\bflatPack\s*\(/.test(newCode)) showFlatPackCard();
       // An AI model that would freeze the app for half a minute no longer
       // builds unannounced — it waits in the editor behind a Build button.
       // This is the exact failure that ate the goggles: code applied, build
@@ -32162,7 +33300,8 @@ let SIMPLIFY_TARGET = 10000;
       // design brings the SLIDERS forward instead, where there is room for
       // them beside the chat; on a phone the chat's own buttons are enough.
       if (ok && show === "params") {
-        if (roomForHomes() && !panel.classList.contains("open")) { toggleCard(paramsCard, paramsBtn, true); refreshParams(true); }
+        // (the flat pack's own options card stands in for Params)
+        if (!document.getElementById("fp") && roomForHomes() && !panel.classList.contains("open")) { toggleCard(paramsCard, paramsBtn, true); refreshParams(true); }
       } else if (ok && show === "editor" && !quietEditor) toggleCard(panel, openBtn, true);
       const detail = $("status-text")?.textContent || "";
       const warned = fixnote.textContent.trim();
@@ -32453,9 +33592,9 @@ let SIMPLIFY_TARGET = 10000;
       // start on the best model; the picker beside the input can change it
       try { localStorage.setItem(HOUSE_PICK_KEY, CHAT.PREMIUM_DEFAULT_MODEL); } catch { /* private mode */ }
       fillHousePicker();
-      const own = aiProvider.value !== "builtin";
+      const own = ownAiUsable();
       addMsg("bot", own
-        ? `Code accepted. BREPcode AI (${CHAT.modelLabel(CHAT.PREMIUM_DEFAULT_MODEL)}) is unlocked for this browser. Your own AI in ⚙ is still the one answering; switch ⚙ to the built-in helper to use BREPcode AI.`
+        ? `Code accepted. BREPcode AI (${CHAT.modelLabel(CHAT.PREMIUM_DEFAULT_MODEL)}) is unlocked for this browser. Your own AI in ⚙ is still the one answering; the Try with AI button under a catalog answer sends a request to it, and switching ⚙ to the built-in helper makes BREPcode AI the one that answers.`
         : `Code accepted: BREPcode AI is on, running ${CHAT.modelLabel(CHAT.PREMIUM_DEFAULT_MODEL)}. Ask for anything; tested catalog designs still come first as shortcuts. You can pick another model beside the box below.`);
     }
 
@@ -32476,7 +33615,7 @@ let SIMPLIFY_TARGET = 10000;
       houseNext = null;
       // the premium door: the house AI is this chat's AI, for a visitor with
       // none of their own; the catalog still gets the first look (below)
-      const premiumHouse = !house && aiProvider.value === "builtin" && premiumOn() ? houseCfg() : null;
+      const premiumHouse = !house && !ownAiUsable() && premiumOn() ? houseCfg() : null;
 
       // #tags and /commands steer the request; they are not part of it. The
       // bubble keeps what was typed — it is their message and they should see
@@ -32500,8 +33639,12 @@ let SIMPLIFY_TARGET = 10000;
       const AI_INSTEAD = /^(?:ask|use) the ai(?: instead)?[:,]?\s*/i;
       // A message about a pinned spot ("Ask about this…") goes past the
       // catalog too: it is an edit of this model there, never a new design.
-      const forceAI = AI_INSTEAD.test(text) || !!selCtx;
+      const askedForAI = AI_INSTEAD.test(text);
+      const forceAI = askedForAI || !!selCtx;
       if (forceAI) text = text.replace(AI_INSTEAD, "").trim() || raw;
+      // ...and when they have no AI of their own that can answer, the house
+      // AI is the one being asked (typed, or the Try with AI button)
+      if (askedForAI && !house && !ownAiUsable() && houseAiReady()) house = houseCfg();
       // These two notes go in the request log, which does not exist until the
       // waiting bubble does (further down). Logging them here threw "cannot
       // access logLine before initialization", which lost the message and
@@ -32674,7 +33817,13 @@ let SIMPLIFY_TARGET = 10000;
         replyExtras(r);
         // the built-in helper is out of its depth: the house AI may step in
         if (r.cantDo && houseAiReady()) offerHouseAI(text);
-        else maybeOfferRealAI(r);
+        else {
+          maybeOfferRealAI(r);
+          // ...and whenever an AI is there to ask, every other answer of the
+          // helper's (a catalog design, "which did you mean?", a question)
+          // carries the way to it. Not under a reply that acted ("undo").
+          if (!r.run?.length) tryWithAI(text);
+        }
         return;
       }
 
@@ -32732,7 +33881,7 @@ let SIMPLIFY_TARGET = 10000;
           if (local.code !== undefined) applyHelperCode(text, local.code, local.fromCatalog ? "params" : "editor", local, said);
           for (const act of local.run || []) runChatAction(act);
           replyExtras(local);
-          if (!acts) quickReplies([`ask the AI instead: ${text}`], ["Ask the AI instead"], ["spark"]);
+          if (!acts) tryWithAI(text);
           return;
         }
       }
@@ -32804,7 +33953,7 @@ let SIMPLIFY_TARGET = 10000;
           addMsg("bot", `${heldGuess.local.reply}  · from the catalog`);
           chatLog.push({ role: "assistant", text: heldGuess.local.reply });
           replyExtras(heldGuess.local);
-          quickReplies([`ask the AI instead: ${text}`], ["Ask the AI instead"], ["spark"]);
+          tryWithAI(text);
           return;
         }
       }
@@ -32833,6 +33982,7 @@ let SIMPLIFY_TARGET = 10000;
           if (local.code !== undefined) applyHelperCode(text, local.code, local.fromCatalog ? "params" : "editor", local, said);
           for (const act of local.run || []) runChatAction(act);
           replyExtras(local);
+          if (!local.run?.length) tryWithAI(text);
           return;
         }
       }
@@ -32968,6 +34118,13 @@ let SIMPLIFY_TARGET = 10000;
         const quickEdit = withPicture || (text !== RETRY_TEXT && text !== EXACT_TEXT && !!code.value.trim()
           && code.value.trim() !== code.defaultValue.trim() && !!CHAT?.isQuickEdit?.(text)) || !!anchor;
         if (quickEdit) logLine("quick edit of the model on screen: keep it, change only what was asked");
+        // A wholly new design (nothing on the plate, or "make me a ..." with
+        // another model open): a new project. Not the app's own follow-ups
+        // (the retry, the exact pass, the polish), which belong to the one before.
+        const freshDesign = !quickEdit && text !== RETRY_TEXT && text !== EXACT_TEXT && !/^Polish the current model\b/.test(text)
+          && (!code.value.trim() || code.value.trim() === code.defaultValue.trim() || !!CHAT?.asksForNewThing?.(text));
+        if (freshDesign) { beginNewProject(text); logLine(`a new design: a new project${prefs.keepMaterial ? "" : ", starting in plain material"}`); }
+        else if (text !== RETRY_TEXT && text !== EXACT_TEXT) pendingProject = null;
         // Attached pictures become geometry the app traced itself: the AI
         // places image("img-…") instead of redrawing a logo by eye.
         const imageNames = [];
@@ -33609,6 +34766,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
             rememberBuild({ ok: false, error: lessonFirstError || r.detail, attempts: autoFixTries });
           } else {
             if (r.warned) addMsg("bot", `Built — but note: ${r.warned}`);
+            nameNewProject(fence[1].trim());     // a new design that built: its own name
             // It built. Store the code that ended up working and, if the first
             // attempt had failed, what it failed with — that pair is the whole
             // lesson: this request, this mistake, this is what right looks like.
@@ -34095,6 +35253,15 @@ ${SC.describeSelectionContext(anchor)}` : "");
       // look like glitter, where the right number is whatever stops looking
       // wrong rather than anything you can derive.
       sharedFx,
+      // Heavy imported meshes: the worker jobs, and the lighter copy drawn
+      // while a dense preview is turning (make() forces one for a test on a
+      // machine quick enough never to need it).
+      meshJob,
+      previewLight: {
+        info: () => ({ state: previewLight.state, showing: previewLight.showing, fullTris: previewTriCount(),
+          lightTris: previewLightGroup.children.reduce((n, m) => n + m.geometry.attributes.position.count / 3, 0) }),
+        make: makePreviewLight, drop: dropPreviewLight,
+      },
       // the chat's apply path, so the heavy-model gate can be driven by a test
       // rather than only by a live API key
       applyGeneratedCode,
@@ -34276,11 +35443,13 @@ ${SC.describeSelectionContext(anchor)}` : "");
     window.__madosHooks = madosHooks();
     window.dispatchEvent(new Event("mados-hooks"));
     // Settings > Reload BREPcode: the model that was on screen comes back
-    let carried = null;
-    try {
-      carried = JSON.parse(sessionStorage.getItem("brepcode-reload-carry") || "null");
-      sessionStorage.removeItem("brepcode-reload-carry");
-    } catch { carried = null; }
+    // and so does a plain browser refresh (reloadCarry). The starter is not
+    // "work": an untouched page refreshes to its normal front door.
+    let carried = reloadCarry();
+    // dealt with from here on, taken or not: the next stash is the editor's
+    // own text (left "waiting", an untaken one was re-stashed for ever)
+    if (carried) carried.applied = true;
+    if (carried && carried.code.trim() === code.value.trim()) carried = null;
     if (carried?.code && !urlCarriesModel()) {
       pushHistory(code.value);
       code.value = carried.code;
@@ -34657,6 +35826,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
           code: code.value,
           name: modelName || "",
           devMode: isDev(),                           // Settings > Developer mode: the lab features (viewer/devmode.js LAB) on or off
+          ...(strengthSummary() ? { strength: strengthSummary() } : {}),   // the last Strength Lab result, while one is in hand
           // "warn" = it built, but something in the code was skipped or only
           // approximated: unsupported says what. Treat it as not done.
           status: { kind: status.className === "ok" && lastUnsupported.length ? "warn" : status.className || "", text: statusText.textContent || "" },
@@ -34953,6 +36123,16 @@ ${SC.describeSelectionContext(anchor)}` : "");
       // assistant is told and what the person sees are one answer.
       // Bare faces a cut left showing on an imported mesh (cutCheck, above).
       check_cuts({ minArea = 0.25, mark = true, raw = false } = {}) { return cutCheck({ minArea, mark, raw }); },
+      // ---- Strength Lab (viewer/tools/strengthlab.js), a lab feature --------
+      // The same window and the same numbers the Toolbox button gives a person, so an assistant can choose a
+      // material, an interlock, a print direction or a cut from what the model actually does under load.
+      async strength_check({ action, ...args } = {}) {
+        if (!isDev()) return { ok: false, lab: "strength-lab", error: "Strength Lab is a lab feature: it needs Developer mode (Settings > Developer mode). Ask the user to turn it on." };
+        if (args.list !== "materials" && !lastSolids.length) throw new Error("nothing built — set_code or build first");
+        const m = await LAB_TOOLS.strengthlab();
+        return m.agent(labHost(), args);
+      },
+      async strength_materials() { if (!isDev()) return { ok: false, lab: "strength-lab", error: "Strength Lab is a lab feature: it needs Developer mode (Settings > Developer mode)." }; const S = await import("../src/strength.js"); return { ok: true, ...S.materialTable() }; },
       async check_fit({ minVolume = 0.01 } = {}) {
         if (!lastSolids.length) throw new Error("nothing built — set_code or build first");
         toggleCard(partsCard, partsBtn, true);

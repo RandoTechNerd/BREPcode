@@ -169,6 +169,11 @@ export const SPECS = [
     hint: "What this ONE piece is made of, when the model is not all one thing — the body in balsa, the screws in titanium, only the middle in glitter. Takes a filament spool (\"gold-flake\", \"pastel-glitter\", \"tri-bbp\"…) or a material name from the Material panel (\"Titanium\", \"Balsa\", \"Brass\", \"Glass\"). Beats the model-wide Material panel for that piece and leaves every other piece following it. Right-click any piece → \"Material & pattern…\" to set the same thing by hand, including a surface pattern. Looks only — geometry and STL/3MF are unchanged, but it does travel into the GLB.",
   },
   {
+    name: "shine look", group: "Edit a part", sig: "shine(look, shape)",
+    snippet: 'shine("galaxy", cube([20, 20, 8]))', argStart: 6,
+    hint: "A Shine lab look on this ONE piece, in its own colour: silk (\"silk-film\"), glitter (\"galaxy\", \"rainbow-glitter\", \"chunky-hex\"), holographic foil (\"hex-mosaic\") or foil colours inside a see-through body (\"inner-hex-mosaic\", \"opal-depth\", \"holo-hex-flake\"). For the whole model leave the shape out, shine(\"galaxy\"), or write a line // shine: galaxy anywhere in the code. See every look side by side on the Shine lab page (shine.html). Looks only: geometry and STL/3MF are unchanged.",
+  },
+  {
     name: "surface texture", group: "Edit a part", sig: "texture({ pattern, depth, scale, faces }, model)",
     wrap: 'texture({ pattern: "knurl", depth: 0.6, scale: 3, faces: "sides" }, $MODEL$)',
     snippet: 'texture({ pattern: "knurl", depth: 0.6, scale: 3, faces: "sides" }, cube([30, 30, 12]))', argStart: 9,
@@ -917,7 +922,16 @@ export function optionAt(text, pos) {
       return { start, end, value: m[0], quote: "", options: ["true", "false"], prop: null };
     }
     const prop = propertyBefore(text, start);
-    if (!prop) return null;
+    if (!prop) {
+      // a dial: const click = "keyhole";  // [keyhole, loop, dimple] ...
+      // the choices are the list in its own comment
+      const ls = text.lastIndexOf("\n", start - 1) + 1, le = text.indexOf("\n", end);
+      const line = text.slice(ls, le < 0 ? text.length : le);
+      const d = /^\s*(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*$/.exec(line.slice(0, start - ls));
+      const c = d && /^\s*;?\s*\/\/\s*\[([^\]:]+)\]/.exec(line.slice(end - ls));
+      const list = c ? c[1].split(",").map((x) => x.trim()).filter(Boolean) : [];
+      return list.length > 1 && list.includes(m[2]) ? { start, end, value: m[2], quote: m[1], options: list, prop: d[1] } : null;
+    }
     const call = callAround(text, start);
     const options = CALL_OPTION_SETS[call]?.[prop] ?? OPTION_SETS[prop];
     if (!options || !options.includes(m[2])) return null;

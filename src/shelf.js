@@ -27,6 +27,7 @@
 // vocabulary the evaluator already has, and the descriptions live in a lazily
 // fetched recipe. A model reaches the shelf; it does not carry it around.
 
+import { tagged } from "./tags.js";
 import {
   cube, cylinder, sphere, translate, rotate, difference, union, hull, group,
   polygon, linearExtrude, mirror, fillet,
@@ -137,7 +138,8 @@ export function cornerGusset(opts = {}) {
 //
 // The lip is what does the work and the ramp is what lets it go in. A hook
 // with no ramp has to be forced; a hook with no back face cannot be released.
-export function snapHook(opts = {}) {
+export function snapHook(opts = {}) { return tagged(snapHook_(opts), "snap"); }
+function snapHook_(opts = {}) {
   const w = pos(opts.w ?? 6, "w");
   const t = pos(opts.t ?? 1.6, "t");        // arm thickness — this is the spring
   const l = pos(opts.l ?? 10, "l");         // arm length
@@ -157,7 +159,8 @@ export function snapHook(opts = {}) {
 // Sized from the SAME numbers as the hook plus a clearance, so the two cannot
 // drift: a catch cut by eye is the reason a snap fit is either loose or refuses
 // to click at all.
-export function snapCatch(opts = {}) {
+export function snapCatch(opts = {}) { return tagged(snapCatch_(opts), "snap catch"); }
+function snapCatch_(opts = {}) {
   const w = pos(opts.w ?? 6, "w");
   const lip = pos(opts.lip ?? 1.2, "lip");
   const fit = opts.fit ?? 0.2;
@@ -167,7 +170,8 @@ export function snapCatch(opts = {}) {
 }
 
 // A dovetail tongue, printed lying down so neither face is an overhang.
-export function dovetail(opts = {}) {
+export function dovetail(opts = {}) { return tagged(dovetail_(opts), "dovetail"); }
+function dovetail_(opts = {}) {
   const w = pos(opts.w ?? 12, "w");     // width at the WIDE end
   const neck = pos(opts.neck ?? 7, "neck");
   const d = pos(opts.d ?? 6, "d");      // how far it sticks out
@@ -178,7 +182,8 @@ export function dovetail(opts = {}) {
 }
 
 // The socket it slides into. CUT THIS. Clearance is on the WIDTH, per side.
-export function dovetailSlot(opts = {}) {
+export function dovetailSlot(opts = {}) { return tagged(dovetailSlot_(opts), "dovetail slot"); }
+function dovetailSlot_(opts = {}) {
   const fit = opts.fit ?? 0.25;
   const w = pos(opts.w ?? 12, "w") + fit * 2;
   const neck = pos(opts.neck ?? 7, "neck") + fit * 2;
@@ -193,7 +198,8 @@ export function dovetailSlot(opts = {}) {
 //
 // 0.4mm is the number. Thicker will not fold, thinner tears on the first bend,
 // and it has to be at least two perimeters wide in the fold direction.
-export function livingHinge(opts = {}) {
+export function livingHinge(opts = {}) { return tagged(livingHinge_(opts), "hinge", "living hinge"); }
+function livingHinge_(opts = {}) {
   const l = pos(opts.l ?? 40, "l");         // along the fold
   const w = pos(opts.w ?? 3, "w");          // across it
   const t = pos(opts.t ?? 3, "t");          // the panel's thickness
@@ -209,7 +215,8 @@ export function livingHinge(opts = {}) {
 // Returned as a group so the parts stay separate bodies. The knuckles
 // interleave and the pin hole runs the whole way through; print it lying flat
 // with the pin axis along the bed.
-export function pinHinge(opts = {}) {
+export function pinHinge(opts = {}) { return tagged(pinHinge_(opts), "hinge"); }
+function pinHinge_(opts = {}) {
   const len = pos(opts.len ?? 40, "len");
   const knuckles = Math.max(3, Math.round(opts.knuckles ?? 5));
   const pin = pos(opts.pin ?? 3, "pin");
@@ -818,7 +825,8 @@ export function slot(opts = {}) {
 }
 
 // A spring clip that snaps round a cable or a rod.
-export function cableClip(opts = {}) {
+export function cableClip(opts = {}) { return tagged(cableClip_(opts), "clip"); }
+function cableClip_(opts = {}) {
   const d = pos(opts.d ?? 6, "d");          // cable diameter
   const t = pos(opts.t ?? 1.6, "t");        // wall — this is the spring
   const w = pos(opts.w ?? 8, "w");          // how wide the clip is

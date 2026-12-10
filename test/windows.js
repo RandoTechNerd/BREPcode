@@ -326,5 +326,83 @@ console.log("\n\"Move model for windows\" can be turned off\n");
     /\$\("set-move-for-windows"\)\.checked = !!prefs\.moveForWindows;/.test(HTML));
 }
 
+console.log("\nModel View Preservation: the split screen\n");
+{
+  // A tester liked the floating windows until enough were open that the model
+  // was behind them, and asked for the model on the left, the windows on the
+  // right and a divider to drag. It is a setting, and it ships off.
+  check("it sits in Settings as a checkbox, by the name it was asked for",
+    /<input type="checkbox" id="set-split-view" \/>\s*<span>Model View Preservation \(split screen\)<\/span>/.test(HTML));
+  check("it ships OFF, so the floating windows are unchanged", /splitView: false,/.test(HTML));
+  check("the choice and the divider's place are saved with the other settings",
+    /setPref\("splitView", !!on\)/.test(HTML) && /splitW: 0\.36,/.test(HTML) && /splitH: 0\.48,/.test(HTML)
+    && /savePrefs\(\); syncDockClear\(\); markDockShared\(\);/.test(HTML));
+  check("the checkbox shows the saved value", /\$\("set-split-view"\)\.checked = !!prefs\.splitView;/.test(HTML));
+  check("Reset settings turns it off again", /syncSettingsUI\(\); applySplit\(\); rehomeWindows\(\);/.test(HTML));
+  const css = HTML.slice(HTML.indexOf("/* ---- Model View Preservation"), HTML.indexOf("html.split-stacked #dock > .card.expanded"));
+  check("the page itself is narrowed, so everything laid over the 3D view follows it",
+    /html\.split-view body \{[^}]*width: calc\(100% - var\(--split-w, 0px\)\)[^}]*contain: layout/.test(css));
+  check("the dock becomes the column beside it", /html\.split-view #dock \{[^}]*left: 100%[^}]*width: var\(--split-w\)/.test(css));
+  check("every open window is a row of that column, floating or not",
+    /html\.split-view #dock > \.card\.open:not\(\.expanded\):not\(\.maxed\) \{[^}]*position: relative !important/.test(css));
+  check("a window in the column cannot be taller than it", /max-height: calc\(100dvh - 84px\) !important/.test(css));
+  check("the button row stays above the windows", /html\.split-view #buttons \{[^}]*z-index: 2147483000/.test(css));
+  check("a narrow screen puts the windows underneath", /html\.split-stacked #dock \{[^}]*top: 100%[^}]*height: var\(--split-h\)/.test(css)
+    && /const stacked = on && innerWidth < SPLIT\.stackBelow;/.test(HTML));
+  check("neither side can be dragged shut",
+    /clampN\(\(Number\(prefs\.splitW\) \|\| 0\.36\) \* innerWidth, SPLIT\.minPane, innerWidth - SPLIT\.minView\)/.test(HTML));
+  check("the divider works from the keyboard and resets on a double-click",
+    /splitBar\.addEventListener\("keydown"/.test(HTML) && /splitBar\.addEventListener\("dblclick"/.test(HTML)
+    && /splitBar\.setAttribute\("role", "separator"\)/.test(HTML));
+  check("a window is not dragged out of the column",
+    /if \(document\.documentElement\.classList\.contains\("split-view"\)\) return;/.test(HTML));
+}
+
+console.log("\nA browser refresh keeps the model, like Settings > Reload BREPcode\n");
+{
+  // A tester lost an hour of work to F5: only the Reload button carried the
+  // model across, and its tooltip said it was the same as a refresh.
+  const fn = HTML.slice(HTML.indexOf("function reloadCarry()"), HTML.indexOf("addEventListener(\"pagehide\", stashForReload);"));
+  check("the model is stashed as the page leaves", /addEventListener\("beforeunload", stashForReload\);/.test(HTML)
+    && /addEventListener\("pagehide", stashForReload\);/.test(HTML));
+  check("...in this tab only", /sessionStorage\.setItem\("brepcode-reload-carry"/.test(fn));
+  check("a stash written on the way out only counts when the load is a refresh",
+    /else if \(c\.auto && !loadWasRefresh\(\)\) c = null;/.test(fn));
+  check("the Reload button's own carry is not overwritten on the way out",
+    /carryWritten = true;/.test(HTML) && /if \(carryWritten\) return;/.test(fn));
+  check("a carry that was read is spent, taken or not (an untaken one must not be re-stashed over later edits)",
+    /if \(carried\) carried\.applied = true;\s*if \(carried && carried\.code\.trim\(\) === code\.value\.trim\(\)\) carried = null;/.test(HTML));
+  check("an untouched starter refreshes to the normal front door",
+    /if \(carried && carried\.code\.trim\(\) === code\.value\.trim\(\)\) carried = null;/.test(HTML));
+  check("an edited share link comes back edited, an unedited one reloads from its address",
+    /c\.overUrl = !!\(c\.edited && addressNamesModel\(\)\);/.test(fn) && /window\.__bcUrlCode = source;/.test(HTML)
+    && /if \(reloadCarry\(\)\?\.overUrl\) return false;\s*const shortName/.test(HTML));
+  check("a model with an imported mesh, or a cleared editor, is not carried",
+    /if \(!src\.trim\(\) \|\| \/\\bimportedMesh\\s\*\\\(\/\.test\(src\)\) \{ sessionStorage\.removeItem\("brepcode-reload-carry"\); return; \}/.test(fn));
+  // not left to beforeunload / pagehide alone: a scripted reload in headless
+  // Chrome started the next page before either had written anything
+  check("the stash is kept current at every rebuild, not only on the way out",
+    /saveSnapshot\(\)\.catch\([^\n]*\n(\s*\/\/[^\n]*\n)*\s*stashForReload\(\);/.test(HTML));
+  check("...and never written over a carry that has not been read yet", /reloadCarry\(\);\s*\/\/ never write over one/.test(fn));
+  // asked during boot, before a const declared beside it would exist: a
+  // named constant here threw, was swallowed, and the model never came back
+  check("the carry reader uses no constant declared after boot starts", !/CARRY_KEY/.test(HTML));
+  check("the button's tooltip says what is now true",
+    /Your model is kept, as it is when you refresh the page\./.test(HTML));
+}
+
+console.log("\n\"Add parameters for me\" needs an AI, and says so\n");
+{
+  // With no AI connected the request went to the built-in helper, which only
+  // knows the catalog and offered a spinning top and a flexi name.
+  const fn = HTML.slice(HTML.indexOf("function paramsEmptyState()"), HTML.indexOf("async function refreshParams("));
+  check("with nothing connected it offers the ways to connect and sends nothing",
+    /if \(!canRewrite\(\)\) \{\s*offerConnectAI\([^;]*needs an AI connected[^;]*\);\s*return;/.test(fn));
+  check("a connected AI, the connector and the house AI all count",
+    /const canRewrite = \(\) => aiConnected\(\) \|\| chatLink\.on\(\) \|\| \(aiProvider\.value === "builtin" && premiumOn\(\)\);/.test(fn));
+  check("the request goes past the catalog-first answer", /inp\.value = "Ask the AI: rewrite this model/.test(fn));
+  check("the panel says up front that it needs AI", /Needs AI connected\. Press it to see the ways to connect\./.test(fn));
+}
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

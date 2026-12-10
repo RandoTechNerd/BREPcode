@@ -31,6 +31,7 @@
 // publishes no geometry for it), and the separator frame, which is a bin with
 // no floor, registering exactly like one.
 
+import { tagged } from "./tags.js";
 import {
   cube, cylinder, translate, rotate, difference, union, group,
   polygon, linearExtrude, fillet, chamfer, colorize,
@@ -517,7 +518,8 @@ function toggleLatch(d) {
 // The swing latch itself, closed, in case coordinates: a plate hanging from a
 // boss round the pin, ending in a lip that sits in the body's pocket. One
 // extrusion along X, lw wide, with the pin hole through the boss.
-export function casefinitySwingLatch(opts = {}) {
+export function casefinitySwingLatch(opts = {}) { return tagged(casefinitySwingLatch_(opts), "latch"); }
+function casefinitySwingLatch_(opts = {}) {
   const d = caseDims({ ...opts, style: "koch" });
   const { c, W, H, lw } = d;
   // printed in place it swings pipGap off the pad (0.2 would fuse to the
@@ -624,7 +626,8 @@ function pressBar(d) {
 // side, like the swing latch).
 export const pressLatchDims = (opts) => pressDims(caseDims(opts));
 
-export function casefinityPressLatch(opts = {}) {
+export function casefinityPressLatch(opts = {}) { return tagged(casefinityPressLatch_(opts), "latch"); }
+function casefinityPressLatch_(opts = {}) {
   const d = caseDims(opts);
   if (!d.pressLatch) throw new Error("casefinityPressLatch: latch must be \"paddle\" or \"lever\"");
   const { c, H } = d, p = pressDims(d), fy = p.fy;

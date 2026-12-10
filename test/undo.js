@@ -48,7 +48,7 @@ console.log("\none stack, so the order is the order things happened\n");
 {
   check("entries are tagged rather than assumed", /\{ kind: "shave", mesh, positions/.test(HTML));
   check("...and the undo reads the tag", /if \(last\.kind === "simplify"\) return restoreSimplify\(last\)/.test(HTML));
-  check("a shave still restores its own triangles", /applyShaved\(last\.mesh, last\.positions\)/.test(HTML));
+  check("a shave still restores its own triangles", /applyShaved\(last\.mesh, last\.positions, last\.colours\)/.test(HTML));
   check("the 'still applied' count counts shaves only, not simplifies",
     /shaveUndo\.filter\(\(u\) => u\.kind === "shave"\)\.length/.test(HTML),
     "otherwise the message miscounts once a simplify is on the stack");
@@ -59,7 +59,8 @@ console.log("\nSimplify hands over a copy before it consumes the preview\n");
   check("there is a snapshot", /function snapshotPreview\(\)/.test(HTML));
   const snap = HTML.slice(HTML.indexOf("function snapshotPreview()"), HTML.indexOf("function pushSimplifyUndo"));
   check("...taken from the SCREEN, not from the import",
-    /previewGroup\.children\.filter/.test(snap),
+    // (previewParts(): the meshes on screen, less the paint skins lying on them)
+    /previewParts\(\)/.test(snap) && /const previewParts = \(\) => previewGroup\.children\.filter/.test(HTML),
     "reading pendingSimplify instead would miss shaves and scaling");
   check("...as a copy, not a live reference", /position\.array\.slice\(0\)/.test(snap),
     "the array is about to be thrown away by the caller");
@@ -83,7 +84,7 @@ console.log("\n...and putting it back leaves a usable screen\n");
   check("the code comes back first", /code\.value = snap\.code/.test(r));
   check("...and the revert is a step in History too", /pushHistory\(\)/.test(r),
     "the user asked for it to be adjustable there");
-  check("the preview is rebuilt", /showMeshPreview\(snap\.objects, snap\.partColours, snap\.off\)/.test(r));
+  check("the preview is rebuilt", /showMeshPreview\(snap\.objects, snap\.partColours, snap\.off, snap\.prep\)/.test(r));
   check("the cached topology is dropped — it belongs to a mesh that is gone",
     /shaveTopoFor = null/.test(r), "stale topology would shave the wrong triangles");
   check("the Simplify offer comes back with it", /offerSimplify\(hint, snap\.fileName/.test(r),

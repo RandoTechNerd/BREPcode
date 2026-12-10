@@ -187,7 +187,7 @@ export function createAssemblyView(ctx) {
       if (!byName.has(inst.name)) {
         const row = { name: inst.name, count: inst.count, color: inst.spec?.color ?? null,
           finish: inst.spec?.finish ?? null, print: inst.spec?.print ?? "asis", first: k,
-          buy: inst.spec?.buy ?? null, material: inst.spec?.material ?? null, note: inst.spec?.note ?? null, kit: inst.spec?.kit ?? null, group: inst.spec?.group ?? null };
+          buy: inst.spec?.buy ?? null, material: inst.spec?.material ?? null, note: inst.spec?.note ?? null, kit: inst.spec?.kit ?? null, group: inst.spec?.group ?? null, tags: inst.spec?.tags ?? [] };
         byName.set(inst.name, row);
         parts.push(row);
       }
@@ -379,7 +379,7 @@ export function createAssemblyView(ctx) {
       const posed = printPose(list[p.first], inst.world, p.print);
       const [mn, mx] = soupBounds(posed.soup);
       const row = { name: p.name, count: p.count, size: mn.map((v, k) => mx[k] - v), volume: soupVolume(posed.soup),
-        print: p.buy ? "" : p.print, stl: p.buy ? "" : `${stem}.stl`, step: "", buy: p.buy, material: p.material, note: p.note, kit: p.kit, group: p.group, drawing: "" };
+        print: p.buy ? "" : p.print, stl: p.buy ? "" : `${stem}.stl`, step: "", buy: p.buy, material: p.material, note: p.note, kit: p.kit, group: p.group, tags: p.tags || [], drawing: "" };
       if (!p.buy) files.push({ name: row.stl, bytes: soupToBinarySTL(posed.soup, `BREPcode part ${p.name}`) });
       if (drawThis(p) && inst.spec?.shape) {
         onProgress?.(`drawing of ${p.name}`);
@@ -835,7 +835,7 @@ export function createAssemblyView(ctx) {
     }
     return {
       parts: parts.map((p) => ({ name: p.name, count: p.count, triangles: tris.get(p.name) || 0, color: p.color, finish: p.finish, print: p.print,
-        ...(p.buy ? { buy: p.buy } : {}), ...(p.material ? { material: p.material } : {}), ...(p.note ? { note: p.note } : {}), ...(p.kit ? { kit: p.kit } : {}), ...(p.group ? { group: p.group } : {}) })),
+        ...(p.buy ? { buy: p.buy } : {}), ...(p.material ? { material: p.material } : {}), ...(p.note ? { note: p.note } : {}), ...(p.kit ? { kit: p.kit } : {}), ...(p.group ? { group: p.group } : {}), ...(p.tags?.length ? { tags: p.tags } : {}) })),
       copies: instances.length,
       explode: explodeT,
       hidden: [...hidden],

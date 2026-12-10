@@ -262,6 +262,25 @@ export function unitFor(name, kind) {
 // ------------------------------------------------------------------ finding
 const DECL = /^([ \t]*)(?:(const|let|var)[ \t]+)?(\$?[A-Za-z_][\w$]*)[ \t]*=[ \t]*(?!=)/;
 
+// The next name in a `const a = 1, b = 2` list, and where an expression in
+// such a list stops: the first comma that is not inside brackets. -1 when the
+// statement ends first, or runs on to another line.
+const NEXT_DECL = /^[ \t]*,[ \t]*(\$?[A-Za-z_][\w$]*)[ \t]*=[ \t]*(?!=)/;
+function exprEnd(masked, at, to) {
+  let depth = 0;
+  for (let i = at; i < to; i++) {
+    const c = masked[i];
+    if (c === "(" || c === "[" || c === "{") depth++;
+    else if (c === ")" || c === "]" || c === "}") { if (--depth < 0) return -1; }
+    else if (depth === 0 && c === ",") return i;
+    else if (depth === 0 && c === ";") return -1;
+  }
+  return -1;
+}
+
+// familyCode()'s header (src/catalog/schema.js): "From the BREPcode catalog: <id>."
+const CATALOG_MARK = /^\/\/.*\bFrom the BREPcode catalog: [a-z0-9-]+\./m;
+
 // One-entry memo. The scan walks every character, which measured 10ms on a
 // 26KB file — small until you notice it runs on every keystroke, and that the
 // panel and the rebuild both ask for the same answer about the same text.
@@ -280,6 +299,7 @@ function findParamsUncached(src) {
   const { masked, comments, lineStart, depthAtLine } = scan(src);
   const out = [];
   let group = null, hidden = false;
+  const fromCatalog = CATALOG_MARK.test(src);
 
   // Group headings, in source order, so each parameter can be told which one
   // it fell under.
@@ -294,12 +314,36 @@ function findParamsUncached(src) {
     const line = masked.slice(from, to);
     const m = DECL.exec(line);
     if (!m) continue;
-    const name = m[3];
-    if (name === "module" || name === "function" || name === "return") continue;
+    if (m[3] === "module" || m[3] === "function" || m[3] === "return") continue;
 
-    const val = parseValue(src, from + m[0].length);
-    if (!val) continue;
-    if (!terminated(masked, val.end)) continue;       // an expression, not a dial
+    // One statement can declare several: `const W = 60, D = 40, T = 6;`. Each
+    // plain value in the list is a dial of its own. Reading only the first
+    // (and then refusing it, because a comma follows) is how a plate with five
+    // named sizes was told it had none. Only behind const/let/var: a bare
+    // `a = 1, b = 2` is a comma expression, not a list of declarations.
+    //
+    // Not in a catalog model. Its dials are written one to a line by
+    // familyCode(), and 28 of the families keep their fixed inner sizes in
+    // shared statements right under them (`const tB = 5, tabW = 4.5;`), which
+    // must stay out of the panel: test/catalog.js holds every family to
+    // "sliders are exactly its params". The header line is how a catalog
+    // model is known everywhere else too (src/catalog/edit.js).
+    const decls = [];
+    let nm = m[3], at = from + m[0].length;
+    for (;;) {
+      const v = parseValue(src, at);
+      let end;
+      if (v && terminated(masked, v.end)) { decls.push({ name: nm, val: v }); break; }
+      if (!m[2] || fromCatalog) break;
+      if (v && /^[ \t]*,/.test(masked.slice(v.end, to))) { decls.push({ name: nm, val: v }); end = v.end; }
+      else end = exprEnd(masked, at, to);           // an expression: step over it
+      if (end < 0) break;
+      const nx = NEXT_DECL.exec(masked.slice(end, to));
+      if (!nx) break;
+      nm = nx[1]; at = end + nx[0].length;
+    }
+    if (!decls.length) continue;
+    const last = decls[decls.length - 1].val;
 
     // Python has no braces, so the depth counter sees a function body as top
     // level and offered every local in it. Indentation IS the scope there —
@@ -307,52 +351,56 @@ function findParamsUncached(src) {
     // separates an indented Python local from an indented (but top-level, and
     // terminated) OpenSCAD assignment.
     const indented = m[1].length > 0;
-    if (indented && !m[2] && !/^[ \t]*;/.test(masked.slice(val.end))) continue;
+    if (indented && !m[2] && !/^[ \t]*;/.test(masked.slice(last.end))) continue;
 
     // the heading this one lives under
     for (const h of heads) if (h.at < from) group = h.name;
     hidden = /^hidden$/i.test(group || "");
     if (hidden) continue;
 
-    // its own trailing comment, if any
-    const note = comments.find((c) => !c.block && c.start >= val.end && c.start < to);
-    const ann = note ? readAnnotation(note.text) : {};
+    // the line's trailing comment, if any
+    const note = comments.find((c) => !c.block && c.start >= last.end && c.start < to);
     // "const PULLEY_D = 12.2; // fixed" is a number of the world, not a dial
     if (note && /^\s*fixed\b/i.test(note.text)) continue;
 
-    const p = {
-      name,
-      label: humanLabel(name),
-      // a "#rrggbb" string is a colour, and gets a picker rather than a text box
-      kind: ann.choices ? "choice"
-        : val.kind === "text" && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(val.value) ? "color"
-        : val.kind,
-      value: val.value,
-      start: val.start,
-      end: val.end,
-      line: li,
-      group: group === null ? null : String(group),
-      note: ann.note || null,
-      declared: m[2] || null,
-    };
-    if (val.kind === "vector") p.parts = val.parts;
-    if (val.kind === "text") p.quote = val.quote;
-    if (val.py) p.py = true;
-    if (ann.choices) p.choices = ann.choices;
-    if (val.kind === "number" || val.kind === "vector") {
-      const base = inferRange(val.kind === "vector" ? Math.max(...val.value.map(Math.abs)) : val.value, name);
-      p.min = ann.min ?? base.min;
-      p.max = ann.max ?? base.max;
-      p.step = ann.step ?? base.step;
-      p.unit = unitFor(name, val.kind);
-      // An annotated range that does not contain the value it annotates is
-      // worse than none: the slider would snap the model on first touch.
-      const v = val.kind === "vector" ? Math.max(...val.value) : val.value;
-      const lo = val.kind === "vector" ? Math.min(...val.value) : val.value;
-      if (v > p.max) p.max = niceCeil(v * 1.2);
-      if (lo < p.min) p.min = lo < 0 ? -niceCeil(Math.abs(lo) * 1.2) : 0;
+    for (const { name, val } of decls) {
+      // A range or a description annotates ONE value: on a line that declares
+      // several it would be a guess which, so none of them takes it.
+      const ann = note && decls.length === 1 ? readAnnotation(note.text) : {};
+      const p = {
+        name,
+        label: humanLabel(name),
+        // a "#rrggbb" string is a colour, and gets a picker rather than a text box
+        kind: ann.choices ? "choice"
+          : val.kind === "text" && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(val.value) ? "color"
+          : val.kind,
+        value: val.value,
+        start: val.start,
+        end: val.end,
+        line: li,
+        group: group === null ? null : String(group),
+        note: ann.note || null,
+        declared: m[2] || null,
+      };
+      if (val.kind === "vector") p.parts = val.parts;
+      if (val.kind === "text") p.quote = val.quote;
+      if (val.py) p.py = true;
+      if (ann.choices) p.choices = ann.choices;
+      if (val.kind === "number" || val.kind === "vector") {
+        const base = inferRange(val.kind === "vector" ? Math.max(...val.value.map(Math.abs)) : val.value, name);
+        p.min = ann.min ?? base.min;
+        p.max = ann.max ?? base.max;
+        p.step = ann.step ?? base.step;
+        p.unit = unitFor(name, val.kind);
+        // An annotated range that does not contain the value it annotates is
+        // worse than none: the slider would snap the model on first touch.
+        const v = val.kind === "vector" ? Math.max(...val.value) : val.value;
+        const lo = val.kind === "vector" ? Math.min(...val.value) : val.value;
+        if (v > p.max) p.max = niceCeil(v * 1.2);
+        if (lo < p.min) p.min = lo < 0 ? -niceCeil(Math.abs(lo) * 1.2) : 0;
+      }
+      out.push(p);
     }
-    out.push(p);
   }
   return out;
 }

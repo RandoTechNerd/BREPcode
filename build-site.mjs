@@ -107,7 +107,7 @@ const rewrite = (text) => rewrites.reduce((t, [a, b]) => t.split(a).join(b), tex
 //                                             or a deliberate house key)
 const WITH_KEY = process.argv.includes("--with-locked-key");
 const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "curved.js", "meshsmooth.js",
-  "trace.js", "toolinsert.js", "lockbox.js", "codes.js", "svg.js", "recipes.js", "webllm.js", "catalogroute.js", "browserparts.js", "simplify.js", "tour.js", "breppy.js", "filaments.js", "cutterkit.js",
+  "trace.js", "toolinsert.js", "lockbox.js", "codes.js", "svg.js", "recipes.js", "webllm.js", "catalogroute.js", "browserparts.js", "simplify.js", "tour.js", "breppy.js", "filaments.js", "shinelab.js", "shinepage.js", "cutterkit.js",
   "slicer.js", "stepcode.js",
   // Open in slicer on the website: upload + one button per slicer, loaded on click
   "slicerlink.js",
@@ -116,7 +116,7 @@ const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "c
   // Print Lab (viewer/tools/, one level down like design/): each tool is its
   // own file, imported only when that tool is opened from the Toolbox
   "tools/_kit.js", "tools/giantprint.js", "tools/looseparts.js", "tools/hollow.js", "tools/colorsplit.js",
-  "tools/lithophane.js", "tools/moldmaker.js", "tools/moldmaker-worker.js", "tools/relief.js", "tools/meshfx.js", "tools/filamentpaint.js", "tools/filamentpaint-worker.js", "tools/blobpond.js",
+  "tools/lithophane.js", "tools/moldmaker.js", "tools/moldmaker-worker.js", "tools/relief.js", "tools/meshfx.js", "tools/filamentpaint.js", "tools/filamentpaint-worker.js", "tools/blobpond.js", "tools/strengthlab.js", "tools/strength-worker.js",
   // short links. Only fetched when someone ticks the box, but leaving it out
   // ships a site where ticking it 404s — see test/shortlink.js, which checks
   // this list against every dynamic import in index.html so the next module
@@ -171,6 +171,9 @@ const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "c
   // Design mode phase 1: the shell, model browser, timeline, move gizmo and
   // the move writer the body drag shares
   "design-shell.js", "design-tree.js", "design-timeline.js", "design-gizmo.js", "design-move.js",
+  // Tinker mode: the drag-and-drop shell and its drawings (its scene is src/tinker.js);
+  // notes pinned to the model, in every mode
+  "tinker.js", "tinker-icons.js", "notes.js",
   // the selection's drag handles, as screen-sized dots
   "handle-dots.js",
   // what the handle gestures write (Alt box corner, double-click numbers)
@@ -195,6 +198,9 @@ const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "c
   "bgjobs.js", "cage.js", "cage-stages.js", "cage-worker.js",
   // the smooth-surface writer's worker (src/smoothstep.js), also loaded by URL
   "smooth-worker.js", "bondo-worker.js", "cagedev.js",
+  // heavy imported meshes: the typed-array mesh routines and the worker that
+  // reads, checks and simplifies a dense file off the page (loaded by URL)
+  "meshwork.js", "mesh-worker.js",
   // "Open as an exact solid": one throwaway worker per reconstruction attempt
   // (src/stlexact.js), also loaded by URL
   "stl2step-worker.js",
@@ -224,6 +230,31 @@ writeFileSync(join(OUT, "index.html"),
 // Design mode's help page (how-to, keys, FAQ, limits), next to index.html so
 // its relative links work here and on the dev server alike
 writeFileSync(join(OUT, "design-help.html"), readFileSync("viewer/design-help.html", "utf8"));
+
+// ---- /shine : the Shine lab -------------------------------------------------
+// Filament looks side by side on one model (viewer/shine.html + shinepage.js, drawing with the same
+// viewer/shinelab.js the app's "Shine lab" filament uses). A page of its own beside index.html, with the
+// same import map, so it gets the same rewrite; /shine/ bounces to it.
+writeFileSync(join(OUT, "shine.html"), rewrite(readFileSync("viewer/shine.html", "utf8")));
+mkdirSync(join(OUT, "shine"), { recursive: true });
+writeFileSync(join(OUT, "shine", "index.html"),
+`<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>BREPcode Shine lab</title>
+<meta name="description" content="Filament looks side by side on one model you can turn: silk, glitter, holographic foil and foil colours inside a see-through body." />
+<link rel="canonical" href="https://brepcode.com/shine" />
+<meta http-equiv="refresh" content="0; url=../shine.html" />
+<script>location.replace("../shine.html");</script>
+<style>body{background:#0b0f16;color:#dbe6f2;font:15px/1.6 system-ui,sans-serif;
+  display:grid;place-items:center;height:100vh;margin:0;text-align:center}
+a{color:#7fd4ff}</style>
+</head>
+<body><p>Opening the Shine lab&hellip;<br /><a href="../shine.html">Open the Shine lab</a></p></body>
+</html>
+`);
 
 // What the running page asks for, with the cache bypassed, to find out whether
 // it is the current build. Deliberately tiny and at the site root: it is

@@ -304,7 +304,8 @@ console.log("\nthe viewer: face names on meshes, the switch, the wiring\n");
   check("the Code | Design switch is installed", /initModeSwitch\(\{ (start: startMode, )?onChange/.test(html));
   const design = readFileSync(new URL("../viewer/design.js", import.meta.url), "utf8");
   check("the app opens in Code unless the link asks for mode=design",
-    /design-mode/.test(design) && !/localStorage\.setItem/.test(design) && /mode=\(\\w\+\)/.test(design));
+    // nothing is saved about the mode itself; the one thing kept is that the "in beta" note was shown
+    /design-mode/.test(design) && !/localStorage\.setItem\((?!BETA_KEY\b)/.test(design) && /mode=\(\\w\+\)/.test(design));
   {
     const { readMode } = await import("../viewer/design.js");
     check("readMode: a plain link, a model link, a share link all open in Code",

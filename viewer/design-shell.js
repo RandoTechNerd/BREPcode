@@ -61,6 +61,7 @@ const TOOLS = [
     { id: "measure", label: "Measure", action: true, tip: "Distances, angles and sizes: click corners, edges or faces", icon: `<path d="M2 11l9-9 3 3-9 9z"/><path d="M5 8l1.5 1.5M7 6l1.5 1.5M9 4l1.5 1.5"/>` },
     { id: "parameters", label: "Parameters", action: true, tip: "The model's named sizes in one table: change a value or type a formula (width / 2), add new ones", icon: `<path d="M3 4h10M3 8h10M3 12h10"/><circle cx="6" cy="4" r="1.3"/><circle cx="10" cy="8" r="1.3"/><circle cx="5" cy="12" r="1.3"/>` },
     { id: "properties", label: "Properties", action: true, tip: "Volume, surface area, size, centre of mass and the mass in a material", icon: `<rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M5 6h6M5 8.5h6M5 11h3.5"/>` },
+    { id: "notes", label: "Notes", action: true, tip: "Pin a note to a spot on the model: a few words that travel with it (in links, files and Code)", icon: `<path d="M3 2.5h7l3 3v8H3z"/><path d="M10 2.5v3h3"/><path d="M5.5 8h5M5.5 10.5h3.5"/>` },
     { id: "explode", label: "Explode", action: true, tip: "Assembly view: pull the parts apart and back together with a slider, and save a short spin-and-explode video", icon: `<rect x="6" y="6" width="4" height="4"/><path d="M3 3l2 2M13 3l-2 2M3 13l2-2M13 13l-2-2"/>` },
   ] },
 ];
@@ -1244,6 +1245,7 @@ export function initDesignShell(host) {
   // Inspect: one-off panels that change nothing (loaded when first used)
   async function runAction(id) {
     if (id === "measure") { host.openMeasure?.(); return; }
+    if (id === "notes") { host.toggleNotes?.(); return; }
     if (id === "properties") (await import("./design/inspect.js")).openProperties({ host, THREE });
     if (id === "parameters") (await import("./design/parameters.js")).openParameters({ host });
     // the move gizmo belongs to the assembled part: Select, nothing picked

@@ -13,7 +13,26 @@
 //
 // THE CLICK-IN SYSTEMS (opts.click)
 //
-//   "dovetail" (the default) mitred corners keyed with dovetails. The side
+//   "keyhole" (the default) nothing shows outside. The corner that held on the
+//            printed test plates (round 6, number 3, made a little taller).
+//            Each side wall carries posts on its ends: a neck with a wider
+//            head. Each long wall has a keyhole pocket for every post, run in
+//            from its end, floored by its own outside skin and roofed by a
+//            thin cover inside the box, so the post is hidden both ways and
+//            neither wall can fall away from the other. The head is wider than
+//            the pocket's mouth and nothing springs: it goes in once and
+//            stays. Forcing it open again can break the post.
+//   "loop"   the corner that printed tight AND opens again (round 6, number
+//            13). Each side wall carries a small loop on its end. Each long
+//            wall has a pocket for it under a lip inside the box, and in the
+//            pocket's floor a leaf spring cut from the wall with a wedge on
+//            it. The loop's bar rides over the wedge, the leaf springs back
+//            and the wedge's square face stands behind the bar. Press the
+//            leaf from outside to let the corner go. The leaf's outline shows
+//            outside as a hairline U.
+//            Both of these have a small sliding dovetail between the catches
+//            to keep the mitre in line.
+//   "dovetail" mitred corners keyed with dovetails. The side
 //            walls' fingers widen toward the tip and slide in from the end as
 //            the wall swings up, so the long walls cannot pull out. The long
 //            walls' fingers are split dovetails: two springy prongs, each with
@@ -54,11 +73,26 @@
 // either way, so what you see folded is exactly what prints flat.
 
 import {
-  cube, cylinder, translate, rotate, difference, union, intersection, group, polygon, linearExtrude,
+  cube, cylinder, translate, rotate, scale, difference, union, intersection, group, polygon, linearExtrude, importedMesh,
 } from "./dsl.js";
 import { MADOS, madosPart } from "./mados.js";
+import { FLATPACK_NETS, FLATPACK_DIMPLE, flatPackCubeParts } from "./flatpacknets.js";
+export { FLATPACK_NETS, flatPackCubeParts, flatPackNetPlan } from "./flatpacknets.js";
+
+// The keyhole's sizes that printed and held (cube nets plate, cubes 1, 4, 5, 6):
+//   neck half width of the post, post its thickness, tall how far it stands past the wall,
+//   grip the head's overhang a side, slit a hairline through the pocket so its jaws open.
+export const FLATPACK_KEY_STYLES = Object.freeze([
+  { id: "taller", name: "Taller", what: "the sturdy one: post 1.1 thick, 3.0 wide", neck: 1.5, post: 1.1, tall: 3.4, grip: 0.15, slit: false },
+  { id: "slim", name: "Slim", what: "the smallest: post 0.6 thick, 2.4 wide, flush inside the box", neck: 1.2, post: 0.6, tall: 3, grip: 0.15, slit: false },
+  { id: "slit", name: "Slit", what: "a longer post and a hairline slit so the pocket's jaws open: a bigger click (the slit shows outside)", neck: 1.5, post: 1.1, tall: 4.4, grip: 0.25, slit: true },
+  { id: "slit-long", name: "Slit, longer", what: "the slit style with a longer, thicker post", neck: 1.5, post: 1.4, tall: 5.2, grip: 0.25, slit: true },
+]);
 
 export const FLATPACK_CLICKS = Object.freeze([
+  { id: "keyhole", name: "Keyhole snaps", what: "posts on the side walls' ends push into keyhole pockets inside the long walls: nothing shows outside, a click you can feel, and both walls held" },
+  { id: "loop", name: "Latch loops", what: "a loop on each side wall's end clicks over a wedge on a leaf spring inside the long wall and sits under a lip: a tight corner that opens again when you press the leaf" },
+  { id: "dimple", name: "Dimples", what: "a plain tongue on each side wall's end slides into a sleeve inside the long wall, and a small round mound on it pops into a hole in the sleeve's thin cover: a soft click that lets go again if you pull" },
   { id: "dovetail", name: "Dovetails", what: "mitred corners keyed with dovetails: the side walls' slide in and cannot pull out, the long walls' are split and click in behind a lip" },
   { id: "barb", name: "Spring barbs", what: "mitred corners keyed with split fingers: two springy prongs with rounded barbs squeeze together going in and lock behind the mouth" },
   { id: "snap", name: "Snap fingers", what: "mitred corners keyed with fingers that click past a lip; nothing shows outside" },
@@ -71,6 +105,9 @@ export const FLATPACK_SHAPES = Object.freeze([
   { id: "tray", name: "Tray", what: "an open tray with a dip in the front wall to reach in: change tray, valet tray, drawer bin" },
   { id: "lantern", name: "Lantern", what: "a 4, 6 or 8 sided sleeve with no floor, to stand over an LED light; its pattern glows through the thin outside" },
   { id: "divider", name: "Drawer divider", what: "a low rectangular frame with no floor that folds up to pen things in a drawer" },
+  { id: "gem", name: "Gem", what: "a faceted, tapered sleeve: 4, 6 or 8 trapezoid facets leaning in like a cut stone, printed as a fan and closed by the same locking tab as the lantern" },
+  { id: "block", name: "MADOS block", what: "a 20 mm fold-up MADOS block: official MADOS sockets in the floor and all four walls, and a loose lid with four official snaps, so blocks click onto each other. The lid is held on by keyholes" },
+  { id: "cube", name: "Cube", what: "a closed cube from one of its nets (cross, T, stairs, S, L, Z): every face hinged to the next, the open edges clicking shut with keyholes or dimples" },
 ]);
 export const FLATPACK_PATTERNS = Object.freeze(["plain", "slats", "windows"]);
 
@@ -86,10 +123,15 @@ const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 
 // Normalise the options: every size a number, every choice a known one.
 export function flatPackSpec(o = {}) {
-  const click = FLATPACK_CLICKS.some((c) => c.id === o.click) ? o.click : "dovetail";
+  // "minimados" is a trial, not yet offered in the list: the official MADOS snap
+  // at 0.75 size on thin walls, leaning 30 degrees so its sideways socket prints clean
+  const click = FLATPACK_CLICKS.some((c) => c.id === o.click) || o.click === "minimados" ? o.click : "keyhole";
+  const keyStyle = FLATPACK_KEY_STYLES.find((x) => x.id === o.keyStyle) || FLATPACK_KEY_STYLES[0];
   const shape = FLATPACK_SHAPES.some((x) => x.id === o.shape) ? o.shape : "box";
-  const sleeve = shape === "lantern" || shape === "divider";
-  const mados = click === "mados" && !sleeve;              // a sleeve is thin panels: no room for MADOS cells
+  const sleeve = shape === "lantern" || shape === "divider" || shape === "gem";
+  const block = shape === "block";                         // a fold-up MADOS block: a 20 mm cube net, sockets all round, a loose lid of snaps
+  const cubic = shape === "cube" || block;                          // a closed cube from a net: one size, keyholes or dimples
+  const mados = click === "mados" && !sleeve && !cubic;              // a sleeve is thin panels: no room for MADOS cells
   const lid = !!o.lid && shape === "box";                  // only the box has a lid
   const c = MADOS.cell;
   let width = clamp(num(o.width, 80), 20, 400), depth = clamp(num(o.depth, 60), 20, 400), height = clamp(num(o.height, 40), 10, 300);
@@ -101,13 +143,20 @@ export function flatPackSpec(o = {}) {
     depth = Math.max(3 * c, Math.round(depth / c) * c);
     height = Math.max((lid ? 3 : 2) * c, Math.round(height / c) * c);
   } else {
-    width = Math.max(width, 6 * wall, lid ? 40 : 0); depth = Math.max(depth, 6 * wall); height = Math.max(height, 3 * wall + (lid ? 14 : 6));
+    width = Math.max(width, 6 * wall, lid ? 22 : 0); depth = Math.max(depth, 6 * wall); height = Math.max(height, 3 * wall + (lid ? 14 : 6));
   }
+  if (cubic) { wall = clamp(wall, 1.2, 3); width = depth = height = clamp(num(o.width, 30), Math.max(18, 12 * wall), 150); }
+  if (block) { wall = 1.6; width = depth = height = 2 * c; }
   const joint = o.joint === "halfsnap" ? "halfsnap" : "snap";
   return {
-    width, depth, height, wall, skin, click: sleeve && click === "mados" ? "dovetail" : click,
+    width, depth, height, wall, skin, click: (sleeve && click === "mados") || (cubic && click !== "dimple") || block ? "keyhole" : click,
+    taper: clamp(num(o.taper, 18), 5, 35),   // gem: how far each facet leans in, degrees
+    net: (FLATPACK_NETS.find((n) => n.id === o.net) || FLATPACK_NETS[0]).id,   // cube
     folded: !!o.folded,
     lid,
+    cubic, block,
+    open: cubic && !block && o.lid === false,                 // a cube with no lid: an open box, the face over the root left out
+    floor: (shape === "lantern" || shape === "gem") && o.base !== "open",   // a lantern or gem with a bottom, hinged to one panel
     shape,
     sides: [4, 6, 8].reduce((best, n) => (Math.abs(n - num(o.sides, 4)) < Math.abs(best - num(o.sides, 4)) ? n : best), 4),   // lantern
     pattern: FLATPACK_PATTERNS.includes(o.pattern) ? o.pattern : "plain",                                                   // lantern
@@ -122,7 +171,14 @@ export function flatPackSpec(o = {}) {
     fit: clamp(num(o.fit, 0.2), 0.05, 0.6),          // air on each side of a finger
     // how far a ridge overlaps its lip. A dovetail's barbs sit on prongs that
     // spring, so they can (and must) overlap by a whole line width.
-    grip: click === "dovetail" ? clamp(num(o.grip, 0.4), 0.2, 0.6) : click === "snap" || click === "barb" ? clamp(num(o.grip, 0.15), 0, 0.4) : 0,
+    // (a keyhole's head is rigid: 0.15 and 0.2 a side both printed and held. A loop's wedge
+    // stands 0.6 over its leaf.)
+    grip: click === "loop" ? clamp(num(o.grip, 0.6), 0.3, 0.7) : click === "keyhole" ? clamp(num(o.grip, keyStyle.grip), 0.1, 0.3) : click === "dovetail" ? clamp(num(o.grip, 0.4), 0.2, 0.6) : click === "snap" || click === "barb" ? clamp(num(o.grip, 0.15), 0, 0.4) : 0,
+    // the keyhole's post, for trials: half width of its neck, its thickness, how far it
+    // stands past the wall, and whether a short corner gets two of them
+    // keyStyle picks one of the printed and proven sets (FLATPACK_KEY_STYLES); o.key overrides single sizes
+    keyStyle: keyStyle.id,
+    key: { neck: clamp(num(o.key?.neck, keyStyle.neck), 0.8, 3), post: clamp(num(o.key?.post, keyStyle.post), 0.5, 3), tall: clamp(num(o.key?.tall, keyStyle.tall), 2, 6), count: +o.key?.count === 2 ? 2 : 1, slit: o.key?.slit === undefined ? keyStyle.slit : !!o.key.slit },
     joint, strength: clamp(Math.round(num(o.strength, 1)), 0, 9),   // MADOS male and its strength
     // the wall's own height, fold line to rim (mados: whole cells above the skin)
     // (a lid adds its own skin on top)
@@ -182,6 +238,23 @@ export function flatPackStations(spec) {
   const s = flatPackSpec(spec);
   if (s.click === "mados") return [];
   const v0 = s.wall + 1, v1 = s.rise - 1.5 - (s.lid ? s.wall - s.skin : 0), span = v1 - v0;
+  if (s.click === "keyhole" || s.click === "dimple" || s.click === "loop" || s.click === "minimados") {
+    // Every station is a side wall's. A catch at the top; one at the bottom
+    // too when there is room, and more up a tall corner; a small sliding
+    // dovetail between each pair (or under a lone catch).
+    const kind = s.click === "keyhole" || s.click === "dimple" ? "key" : s.click === "loop" ? "loop" : "mm", R = (kind === "key" ? flatPackKeyhole(s) : kind === "loop" ? flatPackLoop(s) : flatPackMiniMados(s)).reach, S = 1.7, room = 2 * S + 0.8;
+    const slide = (mid) => ({ a: mid - S, b: mid + S, long: false, kind: "slide" }), at = (mid) => ({ a: mid - R, b: mid + R, long: false, kind });
+    if (span < 2 * R) return [slide((v0 + v1) / 2)];
+    if (kind === "key" && s.key.count === 2 && span >= 4 * R) return [at(v0 + R), ...(span - 4 * R >= room ? [slide((v0 + v1) / 2)] : []), at(v1 - R)];
+    if (span < 4 * R + room) return [...(span - 2 * R >= room ? [slide((v0 + v1 - 2 * R) / 2)] : []), at(v1 - R)];
+    const m = Math.min(2 + Math.floor(span / 40), Math.floor((span - 2 * R) / (2 * R + room)) + 1), out = [];
+    for (let i = 0; i < m; i++) {
+      const mid = v0 + R + ((span - 2 * R) * i) / (m - 1);
+      if (i) out.push(slide(mid - (span - 2 * R) / (m - 1) / 2));
+      out.push(at(mid));
+    }
+    return out;
+  }
   const n = Math.max(2, Math.min(24, Math.floor(span / 10)));
   const out = [];
   // Fingers that click or dovetail need room beside them: a dovetail widens
@@ -220,6 +293,65 @@ export function flatPackDovetail(spec) {
     slide: Math.min(1.6, t - k) };
 }
 
+// The keyhole snap's sizes. Number 3 of the round 6 test plate (the flush one,
+// which held with a 0.6 mm post) made a little taller, wider and longer.
+//
+//   neck    half width of the post where it leaves the side wall
+//   head    half width of its head: wider than the mouth by the grip, each side
+//   mouth   half width of the pocket's mouth; wide is the room behind it
+//   tall    how far the post stands off the side wall's outside face, which is
+//           how far it reaches along the long wall
+//   z0..c1  the pocket through the long wall: floored by its skin, roofed by
+//           a cover. A thin wall is thickened to `pad` round the pocket for it.
+//   reach   half of the room one keyhole takes up the corner
+export function flatPackKeyhole(spec) {
+  const s = spec.rise ? spec : flatPackSpec(spec);
+  const { wall: t, skin: k, fit: g, grip } = s;
+  if (s.click === "dimple") {
+    // the dimple rides in the keyhole's place: a straight tongue (no head), a mound on it, a round hole in the cover
+    const d = FLATPACK_DIMPLE, neck = d.neck, head = neck + 0.02, mouth = neck + g, clr = 0.15, c1 = k + 2 * clr + d.post, tall = t + d.tall;
+    return { dimple: true, neck, head, mouth, wide: mouth + 0.02, out: mouth + 1.7, tall, play: 0.15, clr, back: tall + 0.6, tipD: k + 0.3, z0: k, c1, pad: c1 + 0.4, lo: k + clr, hi: c1 - clr,
+      reach: mouth + 2, slideFit: g + 0.1, flare: Math.min(0.8, t - k), dm: t + g + 0.05 + 1.9, mound: d.mound, hole: d.hole };
+  }
+  const neck = s.key.neck, head = neck + g + grip, mouth = neck + g, wide = head + g, out = wide + 1.5;
+  const tall = t + s.key.tall, play = 0.15, clr = s.key.post < 0.8 ? 0.1 : 0.15, c1 = Math.max(k + 2 * clr + s.key.post, t - 0.4), pad = Math.max(t, c1 + 0.4);
+  return { neck, head, mouth, wide, out, tall, play, clr, back: tall + 0.6, tipD: k + 0.3, z0: k, c1, pad, lo: k + clr, hi: c1 - clr,
+    reach: out + 0.3, slideFit: g + 0.1, flare: Math.min(0.8, t - k) };
+}
+
+// The latch loop's sizes, as printed on the round 6 test plate (number 13).
+// Distances d run back along the long wall from its end.
+//
+//   leaf    thickness of the leaf spring left in the long wall's outside face
+//   half    half width of the leaf; the slits either side of it show outside
+//   len     the leaf's springy length: 8, less on a narrow box so the two ends' leaves do not meet
+//   deep    how far the loop stands off the side wall (and so reaches along d)
+//   bar     the loop's bar, the part the wedge stands behind
+//   in, out half widths to the inside and outside of the loop's two posts
+//   top     the wedge's height above the bed; the leaf bends by top - under
+//   lip     the long wall's thickness over the pocket: the loop sits under it
+//   reach   half of the room one loop takes up the corner
+export function flatPackLoop(spec) {
+  const s = spec.rise ? spec : flatPackSpec(spec);
+  const { wall: t, skin: k, fit: g, grip } = s;
+  const leaf = Math.max(0.6, k), under = leaf + 0.25, deep = t + 2.5, bar = 1.4, half = 1.8, len = clamp(s.width / 2 - deep - 1.3, 5, 8), inn = half + 0.9, out = inn + 2;
+  return { leaf, under, deep, bar, half, len, in: inn, out, tipD: k + 0.5, rootD: deep + 0.3 + len, catchD: deep - bar - 0.15, top: Math.min(t, under + grip),
+    inner: t + 0.8, roof: t + 1, lip: t + 1.6, lipHalf: out + 1.6, reach: out + 1.8, slideFit: g + 0.1, flare: Math.min(0.8, t - k) };
+}
+
+// The mini MADOS trial: the official snap male and socket (mados3d.com, CC0) at
+// `scale`, leaning `tilt` degrees off straight. Round 6's numbers 14 and 15
+// stood straight and held, but the socket, a sideways hole when the long wall
+// prints flat, had a flat roof that drooped into it.
+//   cz      the joint's height above the long wall's outside face
+//   top     how thick the long wall's socket block is; dEnd how far it runs back
+export function flatPackMiniMados(spec) {
+  const s = spec.rise ? spec : flatPackSpec(spec);
+  const { wall: t, skin: k, fit: g } = s, scale = 0.75, tilt = 30, c = Math.cos(tilt * Math.PI / 180), sn = Math.sin(tilt * Math.PI / 180);
+  const hh = (5.4 * sn + 1.7 * c) * scale, qh = (5.66 * c + 1.7 * sn) * scale + 0.9, cz = t + 0.3 + hh;
+  return { scale, tilt, strength: 9, cz, top: cz + hh + 0.8, dEnd: t + g + 4.2 * scale + 0.9, qh, reach: qh + 0.2, slideFit: g + 0.1, flare: Math.min(0.8, t - k) };
+}
+
 // A wall body with nothing on it: the fold mitre along the bottom, and either
 // mitred ends (finger systems) or square ones.
 function wallBlank(s, len, mitred) {
@@ -248,8 +380,9 @@ function wallBlank(s, len, mitred) {
 // inside face, which prints as a slope well under 45 degrees.
 function fingerWall(s, W) {
   const { wall: t, skin: k, fit: g, grip } = s, h = W.len / 2;
-  const dove = s.click === "dovetail", barb = s.click === "barb";
-  const adds = [], cuts = [];
+  const dove = s.click === "dovetail", barb = s.click === "barb", key = s.click === "keyhole" || s.click === "dimple" || s.click === "loop" || s.click === "minimados";
+  const adds = [], cuts = [], late = [];
+  const K = !key ? null : s.click === "loop" ? flatPackLoop(s) : s.click === "minimados" ? flatPackMiniMados(s) : flatPackKeyhole(s);
   const lip = Math.min(0.8, (t - k) / 2.5);               // the pocket's mouth, at the inside face
   // A mitred end leaves almost no wall beside a finger at the inside face, so a
   // ridge there would catch on a sliver. A clicking finger therefore stands a
@@ -281,6 +414,62 @@ function fingerWall(s, W) {
   };
   for (const st of all) {
     for (const e of [-1, 1]) {
+      if (key) {
+        const v = (st.a + st.b) / 2, U = (d) => e * (h - d);            // d: distance back from my end
+        if (st.kind === "slide") {
+          // the small sliding dovetail: the side wall's finger, the long wall's pocket
+          const gs = K.slideFit, F = K.flare;
+          if (W.long) cuts.push(taperPocket(e, h - t - gs, st.a, st.b, F));
+          else {
+            const neck = h - t, tip = h - k - gs, a = st.a + gs, b = st.b - gs, fl = F * (tip - neck) / (t - k);
+            adds.push(prism([[e * (neck - 0.4), a], [e * neck, a], [e * tip, a - fl], [e * tip, b + fl], [e * neck, b], [e * (neck - 0.4), b]], t));
+          }
+        } else if (st.kind === "mm") {
+          // the same lean on both parts, mirrored at the other end of the wall
+          const lean = rotate([0, 0, -45 + e * K.tilt], scale(K.scale, importedMesh(W.long ? "mados-socket.stl" : `mados-snap-${K.strength}.stl`)));
+          if (W.long) {
+            adds.push(box(U(t + g), U(K.dEnd), v - K.qh, v + K.qh, t - 0.05, K.top));
+            cuts.push(translate([U(t + g), v, K.cz], rotate([0, e * 90, 0], lean)));
+          } else late.push(translate([e * (h - K.cz), v, t], lean));
+        } else if (st.kind === "loop") {
+          const L = K, slab = (pts, z0, z1) => translate([0, 0, z0], linearExtrude({ h: z1 - z0 }, polygon(ccw(pts.map(([d, q]) => [U(d), v + q])))));
+          if (W.long) {
+            // THE POCKET: a slot for each of the loop's posts, floored by the leaf's thickness of skin
+            for (const sg of [1, -1]) cuts.push(slab([[-1, L.in - 0.45], [L.deep + 0.3, L.in - 0.45], [L.deep + 0.3, L.out + 0.4], [t, L.out + 0.4], [-1, L.out + 1.4]].map(([d, q]) => [d, sg * q]), L.leaf, L.roof));
+            // THE LIP: the wall thickened over the pocket, so the loop is held from inside too
+            adds.push(box(U(t + g + 0.05), U(L.deep + 1.6), v - L.lipHalf, v + L.lipHalf, t - 0.05, L.lip));
+            // THE LEAF: a U slit right through, then the wall thinned to the leaf between
+            const o = L.half + 0.5;
+            cuts.push(slab([[L.rootD, o], [-1, o], [-1, -o], [L.rootD, -o], [L.rootD, -L.half], [L.tipD, -L.half], [L.tipD, L.half], [L.rootD, L.half]], -1, L.roof));
+            cuts.push(box(U(-1), U(L.rootD + 1), v - L.half - 0.3, v + L.half + 0.3, L.leaf, L.roof));
+            // THE WEDGE on the leaf: a ramp toward my end, a square face behind the bar
+            late.push(alongY([[U(L.tipD + 0.1), L.leaf - 0.1], [U(L.catchD), L.top], [U(L.catchD), L.leaf - 0.1]], v - L.half + 0.2, v + L.half - 0.2));
+          } else {
+            // MY LOOP: two posts and a bar across their tops
+            adds.push(alongX([[v - L.out, 0], [v - L.in, 0], [v - L.in, L.deep - L.bar], [v + L.in, L.deep - L.bar], [v + L.in, 0], [v + L.out, 0], [v + L.out, L.deep], [v - L.out, L.deep]],
+              Math.min(e * (h - L.inner), e * (h - L.under)), Math.max(e * (h - L.inner), e * (h - L.under))));
+          }
+        } else if (W.long) {
+          // THE KEYHOLE POCKET, run in from my end between my skin and a cover
+          const { mouth: rest, wide, out, back, tipD } = K, hk0 = t - K.play, hk1 = hk0 + (K.head - K.neck);
+          const inner = [[back, wide], [hk1, wide], [hk0, rest], [tipD + 0.5, rest], [tipD, rest + 0.5]];
+          const outline = [...inner, [tipD - 0.02, rest + 0.8], [-1.1, rest + 0.8], [-1.1, -rest - 0.8], [tipD - 0.02, -rest - 0.8], ...inner.map(([d, q]) => [d, -q]).reverse()];
+          adds.push(box(U(k), U(t + 0.6), v - out - 0.15, v + out + 0.15, 0, t));                     // my mitred end squared off round the pocket
+          if (K.pad > t) adds.push(box(U(t + g + 0.05), U(back + 1.6), v - out, v + out, t - 0.05, K.pad));   // thickened inside, for the cover
+          cuts.push(translate([0, 0, K.z0], linearExtrude({ h: K.c1 - K.z0 }, polygon(ccw(outline.map(([d, q]) => [U(d), v + q]))))));
+          // the slit style: a hairline right through, down the pocket's middle, so its two jaws can open (it shows outside)
+          if (s.key.slit && !K.dimple) cuts.push(box(U(-1.1), U(back + 0.4), v - 0.2, v + 0.2, -1, K.pad + 1));
+          if (K.dimple) cuts.push(translate([U(K.dm), v, K.c1 - 0.05], cylinder({ r: K.hole, h: K.pad - K.c1 + 1 })));   // the hole the mound pops into
+        } else {
+          // MY POST: a neck through the corner, then a head wider than the mouth
+          const { neck, head, tall } = K, hk1 = t - K.play + (head - neck);
+          const half = [[neck, 0], [neck, t], [head, t + head - neck], [head, hk1 + K.play + 0.45], [neck - 0.25, tall]];
+          cuts.push(box(e * (h - t - 0.05), e * (h + 1), v - K.out - 0.3, v + K.out + 0.3, k, tall + 1));   // my mitred end cleared to the skin beside the post
+          late.push(alongX([...half.map(([q, w]) => [v + q, w]), ...[...half].reverse().map(([q, w]) => [v - q, w])], Math.min(e * (h - K.hi), e * (h - K.lo)), Math.max(e * (h - K.hi), e * (h - K.lo))));
+          if (K.dimple) late.push(translate([e * (h - K.hi + 0.05), v, K.dm], rotate([0, -e * 90, 0], cylinder({ r1: 1.1, r2: 0.5, h: K.mound + 0.05 }))));   // the mound
+        }
+        continue;
+      }
       if (dove && st.long && clicks(st)) {
         const mid = (st.a + st.b) / 2, { T, wl, neck, mouth, peak, under } = D;
         if (W.long) {
@@ -355,6 +544,7 @@ function fingerWall(s, W) {
   let w = wallBlank(s, W.len, true);
   if (adds.length) w = union(w, ...adds);
   if (cuts.length) w = difference(w, ...cuts);
+  if (late.length) w = union(w, ...late);
   return w;
 }
 
@@ -413,11 +603,16 @@ function lidCatch(s) {
   // The ridge: its peak 2 mm under the lid, a 45 degree face above it (the
   // steepest that prints on a standing rib) that hooks under the groove's edge,
   // and a long lead-in below it that eases the front wall out as the lid comes down.
-  const len = clamp(s.width * 0.18, 8, 30), peak = 2, lead = 2, tall = peak + lead + 0.5;
+  let len = clamp(s.width * 0.18, 8, 30), at = [-s.width * 0.25, s.width * 0.25];
+  // keyholes, loops and mini MADOS thicken the front wall near its ends, just under the rim:
+  // on a narrow box the ribs would land on that, so there it is one rib in the middle
+  const ends = ["keyhole", "dimple", "loop", "minimados"].includes(s.click) ? 8.5 : 0;
+  if (ends && at[1] + len / 2 > s.width / 2 - ends - 0.5) { at = [0]; len = clamp(s.width - 2 * ends - 1, 4, 30); }
+  const peak = 2, lead = 2, tall = peak + lead + 0.5;
   // the ribs hang below the hinge, so they swing FORWARD as the lid comes down:
   // they stand back from the front wall by the fit plus that swing
   const gap = s.fit + 0.03 * (s.wall + tall);
-  return { at: [-s.width * 0.25, s.width * 0.25], len, gap, front: s.depth - s.skin - s.wall - gap, thick: 1.6, tall, peak, lead, proud: gap + s.catchGrip };
+  return { at, len, gap, front: s.depth - s.skin - s.wall - gap, thick: 1.6, tall, peak, lead, proud: gap + s.catchGrip };
 }
 
 // The outside clip's flap: its width, thickness and length, where its fold
@@ -504,7 +699,9 @@ function lidOnFront(s, world2front) {
     cuts.push(box(-F.width / 2 + 1, F.width / 2 - 1, vg - 0.9, vg + 0.9, -1, deep));
   } else {
     // the thumb notch in the rim (kept inside the wall, so it never opens a MADOS socket block behind it)
-    cuts.push(box(-7, 7, H - 5, H + 1, -1, kind === "mados" ? t + 0.05 : t + 1));
+    // (and shallow on a narrow box, where a keyhole's, loop's or mini MADOS's thickening sits under it)
+    const pads = ["keyhole", "dimple", "loop", "minimados"].includes(s.click) && s.width / 2 - 8.5 < 7.5;
+    cuts.push(box(-7, 7, H - (pads ? 2.4 : 5), H + 1, -1, kind === "mados" ? t + 0.05 : t + 1));
   }
   if (kind === "mados") {
     adds.push(world2front(madosClosure(s).shelf));
@@ -541,8 +738,8 @@ function placeWall(s, W, wall) {
 //   "tray"     the box with no lid and a dip in the front wall to reach in: a
 //              change tray, a valet tray, a drawer bin.
 //   "lantern"  a sleeve with no floor: 4, 6 or 8 panels in a row, folded round
-//              on the same skin hinges and closed by a tab that clicks behind
-//              the first panel. Stood over an LED light, a pattern thinned to
+//              on the same skin hinges and closed by a tab that locks behind
+//              the first panel (see THE SEAM LOCK). Stood over an LED light, a pattern thinned to
 //              the skin from inside glows through an unbroken outside.
 //   "divider"  the same sleeve as a low rectangle, width by depth: a frame
 //              that ships flat and folds up to pen things in a drawer.
@@ -559,10 +756,37 @@ function stripLayout(s) {
   // closing corner by the first panel's thickness (and the fit), along its own line
   const short = (s.wall + s.fit) / Math.sin(rad);
   widths[n - 1] -= short;
-  const tabW = 9, tabT = Math.min(s.wall, 1.2);
-  return { n, turn, tan: Math.tan(rad / 2), widths, short, tabW, tabT,
-    // where the tab's click sits, along the tab and along the first panel
-    grooveAt: tabW - 3.5, ridgeAt: -short * Math.cos(rad) + tabW - 3.5 };
+  const tabT = Math.min(s.wall, 1.2), tabW = clamp(widths[0] * 0.75, 8, 13.5);
+  return { n, turn, tan: Math.tan(rad / 2), widths, short, tabW, tabT, lock: seamLock(s, tabW, tabT, -short * Math.cos(rad)) };
+}
+
+// THE SEAM LOCK
+//
+// What closes a sleeve. The tab used to tuck behind the first panel and sit on
+// a low ridge, which slid back out as easily as it went in. Now it locks:
+//
+//   on the tab     pairs of prongs along its free edge, cut free by slits, each
+//                  prong with a barb whose back face is square (raked back a
+//                  little, so a pull draws it further on, not off).
+//   on the panel   for each pair a loop: two posts with a roof bridged across.
+//
+// Push the tab along the inside of the first panel: the prongs squeeze through
+// the loop and the barbs spring out behind the posts. Pulling the seam apart
+// presses square barb on square post; lifting the tab meets the roof. It comes
+// undone only by pinching a pair of prongs together.
+//
+// All of it is in the print plane (the roof is a 4 mm bridge), no supports.
+// `du` takes a place along the tab to the same place along the first panel.
+function seamLock(s, tabW, tabT, du) {
+  const prong = 1.2, split = 1.2, g = s.fit, postU = 2.5, postV = 2;
+  const from = 3, shoulder = tabW - 2, reach = shoulder - from;         // slits start, the barbs' back face, the springy length
+  const grip = clamp(Math.floor((0.01 * reach * reach / prong) / 0.05) * 0.05, 0.2, 0.5);   // 1.5 % strain at most, as the corners
+  const neck = split / 2 + prong, mouth = neck + g, peak = mouth + grip;
+  const span = 2 * (mouth + postV + 0.4), H = s.height;
+  // one loop on a short sleeve, two on most, three on a tall one
+  const at = H < 2 * span + 4 ? [H / 2] : H < 90 ? [H * 0.25, H * 0.75] : [H * 0.2, H * 0.5, H * 0.8];
+  return { prong, split, grip, reach, from, shoulder, neck, mouth, peak, rake: (peak - neck) * 0.18, play: 0.2, postU, postV, du, at,
+    roof0: s.wall + g + tabT + 0.3, roofT: 0.8 };
 }
 
 // One panel: full width on the bed, mitred above the skin at each folded edge
@@ -595,32 +819,59 @@ function stripPattern(s, th, u0, u1) {
   return cuts;
 }
 
+// The seam lock's sizes for a sleeve, for checks and for the sums.
+export const flatPackSeamLock = (spec) => { const s = flatPackSpec(spec); if (s.shape === "gem") { const L = gemLayout(s); return { ...L.lock, tabW: L.tabW, tabT: L.tabT }; } return { ...stripLayout(s).lock, tabW: stripLayout(s).tabW, tabT: stripLayout(s).tabT }; };
+
 // The sleeve's parts, each in its own frame: [{ id, width, shape }], tab last.
 function stripParts(s) {
   const L = stripLayout(s), t = s.wall, parts = [];
-  const grip = Math.min(s.catchGrip, 0.6), proud = s.fit + grip;   // the tab is thin: its groove stays shallow
+  const K = L.lock;
   for (let i = 0; i < L.n; i++) {
     const p = L.widths[i];
     let shape = stripPanel(s, L, p, t, i === 0 ? "butt" : "mitre", "mitre");
-    // the first panel keeps a plain band where the tab lies behind it, with the ridge the tab clicks onto
-    const cuts = stripPattern(s, t, i === 0 ? L.ridgeAt + 6 : 5, p - 5);
+    // the first panel keeps a plain band where the tab lies behind it, with the loops the tab locks into
+    const cuts = stripPattern(s, t, i === 0 ? L.tabW + K.du + 2 : 5, p - 5);
     if (cuts.length) shape = difference(shape, ...cuts);
-    if (i === 0) shape = union(shape, alongY([[L.ridgeAt - 1, t - 0.2], [L.ridgeAt, t + proud], [L.ridgeAt + 1, t - 0.2]], 4, s.height - 4));
+    if (i === 0) {
+      const u1 = K.shoulder - K.play + K.du, u0 = u1 - K.postU, top = K.roof0 + K.roofT;
+      for (const v of K.at) {
+        // two posts, the prongs' necks between them, and the roof over the necks (lapped into both posts)
+        for (const sg of [-1, 1]) shape = union(shape, box(u0, u1, v + sg * K.mouth, v + sg * (K.mouth + K.postV), t - 0.3, top - 0.2));
+        shape = union(shape, box(u0 + 0.15, u1 - 0.15, v - K.mouth - K.postV + 0.15, v + K.mouth + K.postV - 0.15, K.roof0, top));
+      }
+    }
+    if (s.floor && i === L.n / 2) shape = difference(shape, floorMitre(s, 90, p));
+    // little ledges over the floor's edge, so it cannot swing up into the sleeve
+    if (s.floor && i > 0 && i !== L.n / 2) shape = union(shape, box(p / 2 - 3, p / 2 + 3, t - s.skin + 0.25, t - s.skin + 1.25, t - 0.05, t + 0.8));
     parts.push({ id: `panel${i + 1}`, width: p, shape });
   }
-  // the tab: thin, and grooved on its outside face (the bed side) for that ridge
-  const tab = difference(stripPanel(s, L, L.tabW, L.tabT, "mitre", "butt"),
-    box(L.grooveAt - 0.9, L.grooveAt + 0.9, 3, s.height - 3, -1, grip + 0.15));
+  // the tab: thin, its free edge cut into barbed prongs. Either side of a pair the
+  // tab is cut back, so the posts have somewhere to stand as it slides on.
+  const tabCuts = [], end = L.tabW;
+  const through = (pts) => translate([0, 0, -1], linearExtrude({ h: L.tabT + 2 }, polygon(ccw(pts))));
+  for (const v of K.at) {
+    const out = K.mouth + K.postV + 0.4, clear = K.shoulder - K.play - K.postU - 0.4;
+    for (const sg of [-1, 1]) {
+      tabCuts.push(through([[K.from, K.neck], [K.shoulder, K.neck], [K.shoulder - K.rake, K.peak], [K.shoulder + 0.4, K.peak], [end, K.neck - 0.3], [end + 1, K.neck - 0.3],
+        [end + 1, out], [clear, out], [clear, K.neck + 0.8], [K.from, K.neck + 0.8]].map(([u, w]) => [u, v + sg * w])));
+    }
+    tabCuts.push(box(K.from, end + 1, v - K.split / 2, v + K.split / 2, -1, L.tabT + 1));
+  }
+  // (with a floor the tab starts above it)
+  if (s.floor) tabCuts.push(box(-2, end + 2, -1, t - s.skin + 0.6, -1, L.tabT + 1));
+  const tab = difference(stripPanel(s, L, L.tabW, L.tabT, "mitre", "butt"), ...tabCuts);
   parts.push({ id: "tab", width: L.tabW, shape: tab });
+  if (s.floor) { const h = L.n / 2, F = sleeveFloor(s, L.n, s.width / 2, 90, 0); parts.push({ id: "floor", on: h, width: 0, shape: translate([L.widths[h] / 2, 0, 0], F.shape) }); }
   return { L, parts };
 }
 
 // The sleeve placed: flat in a row, or folded round and stood up, centred.
 function stripPlaced(s) {
+  if (s.shape === "gem") return gemPlaced(s);
   const { L, parts } = stripParts(s), k = s.skin;
   if (!s.folded) {
-    let x = 0;
-    return parts.map((P) => { const at = x; x += P.width; return { id: P.id, shape: translate([at, 0, 0], P.shape) }; });
+    let x = 0; const starts = [];
+    return parts.map((P) => { const at = P.on === undefined ? x : starts[P.on]; starts.push(at); x += P.width; return { id: P.id, shape: translate([at, 0, 0], P.shape) }; });
   }
   // each part hangs off the one before: at its far fold line, turned toward the inside
   const chain = (i, shape) => (i === 0 ? shape : chain(i - 1, translate([parts[i - 1].width, 0, k], rotate([0, -L.turn, 0], translate([0, 0, -k], shape)))));
@@ -628,10 +879,161 @@ function stripPlaced(s) {
   let px = 0, pw = 0, a = 0, cx = 0, cw = 0;
   for (let i = 0; i < L.n; i++) { cx += px; cw += pw; const p = i === L.n - 1 ? L.widths[i] + L.short : L.widths[i]; px += p * Math.cos(a); pw += p * Math.sin(a); a += (L.turn * Math.PI) / 180; }
   cx /= L.n; cw /= L.n;
-  return parts.map((P, i) => ({ id: P.id, shape: translate([-cx, cw, 0], rotate([90, 0, 0], chain(i, P.shape))) }));
+  return parts.map((P, i) => ({ id: P.id, shape: translate([-cx, cw, 0], rotate([90, 0, 0], chain(P.on === undefined ? i : P.on, P.shape))) }));
 }
 
-const isSleeve = (s) => s.shape === "lantern" || s.shape === "divider";
+// THE FLOOR OF A SLEEVE (lantern, gem)
+//
+// A plate the shape of the sleeve's inside, hinged by the skin to the bottom
+// edge of the panel opposite the seam. Fold it up first, then wrap the panels
+// round it. Its own frame: x along the hinge edge (0 = the edge's middle), the
+// fold line on the x axis, the plate lying on the far side of it (y < 0).
+//   n       how many sides          R      the sleeve's outside half width at the fold
+//   turn    how far the fold turns  lean   how far the panels lean in, radians (0: a lantern)
+function sleeveFloor(s, n, R, turn, lean) {
+  const t = s.wall, k = s.skin, g = s.fit, half = Math.PI / n;
+  const m = (t - k) * Math.tan((turn * Math.PI) / 360);                       // the mitre above the skin
+  const a = R - t / Math.cos(lean) - t * Math.tan(lean) - g;                  // the plate's half width, flat to flat, clear of the panels
+  const dc = R - k * Math.cos(lean), near = Math.max(dc - a, m + 0.2);        // its middle, and its near edge, from the fold line
+  const pts = []; for (let j = 0; j < n; j++) { const A = Math.PI / 2 + half + j * 2 * half; pts.push([(a / Math.cos(half)) * Math.cos(A), -dc + (a / Math.cos(half)) * Math.sin(A)]); }
+  const plate = linearExtrude({ h: t }, polygon(ccw(pts)));
+  const w = a * Math.tan(half) - 0.3, e = s.folded ? -APART : 0.5;
+  const prof = s.folded ? [[e, 0], [e, k], [e - m, t], [-near - 0.3, t], [-near - 0.3, 0]] : [[e, 0], [e, k], [0, k], [-m, t], [-near - 0.3, t], [-near - 0.3, 0]];
+  const body = union(plate, alongX(prof, -w, w));
+  return { a, m, shape: s.folded ? translate([0, 0, k], rotate([-turn, 0, 0], translate([0, 0, -k], body))) : body, reach: dc + a };
+}
+// the same mitre on the panel the floor hangs off: cut from its bottom edge, above the skin
+function floorMitre(s, turn, p) {
+  const t = s.wall, k = s.skin, m = (t - k) * Math.tan((turn * Math.PI) / 360), up = (m * (t + 1 - k)) / (t - k);
+  return alongX([[-1, k], [0, k], [up, t + 1], [-1, t + 1]], -500, 500);
+}
+
+// ---------------------------------------------------------------- the gem
+//
+// A faceted, tapered sleeve: 4, 6 or 8 trapezoid facets leaning in by `taper`
+// degrees, like a cut stone's pavilion (or a faceted lamp shade). Flat it is a
+// FAN, not a strip: the fold lines are not parallel, they would all meet at
+// the point the facets lean toward. It closes with the sleeve's seam lock.
+//
+// A facet's own frame: its LEFT fold line is the v axis (so everything the
+// seam lock puts along that edge is the same as on a straight sleeve), its
+// bottom edge runs off at `gam` above the u axis, and its right fold line
+// leans back by 2 gam.
+function gemLayout(s) {
+  const n = s.sides, half = Math.PI / n, R0 = s.width / 2;
+  // never taper so far that the top facets are too narrow for the tab
+  let tau = (s.taper * Math.PI) / 180;
+  const top = (a) => 2 * (R0 - s.height * Math.tan(a)) * Math.tan(half);
+  while (tau > 0.02 && top(tau) < 14) tau -= 0.01;
+  const slant = s.height / Math.cos(tau), p0 = 2 * R0 * Math.tan(half), p1 = top(tau);
+  const gam = Math.atan(Math.sin(tau) * Math.tan(half)), edge = slant / Math.cos(gam);
+  const rad = Math.acos(Math.cos(tau) ** 2 * Math.cos(2 * half) + Math.sin(tau) ** 2), turn = (rad * 180) / Math.PI;
+  const short = (s.wall + s.fit) / Math.sin(rad), tabT = Math.min(s.wall, 1.2), tabW = clamp(p1 * 0.75, 8, 13.5);
+  const lock = seamLock({ ...s, height: edge }, tabW, tabT, -short * Math.cos(rad));
+  // The facet's bottom edge climbs away from the seam and the facet leans in, so a
+  // loop low on a squat, steep gem would poke out under it (or into the floor): lift it clear.
+  const roofTop = lock.roof0 + lock.roofT, u1 = lock.shoulder - lock.play + lock.du;
+  const low = u1 * Math.tan(gam) + ((s.floor ? s.wall - s.skin + 0.6 : 0.2) + roofTop * Math.sin(tau)) / (Math.cos(tau) * Math.cos(gam)) + lock.mouth + lock.postV + 0.3;
+  const span = 2 * (lock.mouth + lock.postV + 0.4);
+  lock.at = lock.at.map((v) => Math.max(v, low)).filter((v, i, all) => i === all.length - 1 || all[i + 1] - v >= span);
+  return { n, tau, gam, R0, p0, p1, slant, edge, turn, tan: Math.tan(rad / 2), short, tabW, tabT, lock };
+}
+
+// the band between a facet's bottom and top edges, in its own frame
+function gemBand(L, z1, inset = 0, foot = inset) {
+  const big = 500, cg = Math.cos(L.gam), sg = Math.sin(L.gam), a = foot, b = L.slant - inset;
+  const pt = (along, upv) => [along * cg - upv * sg, along * sg + upv * cg];
+  return translate([0, 0, -1], linearExtrude({ h: z1 + 2 }, polygon(ccw([pt(-big, a), pt(big, a), pt(big, b), pt(-big, b)]))));
+}
+
+// One facet: mitred above the skin at each folded edge, square at the first one's free edge.
+function gemPanel(s, L, th, first, last) {
+  const k = s.skin, e = s.folded ? -APART : 0.5, m = (th - k) * L.tan + (s.folded ? APART : 0), big = 500;
+  const left = first ? [[0, 0], [big, 0], [big, th], [0, th]] : s.folded ? [[-e, 0], [big, 0], [big, th], [-e + m, th], [-e, k]] : [[-e, 0], [big, 0], [big, th], [m, th], [0, k], [-e, k]];
+  const right = s.folded ? [[-big, 0], [e, 0], [e, k], [e - m, th], [-big, th]] : [[-big, 0], [e, 0], [e, k], [0, k], [-m, th], [-big, th]];
+  const c = gemCorner(L, last);
+  return intersection(alongY(left, -big, big), translate([c[0], c[1], 0], rotate([0, 0, (2 * L.gam * 180) / Math.PI], alongY(right, -big, big))), gemBand(L, th));
+}
+// where a facet's right fold line starts (the last stops short, so the tab can lie inside the first)
+const gemCorner = (L, last) => { const off = last ? L.short : 0; return [L.p0 * Math.cos(L.gam) - off * Math.cos(2 * L.gam), L.p0 * Math.sin(L.gam) - off * Math.sin(2 * L.gam)]; };
+
+function gemParts(s) {
+  const L = gemLayout(s), K = L.lock, t = s.wall, parts = [];
+  for (let i = 0; i < L.n; i++) {
+    let shape = gemPanel(s, L, t, i === 0, i === L.n - 1);
+    if (i === 0) {
+      // the loops the tab's prongs lock into, as on a straight sleeve
+      const u1 = K.shoulder - K.play + K.du, u0 = u1 - K.postU, top = K.roof0 + K.roofT;
+      for (const v of K.at) {
+        for (const sg of [-1, 1]) shape = union(shape, box(u0, u1, v + sg * K.mouth, v + sg * (K.mouth + K.postV), t - 0.3, top - 0.2));
+        shape = union(shape, box(u0 + 0.15, u1 - 0.15, v - K.mouth - K.postV + 0.15, v + K.mouth + K.postV - 0.15, K.roof0, top));
+      }
+    }
+    if (s.floor && i === L.n / 2) shape = difference(shape, rotate([0, 0, (L.gam * 180) / Math.PI], floorMitre(s, 90 + s2deg(L.tau), 0)));
+    parts.push({ id: `facet${i + 1}`, corner: gemCorner(L, i === L.n - 1), shape });
+  }
+  const tabCuts = [], end = L.tabW, sl = { ...s, height: L.edge };
+  const through = (pts) => translate([0, 0, -1], linearExtrude({ h: L.tabT + 2 }, polygon(ccw(pts))));
+  for (const v of K.at) {
+    const out = K.mouth + K.postV + 0.4, clear = K.shoulder - K.play - K.postU - 0.4;
+    for (const sg of [-1, 1]) {
+      tabCuts.push(through([[K.from, K.neck], [K.shoulder, K.neck], [K.shoulder - K.rake, K.peak], [K.shoulder + 0.4, K.peak], [end, K.neck - 0.3], [end + 1, K.neck - 0.3],
+        [end + 1, out], [clear, out], [clear, K.neck + 0.8], [K.from, K.neck + 0.8]].map(([u, w]) => [u, v + sg * w])));
+    }
+    tabCuts.push(box(K.from, end + 1, v - K.split / 2, v + K.split / 2, -1, L.tabT + 1));
+  }
+  // the tab, trimmed a little inside the facet it lies behind
+  parts.push({ id: "tab", corner: [0, 0], shape: intersection(difference(stripPanel(sl, L, L.tabW, L.tabT, "mitre", "butt"), ...tabCuts), gemBand(L, L.tabT, 0.6, s.floor ? (t - s.skin + 0.8) / Math.cos(L.tau) + 0.6 : 0.6)) });
+  if (s.floor) {
+    const F = sleeveFloor(s, L.n, L.R0, 90 + s2deg(L.tau), L.tau), gd = s2deg(L.gam);
+    parts.push({ id: "floor", on: L.n / 2, corner: [0, 0], shape: translate([(L.p0 / 2) * Math.cos(L.gam), (L.p0 / 2) * Math.sin(L.gam), 0], rotate([0, 0, gd], F.shape)) });
+  }
+  return { L, parts };
+}
+
+// The gem placed: flat as a fan, or folded round and stood on its wide end, centred.
+function gemPlaced(s) {
+  const { L, parts } = gemParts(s), k = s.skin, lean = (2 * L.gam * 180) / Math.PI;
+  const chain = (i, shape) => {
+    if (i === 0) return shape;
+    const c = parts[i - 1].corner, next = s.folded ? translate([0, 0, k], rotate([0, -L.turn, 0], translate([0, 0, -k], shape))) : shape;
+    return chain(i - 1, translate([c[0], c[1], 0], rotate([0, 0, lean], next)));
+  };
+  const placed = parts.map((P, i) => ({ id: P.id, shape: chain(P.on === undefined ? i : P.on, P.shape) }));
+  if (!s.folded) return placed;
+  // stand it up: the first facet's centre line upright, then tipped back by the taper, the axis over the origin
+  const stand = (shape) => translate([-L.p0 / 2, L.R0, 0], rotate([90 + (L.tau * 180) / Math.PI, 0, 0], rotate([0, 0, (-L.gam * 180) / Math.PI], shape)));
+  return placed.map((p) => ({ id: p.id, shape: stand(p.shape) }));
+}
+
+// the fan's size on the bed: [x, y], from its corners
+function gemFootprint(s) {
+  const L = gemLayout(s), pts = []; let x = 0, y = 0, a = 0;
+  for (let i = 0; i <= L.n; i++) {
+    pts.push([x, y], [x - L.edge * Math.sin(a), y + L.edge * Math.cos(a)]);
+    if (s.floor && i === L.n / 2) {
+      // the floor hangs off this facet's bottom edge: its corners
+      const d = a + L.gam, half = Math.PI / L.n, af = L.R0 - s.wall / Math.cos(L.tau) - s.wall * Math.tan(L.tau) - s.fit, dc = L.R0 - s.skin * Math.cos(L.tau);
+      const cx = x + (L.p0 / 2) * Math.cos(d) + dc * Math.sin(d), cy = y + (L.p0 / 2) * Math.sin(d) - dc * Math.cos(d);
+      for (let j = 0; j < L.n; j++) pts.push([cx + (af / Math.cos(half)) * Math.cos(d + half + j * 2 * half), cy + (af / Math.cos(half)) * Math.sin(d + half + j * 2 * half)]);
+    }
+    const w = i === L.n ? L.tabW : L.p0; x += w * Math.cos(a + L.gam); y += w * Math.sin(a + L.gam); a += 2 * L.gam;
+    if (i === L.n) pts.push([x, y], [x - L.edge * Math.sin(a - 2 * L.gam), y + L.edge * Math.cos(a - 2 * L.gam)]);
+  }
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  return [Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)];
+}
+
+const s2deg = (r) => (r * 180) / Math.PI;
+const isSleeve = (s) => s.shape === "lantern" || s.shape === "divider" || s.shape === "gem";
+
+// The cube placed: flat as its net (centred), or folded up on its root face.
+function cubePlaced(s) {
+  const C = flatPackCubeParts(s);
+  if (s.folded) return C.faces.map((F) => ({ id: F.id, shape: translate([0, 0, F.order * APART], F.folded) }));
+  const at = [-C.centre[0], -C.centre[1], 0];
+  return [...C.faces.map((F) => ({ id: F.id, shape: translate(at, F.flat) })), ...C.straps.map((x, i) => ({ id: `hinge${i + 1}`, shape: translate(at, x) }))];
+}
 
 // The parts of a flat pack, each in its own frame:
 // { floor, walls: [{ id, long, len, shape }], lid, flap } (null without them).
@@ -663,6 +1065,7 @@ export function flatPackParts(spec) {
 // one by one: [{ id, shape }], floor first. For checks and previews.
 export function flatPackPlaced(spec = {}) {
   if (isSleeve(flatPackSpec(spec))) return stripPlaced(flatPackSpec(spec));
+  if (flatPackSpec(spec).cubic) return cubePlaced(flatPackSpec(spec));
   const { spec: s, floor, walls, lid, flap } = flatPackParts(spec);
   const back = walls.find((W) => W.id === "back"), turn = s.folded ? 90 - s.lidOpen : 0, lift = s.folded ? APART : 0;
   const out = [{ id: "floor", shape: floor }, ...walls.map((W) => ({ id: W.id, shape: placeWall(s, W, W.shape) }))];
@@ -677,7 +1080,9 @@ export function flatPackPlaced(spec = {}) {
 export function flatPack(spec = {}) {
   const s = flatPackSpec(spec);
   if (s.folded) return group(...flatPackPlaced(spec).map((p) => p.shape));
-  if (isSleeve(s)) return union(...stripPlaced(s).map((p) => p.shape));
+  // a MADOS block's lid is a part of its own, printed beside the net
+  if (s.block) { const P = flatPackPlaced(spec); return group(union(...P.filter((p) => p.id !== "lid").map((p) => p.shape)), P.find((p) => p.id === "lid").shape); }
+  if (isSleeve(s) || s.cubic) return union(...flatPackPlaced(spec).map((p) => p.shape));
   const { floor, walls, lid, flap } = flatPackParts(spec);
   const back = walls.find((W) => W.id === "back");
   // the hinge: the skin carried a little way under the floor's edge, so wall
@@ -699,7 +1104,9 @@ export function flatPack(spec = {}) {
 // The size of the net on the bed, for the printer check: [x, y].
 export function flatPackFootprint(spec) {
   const s = flatPackSpec(spec);
-  if (isSleeve(s)) { const L = stripLayout(s); return [L.widths.reduce((a, b) => a + b, 0) + L.tabW, s.height]; }
+  if (s.shape === "gem") return gemFootprint(s);
+  if (isSleeve(s)) { const L = stripLayout(s); return [L.widths.reduce((a, b) => a + b, 0) + L.tabW, s.height + (s.floor ? s.width - s.skin - s.wall - s.fit : 0)]; }
+  if (s.cubic) return flatPackCubeParts(s).footprint;
   const reach = s.rise - s.skin;
   const flap = closureOf(s) === "outside" ? lidFlap(s).at + lidFlap(s).len - (s.depth - 2 * s.skin) : 0;
   return [s.width + 2 * reach, s.depth + 2 * reach + (s.lid ? s.depth - 2 * s.skin + flap : 0)];

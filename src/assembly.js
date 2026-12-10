@@ -23,6 +23,7 @@
 // parts table. No DOM and no THREE scene, so test/assembly.js runs it in Node.
 
 import { Matrix4, Euler, Vector3 } from "three";
+import { tagsIn } from "./tags.js";
 
 const DEG = Math.PI / 180;
 const isNode = (v) => !!(v && v.__brepscript);
@@ -84,6 +85,31 @@ export function printMatrix(print, firstPlace = new Matrix4()) {
   throw new Error(`assembly(): print must be "asis", "flip", "side", "placed" or [rx, ry, rz] degrees`);
 }
 
+// What a part IS, for the tools downstream. gearOf() finds a gear() inside a part's shape (through moves, and
+// through the first child of a boolean: a gear with a hub added or pockets cut is still that gear) and says
+// where its axis sits in the part's own frame. Strength Lab uses it to put the tooth load at the mesh point.
+export function gearOf(shape) {
+  const M = new Matrix4();
+  let n = shape;
+  for (let depth = 0; n && depth < 24; depth++) {
+    if (n.meta?.gear) {
+      const at = new Vector3(0, 0, n.meta.gear.h / 2).applyMatrix4(M), axis = new Vector3(0, 0, 1).transformDirection(M);
+      return { ...n.meta.gear, at: at.toArray(), axis: axis.toArray() };
+    }
+    if (n.kind === "xform") { M.multiply(n.matrix); n = n.child; }
+    else if (Array.isArray(n.children) && n.children.length && n.kind !== "group") n = n.children[0];
+    else if (n.child) n = n.child;
+    else return null;
+  }
+  return null;
+}
+// tags: free words that say what a part is or does ("gear", "hinge", "pin", "load path"). One string or a list.
+function tagList(v, extra = []) {
+  const out = [];
+  for (const t of [...(Array.isArray(v) ? v : v == null ? [] : String(v).split(/[,;]/)), ...extra]) { const s = String(t).trim().toLowerCase(); if (s && !out.includes(s)) out.push(s); }
+  return out;
+}
+
 export function assembly(parts, opts = {}) {
   if (!parts || typeof parts !== "object" || Array.isArray(parts)) {
     throw new Error('assembly() takes named parts: assembly({ base: { shape: cube([20, 20, 5]) }, lid: { shape: …, print: "flip" } })');
@@ -104,7 +130,9 @@ export function assembly(parts, opts = {}) {
     // Smart Head, bondtech.se"); material: what it is made of; note: one line
     // for the parts list. A bought part is drawn and checked for fit like any
     // other, and export_parts writes no STL for it.
-    const part = { shape, color: spec.color ?? null, finish: spec.finish ?? null,
+    const gear = gearOf(shape);
+    const tags = tagList(spec.tags ?? spec.tag, [...(gear ? ["gear"] : []), ...tagsIn(shape)]);   // typed tags first, then what the verbs marked
+    const part = { shape, tags, gear, color: spec.color ?? null, finish: spec.finish ?? null,
       print: spec.print ?? "asis", explode: spec.explode ?? null,
       buy: spec.buy ? String(spec.buy) : null, material: spec.material ? String(spec.material) : null,
       note: spec.note ? String(spec.note) : null,
@@ -130,7 +158,7 @@ export function assembly(parts, opts = {}) {
     table.push({
       name, count, color: spec.color ?? null, finish: spec.finish ?? null,
       print: spec.print ?? "asis", explode: spec.explode ?? null, shape,
-      buy: part.buy, material: part.material, note: part.note, kit: part.kit, group: part.group,
+      buy: part.buy, material: part.material, note: part.note, kit: part.kit, group: part.group, tags, gear,
     });
   }
   // A kit is bought whole: buy: on ANY of its parts makes every part of that
@@ -264,10 +292,10 @@ const csvCell = (v) => (/[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g, '
 export function partsCSV(rows) {
   // the columns after "step" came later (bought parts, materials): they are
   // at the end so a sheet made from the older file still lines up
-  const head = ["name", "quantity", "size_x_mm", "size_y_mm", "size_z_mm", "volume_mm3", "print", "stl", "step", "source", "buy", "material", "note", "drawing", "kit", "group"];
+  const head = ["name", "quantity", "size_x_mm", "size_y_mm", "size_z_mm", "volume_mm3", "print", "stl", "step", "source", "buy", "material", "note", "drawing", "kit", "group", "tags"];
   const lines = rows.map((r) => [r.name, r.count, ...r.size.map((v) => v.toFixed(2)), r.volume.toFixed(1),
     Array.isArray(r.print) ? r.print.join(" ") : r.print, r.stl || "", r.step || "",
-    r.buy ? "buy" : "print", r.buy || "", r.material || "", r.note || "", r.drawing || "", r.kit || "", r.group || ""].map(csvCell).join(","));
+    r.buy ? "buy" : "print", r.buy || "", r.material || "", r.note || "", r.drawing || "", r.kit || "", r.group || "", (r.tags || []).join(" ")].map(csvCell).join(","));
   return [head.join(","), ...lines].join("\n") + "\n";
 }
 

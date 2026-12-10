@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import * as dsl from "../src/dsl.js";
 import { build, toSTL } from "../index.js";
-import { flatPackDovetail, flatPack, flatPackSpec, flatPackPlaced, flatPackParts, flatPackStations, flatPackFootprint, FLATPACK_CLICKS, FLATPACK_CLOSURES, FLATPACK_SHAPES } from "../src/flatpack.js";
+import { flatPackSeamLock, flatPackDovetail, flatPack, flatPackSpec, flatPackPlaced, flatPackParts, flatPackStations, flatPackFootprint, FLATPACK_CLICKS, FLATPACK_CLOSURES, FLATPACK_SHAPES } from "../src/flatpack.js";
 import { MADOS } from "../src/mados.js";
 import { FAMILY_ID, isFlatPackUrl, withoutFlatPackFlag, isFlatPackCode } from "../viewer/flatpack.js";
 import { FAMILIES } from "../src/catalog/index.js";
@@ -42,30 +42,30 @@ const overlap = async (a, b) => (await measure(dsl.intersection(a, b))).vol;
 console.log("\nthe spec\n");
 {
   const s = flatPackSpec({});
-  check("bare call is a thin-walled dovetail box", s.click === "dovetail" && s.wall === 1.6 && s.width === 80 && s.depth === 60 && s.height === 40 && !s.folded);
-  check("an unknown corner system falls back to dovetail", flatPackSpec({ click: "velcro" }).click === "dovetail");
+  check("bare call is a thin-walled keyhole box", s.click === "keyhole" && s.wall === 1.6 && s.width === 80 && s.depth === 60 && s.height === 40 && !s.folded);
+  check("an unknown corner system falls back to keyhole", flatPackSpec({ click: "velcro" }).click === "keyhole");
   check("the lid clips shut inside unless told otherwise", flatPackSpec({ lid: true }).closure === "inside" && flatPackSpec({ closure: "velcro" }).closure === "inside" && FLATPACK_CLOSURES.map((c) => c.id).join() === "inside,outside,mados,none");
   const m = flatPackSpec({ click: "mados", width: 83, depth: 57, height: 44, wall: 2 });
   check("MADOS rounds to the 10 mm grid and uses a one-cell wall", m.width === 80 && m.depth === 60 && m.height === 40 && m.wall === MADOS.cell, JSON.stringify(m));
   check("a wall is never thinner than the skin plus two layers", flatPackSpec({ wall: 0.5, skin: 0.8 }).wall >= 1.6);
-  check("five corner systems, dovetail first, MADOS among them", FLATPACK_CLICKS.map((c) => c.id).join() === "dovetail,barb,snap,plain,mados");
-  check("four shapes, the box first", FLATPACK_SHAPES.map((x) => x.id).join() === "box,tray,lantern,divider" && s.shape === "box" && flatPackSpec({ shape: "blob" }).shape === "box");
+  check("eight corner systems, keyhole first, MADOS among them", FLATPACK_CLICKS.map((c) => c.id).join() === "keyhole,loop,dimple,dovetail,barb,snap,plain,mados");
+  check("seven shapes, the box first", FLATPACK_SHAPES.map((x) => x.id).join() === "box,tray,lantern,divider,gem,block,cube" && s.shape === "box" && flatPackSpec({ shape: "blob" }).shape === "box");
   check("only the box takes a lid", flatPackSpec({ shape: "tray", lid: true }).lid === false && flatPackSpec({ shape: "lantern", lid: true }).lid === false && flatPackSpec({ lid: true }).lid === true);
   const sl = flatPackSpec({ shape: "lantern", click: "mados", sides: 5, pattern: "zebra" });
-  check("a sleeve stays thin-walled, with 4, 6 or 8 sides and a known pattern", sl.wall === 1.6 && sl.click === "dovetail" && sl.sides === 4 && sl.pattern === "plain" && flatPackSpec({ sides: 7 }).sides === 6 && flatPackSpec({ sides: 12 }).sides === 8);
-  const st = flatPackStations({ height: 40 });
+  check("a sleeve stays thin-walled, with 4, 6 or 8 sides and a known pattern", sl.wall === 1.6 && sl.click === "keyhole" && sl.sides === 4 && sl.pattern === "plain" && flatPackSpec({ sides: 7 }).sides === 6 && flatPackSpec({ sides: 12 }).sides === 8);
+  const st = flatPackStations({ height: 40, click: "dovetail" });
   check("corner fingers alternate, long walls first, dovetails spaced apart", st.length >= 2 && st[0].long && !st[1].long && st.every((x, i) => i === 0 || near(x.a - st[i - 1].b, 3.8, 1e-6)) && flatPackStations({ height: 40, click: "plain" }).every((x, i, all) => i === 0 || near(x.a, all[i - 1].b, 1e-6)));
   check("fingers stay clear of the floor and the rim", st[0].a > s.wall && st[st.length - 1].b < s.rise);
 }
 
 console.log("\nfinger systems: flat net and folded box\n");
-for (const click of ["dovetail", "snap", "plain"]) {
+for (const click of ["keyhole", "loop", "dovetail", "snap", "plain"]) {
   for (const [w, d, h, wall] of [[40, 40, 25, 1.6], [80, 60, 40, 2.4], [160, 120, 70, 3]]) {
     const o = { width: w, depth: d, height: h, wall, click }, tag = `${click} ${w}x${d}x${h}`;
     const flat = await measure(flatPack(o));
     const [fx, fy] = flatPackFootprint(o);
     check(`${tag}: the net is one body, built exact`, flat.solids === 1 && flat.engine === "exact", `${flat.solids} solids, ${flat.engine}`);
-    check(`${tag}: the net lies on the bed, one wall thick (clicking fingers 1.2 proud, split dovetails 2)`, near(flat.lo[2], 0) && near(flat.hi[2], wall + (click === "plain" ? 0 : click === "dovetail" ? 2 : 1.2)), `z ${flat.lo[2]}..${flat.hi[2]}`);
+    check(`${tag}: the net lies on the bed, one wall thick (clicking fingers 1.2 proud, split dovetails 2, loops 2.5, keyhole posts 3.4)`, near(flat.lo[2], 0) && near(flat.hi[2], wall + ({ plain: 0, dovetail: 2, loop: 2.5, keyhole: 3.4 }[click] ?? 1.2)), `z ${flat.lo[2]}..${flat.hi[2]}`);
     check(`${tag}: the net is the size the footprint says`, near(flat.size[0], fx, 0.1) && near(flat.size[1], fy, 0.1), `${flat.size.slice(0, 2)} vs ${[fx, fy]}`);
     const up = await measure(flatPack({ ...o, folded: true }));
     check(`${tag}: folded it is the box asked for`, up.solids === 5 && near(up.size[0], w, 0.1) && near(up.size[1], d, 0.1) && near(up.size[2], h, 0.1), `${up.solids} parts, ${up.size}`);
@@ -80,6 +80,20 @@ for (const click of ["dovetail", "snap", "plain"]) {
   }
 }
 
+console.log("\nkeyholes and latch loops (the corners that held on the printed test plates)\n");
+for (const click of ["keyhole", "loop"]) {
+  for (const o of [{ width: 80, depth: 60, height: 40, click }, { width: 60, depth: 45, height: 30, lid: true, click }, { width: 80, depth: 60, height: 60, wall: 3, click }]) {
+    const tag = `${click} ${o.width}x${o.depth}x${o.height}`, P = flatPackPlaced({ ...o, folded: true }), pick = (id) => P.find((p) => p.id === id).shape;
+    const st = flatPackStations(o);
+    check(`${tag}: a catch at the top of every corner, all on the side walls, clear of floor and rim`, st[st.length - 1].kind !== "slide" && st.every((x) => !x.long) && st[0].a > flatPackSpec(o).wall && st[st.length - 1].b < flatPackSpec(o).rise, st.map((x) => x.kind).join());
+    check(`${tag}: seated, the corner is clear`, (await overlap(pick("front"), pick("right"))) < 0.01);
+    const back = await overlap(pick("front"), dsl.translate([0.8, 0, 0], pick("right")));
+    check(`${tag}: the last wall cannot swing back out`, back > 0.1, `${back.toFixed(3)} mm3`);
+    const away = await overlap(dsl.translate([0, -0.8, 0], pick("front")), pick("right"));
+    check(`${tag}: the first wall cannot fall away either`, away > 1, `${away.toFixed(3)} mm3`);
+  }
+}
+
 console.log("\nthe dovetails\n");
 for (const wall of [1.6, 2.4]) {
   const o = { width: 80, depth: 60, height: 40, wall, folded: true };
@@ -89,7 +103,7 @@ for (const wall of [1.6, 2.4]) {
   const held = await pulled("dovetail"), loose = await pulled("plain");
   check(`wall ${wall}: the side walls' dovetails hold the long wall in`, held > 0.01 && loose < 0.005, `dovetail ${held.toFixed(3)}, plain ${loose.toFixed(3)} mm3`);
   // push the side wall on: the long walls' split dovetails have to squeeze their barbs through the mouth
-  const D = flatPackDovetail(o);
+  const D = flatPackDovetail({ ...o, click: "dovetail" });
   const midway = await overlap(pick("dovetail", "front"), dsl.translate([D.under + 0.35, 0, 0], pick("dovetail", "right")));   // the barbs level with the mouth
   check(`wall ${wall}: the long walls' dovetails click in`, midway > 0.3, `${midway.toFixed(3)} mm3 on the way in`);
   // seated, nothing binds: every flank has air, so a real print slides together
@@ -153,7 +167,7 @@ for (const joint of ["snap", "halfsnap"]) {
 }
 
 console.log("\nthe hinged lid\n");
-for (const click of ["dovetail", "snap", "plain", "mados"]) {
+for (const click of ["keyhole", "loop", "dovetail", "snap", "plain", "mados"]) {
   const o = { width: 80, depth: 60, height: 40, click, lid: true }, tag = `${click} + lid`;
   const s = flatPackSpec(o);
   const flat = await measure(flatPack(o)), bare = await measure(flatPack({ ...o, lid: false }));
@@ -177,7 +191,7 @@ for (const click of ["dovetail", "snap", "plain", "mados"]) {
   check("MADOS with a lid needs three cells of height", s.height === 30);
   check("a lid takes its skin out of the wall height", near(flatPackSpec({ height: 40, lid: true }).rise, 39.2) && near(flatPackSpec({ height: 40 }).rise, 39.6));
   check("the lid's catch is deeper than a folded wall can wander", flatPackSpec({ wall: 1.6 }).catchGrip >= 0.59 && flatPackSpec({ wall: 1.2 }).catchGrip >= 0.39 && flatPackSpec({ wall: 1.2 }).catchGrip <= 1.2 - 0.4 - 0.3 && flatPackSpec({ wall: 5 }).catchGrip < flatPackSpec({ wall: 2.4 }).catchGrip);
-  check("a small box gets a smaller dovetail grip, never a prong bent past 1.5 %", [40, 60, 120, 220].every((width) => { const D = flatPackDovetail({ width }); return D.grip >= 0.15 && 1.5 * D.grip * D.prong / (D.reach * D.reach) <= 0.0151; }));
+  check("a small box gets a smaller dovetail grip, never a prong bent past 1.5 %", [40, 60, 120, 220].every((width) => { const D = flatPackDovetail({ width, click: "dovetail" }); return D.grip >= 0.15 && 1.5 * D.grip * D.prong / (D.reach * D.reach) <= 0.0151; }));
   check("lidOpen is held to 0..180", flatPackSpec({ lidOpen: 400 }).lidOpen === 180 && flatPackSpec({ lidOpen: -5 }).lidOpen === 0);
 }
 
@@ -223,18 +237,30 @@ console.log("\nthe other shapes\n");
 for (const [name, o, n] of [["lantern, 4 sides", { shape: "lantern", width: 40, height: 70 }, 4], ["lantern, 6 sides", { shape: "lantern", width: 40, height: 60, sides: 6 }, 6],
   ["lantern, 8 sides", { shape: "lantern", width: 44, height: 50, sides: 8 }, 8], ["drawer divider", { shape: "divider", width: 50, depth: 35, height: 25 }, 4]]) {
   const flat = await measure(flatPack(o)), [fx, fy] = flatPackFootprint(o);
-  check(`${name}: prints as one strip, on the bed, built exact`, flat.solids === 1 && flat.engine === "exact" && near(flat.lo[2], 0) && flat.size[2] < 1.6 + 0.2 + 0.6 + 0.05, `${flat.solids} solids, ${flat.engine}, z ${flat.size[2]}`);
+  check(`${name}: prints as one strip, on the bed, built exact`, flat.solids === 1 && flat.engine === "exact" && near(flat.lo[2], 0) && flat.size[2] < 1.6 + 2.6, `${flat.solids} solids, ${flat.engine}, z ${flat.size[2]}`);
   check(`${name}: the strip is the size the footprint says`, near(flat.size[0], fx, 0.6) && near(flat.size[1], fy, 0.01), `${flat.size.slice(0, 2)} vs ${[fx, fy]}`);
   const up = await measure(flatPack({ ...o, folded: true }));
   const acrossX = o.shape === "divider" ? o.width : n === 6 ? o.width / Math.cos(Math.PI / 6) : o.width;   // a hexagon stands corner to corner along x
-  check(`${name}: folded, ${n} panels and the tab, the size asked for`, up.solids === n + 1 && near(up.size[2], o.height, 0.01) && near(up.size[0], acrossX, 1.2), `${up.solids} parts, ${up.size}`);
+  const fl = o.shape === "lantern" ? 1 : 0;      // a lantern has a floor, which stands a skin below the panels
+  check(`${name}: folded, ${n} panels and the tab${fl ? " and the floor" : ""}, the size asked for`, up.solids === n + 1 + fl && near(up.size[2], o.height + fl * 0.4, 0.01) && near(up.size[0], acrossX, 1.2), `${up.solids} parts, ${up.size}`);
   const P = flatPackPlaced({ ...o, folded: true });
   let worst = 0;
   for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) worst = Math.max(worst, await overlap(P[i].shape, P[j].shape));
   check(`${name}: folded, nothing runs into anything`, worst < 0.02, `${worst.toFixed(3)} mm3`);
   // the tab lies behind the first panel (which runs along x); pulled back out through the seam, its groove catches the ridge
-  const pulled = await overlap(P[0].shape, dsl.translate([-1.2, 0, 0], P[P.length - 1].shape));
+  const pulled = await overlap(P[0].shape, dsl.translate([-1.2, 0, 0], P.find((p) => p.id === "tab").shape));
   check(`${name}: the tab is clicked on, not just tucked in`, pulled > 0.3, `${pulled.toFixed(2)} mm3`);
+  // locked, not detented: however far the seam is pulled the barbs are still against the posts, and the roof stops the tab lifting
+  const tab = P.find((p) => p.id === "tab").shape;
+  let least = Infinity;
+  for (const d of [0.4, 0.8, 1.6, 2.4]) least = Math.min(least, await overlap(P[0].shape, dsl.translate([-d, 0, 0], tab)));
+  check(`${name}: pulled any distance, the barbs stay hooked behind the posts`, least > 0.3, `${least.toFixed(2)} mm3 at the least`);
+  const lifted = await overlap(P[0].shape, dsl.translate([0, -0.6, 0], tab)), slack = await overlap(P[0].shape, dsl.translate([-0.05, -0.15, 0], tab));
+  check(`${name}: the roofs hold the tab down, with air to slide in`, lifted > 0.5 && slack < 0.001, `${lifted.toFixed(2)} mm3 lifted, ${slack.toFixed(4)} nudged`);
+  const K = flatPackSeamLock(o);
+  // the prong as a cantilever: strain to squeeze through, and the pull never works a barb off (moment arm against friction and rake)
+  const strain = 1.5 * K.grip * K.prong / (K.reach * K.reach), arm = K.prong / 2 + (K.mouth - K.neck) + K.grip / 2;
+  check(`${name}: the prongs bend through without creasing, and a pull cannot work them off`, K.grip >= 0.4 && strain <= 0.0151 && 1.5 * arm / K.reach < 0.1 + K.rake / (K.peak - K.neck), `strain ${(100 * strain).toFixed(2)} %, unhook ${(1.5 * arm / K.reach).toFixed(3)} of the pull`);
 }
 {
   const o = { shape: "lantern", width: 40, height: 70 };
@@ -255,9 +281,9 @@ console.log("\nthe lab wiring\n");
   const P = parseParams(src), by = (n) => P.find((p) => p.name === n);
   check("the catalog model is flatPack code", isFlatPackCode(src) && !isFlatPackCode("cube(10)"));
   check("its sizes are dials", ["width", "depth", "height", "wall", "skin"].every((n) => by(n)), P.map((p) => p.name).join(", "));
-  check("click, lid, closure and view are choices", ["click", "lid", "view", "closure"].every((n) => by(n)?.kind === "choice") && by("click").choices.join() === "dovetail,barb,snap,plain,mados" && by("closure").choices.join() === "inside,outside,mados,none", JSON.stringify(by("click")));
-  check("the shape is the first dial, with four choices", P[0].name === "shape" && P[0].choices.join() === "box,tray,lantern,divider" && by("sides") && by("pattern")?.kind === "choice", P[0].name);
-  check("it starts flat, thin-walled and dovetailed, with a hinged lid clipped inside", by("view").value === "flat" && by("lid").value === "hinged" && by("wall").value === 1.6 && by("click").value === "dovetail" && by("closure").value === "inside");
+  check("click, lid, closure and view are choices", ["click", "lid", "view", "closure"].every((n) => by(n)?.kind === "choice") && by("click").choices.join() === "keyhole,loop,dimple,dovetail,barb,snap,plain,mados" && by("closure").choices.join() === "inside,outside,mados,none", JSON.stringify(by("click")));
+  check("the shape is the first dial, with seven choices", P[0].name === "shape" && P[0].choices.join() === "box,tray,lantern,divider,gem,cube,block" && by("sides") && by("pattern")?.kind === "choice", P[0].name);
+  check("it starts flat, thin-walled and keyholed, with a hinged lid clipped inside", by("view").value === "flat" && by("lid").value === "hinged" && by("wall").value === 1.6 && by("click").value === "keyhole" && by("closure").value === "inside");
   const [fx, fy] = flatPackFootprint({ width: by("width").value, depth: by("depth").value, height: by("height").value, lid: true });
   check("as it comes it fits a 180 mm bed", fx <= 180 && fy <= 180, `${fx} x ${fy}`);
   for (const ask of ["a flat pack box 80 x 60 x 40", "make me an origami box", "a box that prints flat and folds up", "a flat pack lantern", "foldable drawer separator", "flat pack change tray"]) {
@@ -275,7 +301,82 @@ console.log("\nthe lab wiring\n");
   check("its code loads only on click", /import\("\.\/flatpack\.js"\)/.test(html) && !/^\s*import .*from "\.\/flatpack\.js"/m.test(html));
   check("flatPack models fetch the MADOS joints", /mados\(Block\|Part\|Kit\|Hinge\)\|flatPack/.test(html));
   check("a theme change keeps Developer mode's class", !/documentElement\.className\s*=/.test(html));
+  {
+    const { flatPackCardRows } = await import("../viewer/flatpack.js");
+    const names = (v) => flatPackCardRows(v).map((r) => r.name).join(" ");
+    check("the options card asks a box for its lid and corners", names({ shape: "box", lid: "hinged", click: "keyhole" }) === "shape width depth height lid closure click keyhole view");
+    check("no lid, no closure; no keyhole, no post", names({ shape: "box", lid: "none", click: "loop" }) === "shape width depth height lid click view");
+    check("a cube has one size, a net and two joints", names({ shape: "cube", click: "keyhole" }) === "shape width lid net click keyhole view" && flatPackCardRows({ shape: "cube" }).find((r) => r.name === "click").options.map((o) => o[0]).join() === "keyhole,dimple");
+    check("a lantern has sides and a pattern, a gem sides and a taper", names({ shape: "lantern" }) === "shape width height sides base pattern view" && names({ shape: "gem" }) === "shape width height sides base taper view");
+    check("a MADOS block has a net, a lid post and a snap strength", names({ shape: "block" }) === "shape net keyhole strength view");
+    const fam = (await import("../src/catalog/index.js")).FAMILIES.find((f) => f.id === FAMILY_ID);
+    check("every button on the card is a real choice of the dial", ["box", "tray", "lantern", "divider", "gem", "cube", "block"].every((shape) => flatPackCardRows({ shape, click: "keyhole", lid: "hinged" }).every((r) => fam.params[r.name] && (r.kind === "dial" || r.options.every(([v]) => (fam.params[r.name].choices ? fam.params[r.name].choices.includes(v) : v >= fam.params[r.name].min && v <= fam.params[r.name].max)))))) ;
+    check("the card comes up with any flat pack placed", html.includes(".test(newCode)) showFlatPackCard();"));
+  }
+  {
+    // a floor in a lantern and a gem, a cube with no lid, a fold-up MADOS block
+    for (const n of ["mados-snap-3.stl"]) dsl.registerImport(n, readFileSync(new URL(n.slice(6), ASSETS)));
+    const { flatPackCubeParts, FLATPACK_NETS } = await import("../src/flatpack.js");
+    check("a lantern and a gem get a floor unless told open; a divider never", flatPackSpec({ shape: "lantern" }).floor && flatPackSpec({ shape: "gem" }).floor && !flatPackSpec({ shape: "gem", base: "open" }).floor && !flatPackSpec({ shape: "divider" }).floor);
+    const open = flatPackPlaced({ shape: "lantern", width: 40, height: 70, base: "open", folded: true });
+    check("open at the bottom: no floor part", !open.some((p) => p.id === "floor") && open.length === 5);
+    const sq = flatPackPlaced({ shape: "gem", width: 60, height: 30, sides: 4, taper: 30, folded: true }), fl = sq.find((p) => p.id === "floor");
+    let hit = 0; for (const p of sq) if (p !== fl) hit = Math.max(hit, await overlap(p.shape, fl.shape));
+    check("a squat, steep gem: the floor clears every facet and the seam loops", hit < 0.02, `${hit.toFixed(3)} mm3`);
+    check("a cube takes no lid; a box's lid is its own", flatPackSpec({ shape: "cube", lid: false }).open && !flatPackSpec({ shape: "cube" }).open && !flatPackSpec({ shape: "cube", lid: true }).open && !flatPackSpec({ lid: false }).open);
+    for (const net of FLATPACK_NETS) {
+      const C = flatPackCubeParts(flatPackSpec({ shape: "cube", width: 30, net: net.id, lid: false }));
+      check(`open cube, ${net.id} net: five faces, every wall held`, C.faces.length === 5 && C.loose === 0 && C.catches.length >= 3, `${C.faces.length} faces, ${C.catches.length} catches, ${C.loose} loose`);
+    }
+    const oc = { shape: "cube", width: 30, lid: false }, of = await measure(flatPack(oc)), ou = flatPackPlaced({ ...oc, folded: true }), om = await measure(dsl.union(...ou.map((p) => p.shape)));
+    let ow = 0; for (let i = 0; i < ou.length; i++) for (let j = i + 1; j < ou.length; j++) ow = Math.max(ow, await overlap(ou[i].shape, ou[j].shape));
+    check("open cube: one body flat, an open box folded, nothing runs into anything", of.solids === 1 && near(om.size[0], 30, 0.1) && near(om.size[2], 30, 0.1) && ow < 0.02, `${of.solids} solids, ${om.size}, ${ow.toFixed(3)}`);
+    const bs = flatPackSpec({ shape: "block", width: 77, wall: 3, click: "mados" });
+    check("a MADOS block is a 20 mm cube with keyholes, whatever is asked", bs.block && bs.width === 20 && bs.height === 20 && bs.wall === 1.6 && bs.click === "keyhole");
+    for (const o of [{ shape: "block" }, { shape: "block", keyStyle: "slim", strength: 3, net: "t" }]) {
+      const bf = await measure(flatPack(o)), bp = flatPackPlaced({ ...o, folded: true }), bu = await measure(dsl.union(...bp.map((p) => p.shape)));
+      let bw = 0; for (let i = 0; i < bp.length; i++) for (let j = i + 1; j < bp.length; j++) bw = Math.max(bw, await overlap(bp[i].shape, bp[j].shape));
+      const C = flatPackCubeParts(flatPackSpec(o));
+      check(`MADOS block${o.net ? ", T net, slim posts" : ""}: the net and a loose lid, on the bed`, bf.solids === 2 && near(bf.lo[2], 0), `${bf.solids} solids`);
+      check(`MADOS block${o.net ? ", T net, slim posts" : ""}: folded, 20 mm with the snaps standing on the lid, four posts into the lid, nothing collides`, near(bu.size[0], 20, 0.1) && near(bu.size[1], 20, 0.1) && near(bu.size[2], 23.6, 0.3) && C.catches.length === 4 && C.catches.every((c) => bp[c.pocket].id === "lid") && bw < 0.02, `${bu.size}, ${C.catches.length} catches, ${bw.toFixed(3)} mm3`);
+    }
+  }
   check("the site build ships it", /"flatpack\.js"/.test(readFileSync(new URL("../build-site.mjs", import.meta.url), "utf8")));
+}
+
+// ---------------------------------------------------------------- cube nets, gem, dimples
+{
+  const { FLATPACK_NETS, FLATPACK_KEY_STYLES, flatPackCubeParts } = await import("../src/flatpack.js");
+  check("six cube nets, four keyhole styles", FLATPACK_NETS.length === 6 && FLATPACK_KEY_STYLES.map((x) => x.id).join() === "taller,slim,slit,slit-long");
+  check("a cube is one size and takes keyholes or dimples", (() => { const s = flatPackSpec({ shape: "cube", width: 30, depth: 99, click: "barb" }), d = flatPackSpec({ shape: "cube", click: "dimple", net: "nope" }); return s.depth === 30 && s.height === 30 && s.click === "keyhole" && d.click === "dimple" && d.net === "cross"; })());
+  for (const net of FLATPACK_NETS) {
+    const o = { shape: "cube", net: net.id, width: 24, click: net.id === "s" ? "dimple" : "keyhole", keyStyle: net.id === "t" ? "slim" : net.id === "l" ? "slit" : "taller" };
+    const C = flatPackCubeParts(flatPackSpec(o)), flat = await measure(flatPack(o)), [fx, fy] = flatPackFootprint(o);
+    check(`cube, ${net.id} net: one body on the bed, the size the footprint says`, flat.solids === 1 && near(flat.lo[2], 0) && near(flat.size[0], fx, 0.3) && near(flat.size[1], fy, 0.3), `${flat.solids} solids, ${flat.size} vs ${[fx, fy]}`);
+    check(`cube, ${net.id} net: every face is held by a catch`, C.loose === 0 && C.catches.length >= 3, `${C.catches.length} catches, ${C.loose} loose`);
+    const up = await measure(dsl.union(...C.faces.map((F) => F.folded)));
+    check(`cube, ${net.id} net: folds to a ${o.width} mm cube`, up.size.every((x) => near(x, o.width, 0.02)), `${up.size}`);
+    let worst = 0;
+    for (let i = 0; i < 6; i++) for (let j = i + 1; j < 6; j++) worst = Math.max(worst, await overlap(C.faces[i].folded, C.faces[j].folded));
+    check(`cube, ${net.id} net: folded, nothing runs into anything`, worst < 0.02, `${worst.toFixed(3)} mm3`);
+  }
+  for (const [name, o, across] of [["gem, 6 sides", { shape: "gem", width: 60, height: 50, sides: 6 }, 60 / Math.cos(Math.PI / 6)], ["gem, 8 sides", { shape: "gem", width: 60, height: 45, sides: 8, taper: 25 }, 60]]) {
+    const flat = await measure(flatPack(o)), [fx, fy] = flatPackFootprint(o);
+    check(`${name}: prints as one fan, on the bed`, flat.solids === 1 && near(flat.lo[2], 0) && flat.size[2] < 1.6 + 2.6 && near(flat.size[0], fx, 3) && near(flat.size[1], fy, 4), `${flat.solids} solids, ${flat.size} vs ${[fx, fy]}`);
+    const P = flatPackPlaced({ ...o, folded: true }), up = await measure(dsl.union(...P.map((p) => p.shape)));
+    check(`${name}: folded, the width and height asked for`, P.length === o.sides + 2 && near(up.size[0], across, 1.5) && near(up.size[2], o.height, 0.8), `${up.size}`);
+    let worst = 0;
+    for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) worst = Math.max(worst, await overlap(P[i].shape, P[j].shape));
+    check(`${name}: folded, nothing runs into anything`, worst < 0.02, `${worst.toFixed(3)} mm3`);
+  }
+  {
+    const o = { width: 60, depth: 45, height: 30, lid: true, click: "dimple" }, flat = await measure(flatPack(o));
+    check("dimple corners: the box is one body on the bed", flat.solids === 1 && near(flat.lo[2], 0), `${flat.solids} solids`);
+    const P = flatPackPlaced({ ...o, folded: true });
+    let worst = 0;
+    for (let i = 0; i < P.length; i++) for (let j = i + 1; j < P.length; j++) worst = Math.max(worst, await overlap(P[i].shape, P[j].shape));
+    check("dimple corners: folded, only the mounds touch their holes' rims", worst < 0.6, `${worst.toFixed(3)} mm3`);
+  }
 }
 
 console.log(`\n${pass} passed, ${fail} failed\n`);

@@ -147,5 +147,23 @@ const motor = (podAt) => assembly({
   }
 }
 
+// Tags: what a part is. Typed ones first, then what the joint verbs and gear() marked inside its shape.
+{
+  const D = await import("../src/dsl.js");
+  const a = D.assembly({
+    lid: { shape: D.union(D.cube([20, 20, 2]), D.translate([5, 5, 2], D.snapHook())), tags: "Cover, load path" },
+    base: { shape: D.difference(D.cube([20, 20, 10]), D.translate([0, 10, 5], D.snapCatch()), D.dovetailSlot()) },
+    hinge: { shape: D.pinHinge() },
+    plain: { shape: D.cube([5, 5, 5]) },
+    drive: { shape: D.union(D.gear({ teeth: 12, h: 6 }), D.translate([0, 0, 6], D.cylinder({ r: 4, h: 3 }))), place: { translate: [10, 0, 0] } },
+  });
+  const t = Object.fromEntries(a.assembly.parts.map((p) => [p.name, p]));
+  check("typed tags come first, lower case, then the snap the shape holds", t.lid.tags.join("|") === "cover|load path|snap", t.lid.tags.join("|"));
+  check("cutters tag the part they are cut from", t.base.tags.includes("snap catch") && t.base.tags.includes("dovetail slot"));
+  check("a pin hinge is tagged hinge, a plain cube nothing", t.hinge.tags.join() === "hinge" && t.plain.tags.length === 0);
+  check("a gear inside a union is tagged with its numbers and axis", t.drive.tags.join() === "gear" && t.drive.gear.teeth === 12 && t.drive.gear.at[2] === 3 && t.drive.gear.axis[2] === 1);
+  check("parts.csv ends with a tags column", partsCSV([{ name: "lid", count: 1, size: [1, 2, 3], volume: 6, print: "asis", tags: ["cover", "snap"] }]).trim().split(String.fromCharCode(10)).map((l) => l.split(",").pop()).join("|") === "tags|cover snap");
+}
+
 console.log(`${pass} passed, ${fail} failed`);
 process.exit(fail ? 1 : 0);

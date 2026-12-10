@@ -11,6 +11,7 @@ import {
   findSpool, spoolNames,
 } from "../viewer/filaments.js";
 import { readFileSync } from "node:fs";
+import { SHINE_LOOKS, SHINE_GROUPS, FLAKE_DEFAULT, findLook, lookNamed } from "../viewer/shinelab.js";
 
 let pass = 0, fail = 0;
 const check = (label, ok, detail = "") => {
@@ -19,6 +20,40 @@ const check = (label, ok, detail = "") => {
 };
 const HTML = readFileSync(new URL("../viewer/index.html", import.meta.url), "utf8");
 const isHex = (s) => /^#[0-9a-f]{6}$/i.test(s);
+
+console.log("\nShine lab looks\n");
+{
+  // The looks are saved by id and drawn by number, so neither may repeat, and a spool's recipe has to
+  // name a look that exists: a typo there would quietly draw the spool as Silk + film.
+  check("every look has its own id and its own shader number",
+    new Set(SHINE_LOOKS.map((l) => l.id)).size === SHINE_LOOKS.length && new Set(SHINE_LOOKS.map((l) => l.n)).size === SHINE_LOOKS.length);
+  check("every look sits in a group the pickers list", SHINE_LOOKS.every((l) => SHINE_GROUPS.includes(l.group)));
+  check("a flake recipe only uses numbers the shader reads",
+    SHINE_LOOKS.every((l) => Object.keys(l.fk || {}).every((k) => k in FLAKE_DEFAULT)));
+  const recipes = SPOOLS.filter((s) => s.shine);
+  check("the spools with a Shine lab recipe name real looks", recipes.length >= 7 && recipes.every((s) => findLook(s.shine.look)),
+    recipes.filter((s) => !findLook(s.shine.look)).map((s) => s.id).join(", "));
+  check("...and their overrides are numbers the shader reads",
+    recipes.every((s) => Object.keys(s.shine.fk || {}).every((k) => k in FLAKE_DEFAULT)));
+  check("...every flake spool has one, so glitter looks the same whichever spool it is",
+    SPOOLS.filter((s) => s.flake).every((s) => s.shine));
+  check("fxFor hands the recipe on, and the old flake numbers stay for the exports",
+    fxFor(findSpool("smoky-violet")).shine?.look === "galaxy" && fxFor(findSpool("smoky-violet")).flake === 1 && fxFor(findSpool("ruby-red")).shine === null);
+  check("a recipe turns the old flake off in both the model-wide and the per-part path",
+    (HTML.match(/flake\.value = fx\.shine \? 0 : fx\.flake;/g) || []).length === 2);
+  check("the Shine lab filament is a Developer mode entry, and the last in the list",
+    /<option value="shine-lab" data-lab>Shine lab<\/option>\s*<\/select>/.test(HTML) && /if \(shineOpt\) sel\.appendChild\(shineOpt\);/.test(HTML));
+  // Named in code: shine("galaxy", part), // shine: inner hex mosaic, finish("shine:opal-depth", part)
+  check("a look is found by its id, by its name as the lab shows it, and behind a shine: prefix",
+    lookNamed("galaxy")?.id === "galaxy" && lookNamed("Inner hex mosaic")?.id === "inner-hex-mosaic"
+    && lookNamed("shine:opal-depth")?.id === "opal-depth" && lookNamed("Silk + film")?.id === "silk-film");
+  check("...never by a near miss, and never the plain look", lookNamed("galaxi") === null && lookNamed("plain") === null && lookNamed("") === null);
+  check("every look can be named by the name it is shown under", SHINE_LOOKS.filter((l) => l.id !== "plain").every((l) => lookNamed(l.name)?.id === l.id));
+  check("shine(look, part) rides on the part as a finish, and one line names the whole model",
+    HTML.includes("return vocab.finish(`shine:${String(name ?? \"\").trim()}`, ...shapes);") && HTML.includes("(filament|shine)"));
+  check("a part with no look keeps the program it always had",
+    /m\.customProgramCacheKey = \(\) => "brep-solid-shine";/.test(HTML) && /m\.customProgramCacheKey = \(\) => "brep-solid";/.test(HTML));
+}
 
 console.log("\nthe line-up is what was agreed\n");
 {
@@ -558,7 +593,7 @@ console.log("\nthe glint is a real specular test against the real lights\n");
   check("every spool with flake is see-through",
     SPOOLS.filter((s) => s.flake).every((s) => s.t > 0 && s.a < 1));
   check("...and is shown see-through however it was named",
-    /const t = spoolSeeThrough\(f\) \? f\.t : 0;/.test(HTML) && /mat\.filamentChosen \|\| !!f\?\.spool\?\.flake/.test(HTML));
+    /const t = spoolSeeThrough\(f\) && !f\.spool\?\.shine \? f\.t : 0;/.test(HTML) && /mat\.filamentChosen \|\| !!f\?\.spool\?\.flake/.test(HTML));
   check("a flake stays solid however clear the body round it",
     /gl_FragColor\.a = max\(gl_FragColor\.a, clamp\(dot\(fxGlint/.test(HTML));
   check("...sampled along the refracted view ray (parallax)",

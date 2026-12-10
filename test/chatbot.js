@@ -1980,11 +1980,28 @@ console.log("\nhearing a newcomer\n");
     check("...and an open model's change goes to the AI as a quick edit", /const quickEdit = withPicture \|\| \(text !== RETRY_TEXT/.test(HTML)
       && /lowReasoning: !!house \|\| quickEdit,/.test(HTML) && /This is an EDIT of the model above, not a new design/.test(HTML));
     check("...and so does a reply that acts on its own (undo)", /const acts = !!local\.run\?\.length;/.test(HTML)
-      && /if \(!acts\) quickReplies\(/.test(HTML));
+      && /if \(!acts\) tryWithAI\(/.test(HTML));
     check("...on a copy of the chat state", /const local = botRespond\(text, probe, code\.value, modelDims\);/.test(HTML)
       && /Object\.assign\(botState, probe\);/.test(HTML));
-    check("...with one tap to the AI instead", /quickReplies\(\[`ask the AI instead: \$\{text\}`\], \["Ask the AI instead"\], \["spark"\]\);/.test(HTML)
+    check("...with one tap to the AI instead", /if \(!acts\) tryWithAI\(text\);/.test(HTML)
+      && /chatInput\.value = `ask the AI instead: \$\{text\}`;/.test(HTML)
       && /const AI_INSTEAD = \/\^\(\?:ask\|use\) the ai/.test(HTML));
+    // Try with AI: under every answer the AI did not write, whenever one can be asked
+    check("the built-in helper's own answers carry Try with AI too", /maybeOfferRealAI\(r\);[\s\S]{0,400}if \(!r\.run\?\.length\) tryWithAI\(text\);/.test(HTML)
+      && /if \(!local\.run\?\.length\) tryWithAI\(text\);/.test(HTML));
+    check("...shown only when an AI is there to ask, the house AI answering for a visitor with none", /if \(!text \|\| !\(ownAiUsable\(\) \|\| houseAiReady\(\)\)\) return null;/.test(HTML)
+      && /if \(!ownAiUsable\(\)\) houseNext = houseCfg\(\);/.test(HTML));
+    check("\"ask the AI\" typed with no AI of one's own goes to the house AI", /if \(askedForAI && !house && !ownAiUsable\(\) && houseAiReady\(\)\) house = houseCfg\(\);/.test(HTML));
+    // a wholly new AI design is a new project: its own name, plain material, and Back returns to the one before
+    check("a new AI design starts a new project", /if \(freshDesign\) \{ beginNewProject\(text\);/.test(HTML)
+      && /nameNewProject\(fence\[1\]\.trim\(\)\);/.test(HTML));
+    check("...in plain material unless Settings says to keep it (off by default)", /if \(!prefs\.keepMaterial && lookOverridesDesign\(\)\) resetLook\("quiet"\);/.test(HTML)
+      && /keepMaterial: false,/.test(HTML) && /id="set-keep-material"/.test(HTML));
+    check("...and Back / Forward put a step's project name and filament back", (HTML.match(/restoring = false;\s*restoreProject\(\);/g) || []).length === 2
+      && /if \(!restoring && hist\.stack\[hist\.i\] !== v\) noteProject\(v\);/.test(HTML));
+    check("the code unlocks the house AI for anyone whose own AI cannot answer (a provider with no key)",
+      /const premiumHouse = !house && !ownAiUsable\(\) && premiumOn\(\) \? houseCfg\(\) : null;/.test(HTML)
+      && /\(aiProvider\.value !== "builtin" && !!aiKey\.value\.trim\(\)\)/.test(HTML));
     check("the catalog-first block sits before the gem policy",
       HTML.indexOf("if (!house && !forceAI) {") < HTML.indexOf("if (!house && gemWantsLocalFirst()) {"));
     check("a helper build is judged by its own result, not the next build",

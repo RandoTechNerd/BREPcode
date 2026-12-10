@@ -1,4 +1,4 @@
-// design.js — the Code | Design switch.
+// design.js — the Code | Design | Tinker switch.
 //
 // Design mode is the human-editable, Fusion/SolidWorks-style way of working on
 // the same model: a model browser, a timeline, selection, a move gizmo and
@@ -18,7 +18,7 @@ export const MODE_KEY = "brepcode.mode";   // the old remembered pick, cleared o
 // the Design help page (how-to, keys, FAQ, limits): the Beta tag, the
 // sketch panel's ?, F1 and the About card all open it
 export const HELP_URL = "design-help.html";
-export const MODES = ["code", "design"];
+export const MODES = ["code", "design", "tinker"];
 
 // The mode a link asks for, else `start` (the setting), else Code.
 export function readMode(loc = globalThis.location, start = "code") {
@@ -62,6 +62,20 @@ const CSS = `
 #mode-switch.compact:not(:hover):not(:focus-within) .beta { max-width: 0; opacity: 0; margin-left: 0; padding-left: 0; padding-right: 0; }
 #mode-switch.compact:not(:hover):not(:focus-within) button { padding-left: 10px; padding-right: 10px; }
 #mode-switch:hover, #mode-switch:focus-within { z-index: 100003; }
+/* Just clicked: straight back to the letters (C D T), even with the pointer
+   still on it, so the tool bar beside it is not covered and nothing shifts.
+   It opens out again the next time the pointer comes back to it. */
+#mode-switch.quiet .ms-rest { max-width: 0 !important; opacity: 0 !important; }
+#mode-switch.quiet button { padding-left: 10px !important; padding-right: 10px !important; }
+/* Design and Tinker are still being filled out. Said once: the first time
+   either is clicked, a small note beside the switch for two seconds. */
+#mode-beta {
+  position: fixed; z-index: 100004; padding: 5px 10px; border-radius: 999px; white-space: nowrap; pointer-events: none;
+  font: 700 10px/1.2 system-ui, -apple-system, "Segoe UI", sans-serif; letter-spacing: 0.08em; text-transform: uppercase;
+  background: #3a2c0b; color: #ffcf7a; border: 1px solid #8a6a1c; box-shadow: 0 4px 14px rgba(0, 0, 0, 0.3);
+  opacity: 0; transform: translateX(-6px); transition: opacity 0.18s ease, transform 0.18s ease;
+}
+#mode-beta.on { opacity: 1; transform: none; }
 `;
 
 // Builds the switch, applies the starting mode, and returns
@@ -79,8 +93,35 @@ export function initModeSwitch({ start = "code", onChange } = {}) {
   bar.setAttribute("role", "group");
   bar.setAttribute("aria-label", "Editing mode");
   bar.innerHTML = `<button type="button" data-mode="code" aria-label="Code" title="Code: write or ask for the model in text (the way BREPcode has always worked)">C<span class="ms-rest">ode</span></button>`
-    + `<button type="button" data-mode="design" aria-label="Design" title="Design: point-and-click CAD on the same model: browser, timeline, move gizmo. Beta: still being filled out.">D<span class="ms-rest">esign</span><span class="beta" title="Design mode is in beta: what works, what doesn't yet, its keys and how-tos (opens the Design help)">Beta</span></button>`;
+    + `<button type="button" data-mode="design" aria-label="Design" title="Design: point-and-click CAD on the same model: browser, timeline, move gizmo. Beta: still being filled out.">D<span class="ms-rest">esign</span></button>`
+    + `<button type="button" data-mode="tinker" aria-label="Tinker" title="Tinker: drag shapes onto a plate, stretch and turn them by hand, make holes, group. Beta: still being filled out.">T<span class="ms-rest">inker</span></button>`
+    ;
   document.body.append(bar);
+  // "Beta", once per mode: the first click on D or on T shows a short note to
+  // the right of the switch, gone again after two seconds. (BETA_KEY remembers
+  // which have been shown; a blocked storage just means it shows again.)
+  const BETA_KEY = "brepcode.betaSeen", BETA_MS = 2000;
+  let betaEl = null, betaT = 0;
+  const betaNote = (m) => {
+    let seen = [];
+    try { seen = JSON.parse(localStorage.getItem(BETA_KEY) || "[]"); } catch { seen = []; }
+    if (seen.includes(m)) return;
+    try { localStorage.setItem(BETA_KEY, JSON.stringify([...seen, m])); } catch { /* shown again next time */ }
+    betaEl?.remove();
+    clearTimeout(betaT);
+    const el = document.createElement("div");
+    el.id = "mode-beta";
+    el.setAttribute("role", "status");
+    el.textContent = "beta";
+    document.body.append(el);
+    betaEl = el;
+    // in the room the folded switch has just given back (where its words were)
+    const place = () => { const r = bar.getBoundingClientRect(); el.style.left = `${Math.round(r.right + 8)}px`; el.style.top = `${Math.round(r.top + (r.height - el.offsetHeight) / 2)}px`; };
+    place();
+    setTimeout(() => { place(); el.classList.add("on"); }, 20);
+    for (const t of [120, 260, 420]) setTimeout(place, t);
+    betaT = setTimeout(() => { el.classList.remove("on"); setTimeout(() => { el.remove(); if (betaEl === el) betaEl = null; }, 220); }, BETA_MS);
+  };
 
   // Fold to C | D after a few seconds left alone. --ms-right (its folded right
   // edge) is what the Design toolbar lines up against, so the bar keeps its
@@ -93,7 +134,7 @@ export function initModeSwitch({ start = "code", onChange } = {}) {
   };
   const fold = () => { bar.classList.add("compact"); setTimeout(markRight, 260); };
   const armFold = () => { clearTimeout(foldT); foldT = setTimeout(fold, FOLD_MS); };
-  bar.addEventListener("pointerleave", armFold);
+  bar.addEventListener("pointerleave", () => { bar.classList.remove("quiet"); armFold(); });
   bar.addEventListener("focusout", () => { if (!bar.matches(":focus-within")) armFold(); });
   armFold();
 
@@ -107,10 +148,14 @@ export function initModeSwitch({ start = "code", onChange } = {}) {
     return mode;
   };
   bar.addEventListener("click", (e) => {
-    // the Beta tag opens the Design help (and still switches to Design)
-    if (e.target.closest(".beta")) window.open(HELP_URL, "_blank", "noopener");
     const b = e.target.closest("button[data-mode]");
-    if (b) setMode(b.dataset.mode);
+    if (!b) return;
+    setMode(b.dataset.mode);
+    // fold at once to the letters; the pointer leaving lets it open out again later
+    bar.classList.add("compact", "quiet");
+    b.blur();
+    setTimeout(markRight, 260);
+    if (b.dataset.mode !== "code") betaNote(b.dataset.mode);
   });
   try { localStorage.removeItem(MODE_KEY); } catch { /* storage blocked: nothing kept anyway */ }
   setMode(readMode(globalThis.location, start));

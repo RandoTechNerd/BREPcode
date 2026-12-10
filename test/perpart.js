@@ -339,7 +339,8 @@ console.log("\nthe view turns around the model\n");
   // is the whole look of it.
   has("function spoolSeeThrough(f) { return mat.filamentChosen || !!f?.spool?.flake || !!f?.spool?.clear; }",
     "a spool's glassiness applies when picked by hand, when the spool has flake, or when see-through is what the spool is");
-  has("const t = spoolSeeThrough(f) ? f.t : 0;", "...and nowhere else");
+  // (a spool with a Shine lab recipe is see-through in that shader instead: it is not also refracted)
+  has("const t = spoolSeeThrough(f) && !f.spool?.shine ? f.t : 0;", "...and nowhere else");
   has('if (k === "opacity" && !mat.filamentChosen && !spool.flake && !spool.clear && look[k] < 100) continue;',
     "...and a plain spool's preset cannot fade an un-chosen model either",
     "a see-through spool's lighting preset ships an opacity under 100");

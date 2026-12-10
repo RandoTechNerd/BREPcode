@@ -40,7 +40,7 @@ const PORT = Number(process.env.BREPCODE_AGENT_PORT || 5757);
 // Long jobs get their own ceiling. A kernel build of a heavy part legitimately
 // runs for minutes and the default would report a timeout on a build that was
 // going perfectly well — the same mistake VidHelm's bridge made on exports.
-const LONG = new Set(["live_view", "set_code", "edit_code", "build", "set_param", "get_stl", "catalog_find", "check_fit", "export_parts", "render", "drawing", "chat_wait"]);
+const LONG = new Set(["live_view", "set_code", "edit_code", "build", "set_param", "get_stl", "catalog_find", "check_fit", "export_parts", "render", "drawing", "chat_wait", "strength_check"]);
 // a set of path-traced shots can take a while: each is a minute or two
 const timeoutFor = (action) => (action === "shots" ? 40 * 60 * 1000 : LONG.has(action) ? 10 * 60 * 1000 : 20000);
 

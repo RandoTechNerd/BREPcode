@@ -8,6 +8,8 @@
 //
 // NB build-site.mjs rewrites the /node_modules path below for the static site.
 
+import { weldSoup } from "./meshwork.js";
+
 let simpReady = null;
 
 // Test hook: node can't resolve the browser path, so the suite injects the
@@ -27,38 +29,32 @@ export const getSimplifier = () => getSimp();
 // the 3MF/STL parsers already produce. Returns the same shape, decimated to
 // ~targetTris across ALL parts, each part keeping its proportional share so
 // a tiny logo part doesn't get erased to make room for the hull.
-export async function simplifyObjects(objects, targetTris = 80000) {
+// onProgress(stage, done, of), optional: "decimating" as each part starts,
+// "checking" as each result is checked for holes.
+export async function simplifyObjects(objects, targetTris = 80000, { onProgress } = {}) {
   const S = await getSimp();
   const total = objects.reduce((n, o) => n + o.positions.length / 9, 0);
   if (total <= targetTris) return objects;
   const ratio = targetTris / total;
 
-  const reduced = objects.map((o) => {
+  const reduced = objects.map((o, part) => {
+    onProgress?.("decimating", part, objects.length);
     const soup = o.positions;
     const tris = soup.length / 9;
     const budget = Math.max(200, Math.round(tris * ratio));
     if (budget >= tris) return o;
 
     // weld the soup to an indexed mesh — the simplifier needs shared vertices
-    // to know which edges it may collapse. NB (-0).toFixed() is "-0.000",
-    // a DIFFERENT key from "0.000": without the normalisation, vertices on
-    // the axes split in two, the simplifier sees phantom boundaries there,
-    // and the output comes back full of open edges the kernel refuses.
-    const fx = (x) => { const s = x.toFixed(3); return s === "-0.000" ? "0.000" : s; };
-    const key2idx = new Map();
-    const verts = [];
-    const idx = new Uint32Array(tris * 3);
-    for (let i = 0; i < soup.length; i += 3) {
-      const k = `${fx(soup[i])},${fx(soup[i + 1])},${fx(soup[i + 2])}`;
-      let v = key2idx.get(k);
-      if (v === undefined) {
-        v = verts.length / 3;
-        key2idx.set(k, v);
-        verts.push(soup[i], soup[i + 1], soup[i + 2]);
-      }
-      idx[i / 3] = v;
-    }
-    const pos = Float32Array.from(verts);
+    // to know which edges it may collapse. Corners within a thousandth of a
+    // millimetre are one vertex. The keys are whole numbers, so a hair below
+    // zero and zero itself are the same key: as text, "-0.000" and "0.000"
+    // were not, vertices on the axes split in two, the simplifier saw
+    // phantom boundaries there, and the output came back full of open edges
+    // the kernel refuses. (Text keys were also most of the wait: 5 s of a
+    // 2-million-triangle part's 7; this weld is a few tenths of one.)
+    const welded = weldSoup(soup, 1000);
+    const idx = welded.index;
+    const pos = Float32Array.from(welded.points);
 
     // target_error 0.01 = drift capped at ~1% of the part's size. If the cap
     // bites before the budget is reached, the result stays a little bigger —
@@ -98,6 +94,7 @@ export async function simplifyObjects(objects, targetTris = 80000) {
   // and a broken one with it. See the note where the code is generated.
   return await Promise.all(reduced.map(async (o, i) => {
     if (o === objects[i]) return o;                 // untouched, nothing to check
+    onProgress?.("checking", i, objects.length);
     try {
       const { weldTriangles, inspectMesh } = await import("../src/meshhealth.js");
       const mesh = weldTriangles(Float32Array.from(o.positions));

@@ -221,7 +221,7 @@ export async function unzipEntries(buf, namePattern) {
 // An object is EITHER a mesh or a list of components pointing at other objects
 // — possibly in a different part file. That second form is the 3MF "production
 // extension", and it is what every multi-part Bambu/Orca project uses.
-function parseModelPart(xml) {
+function parseModelPart(xml, onProgress) {
   const objects = new Map();
   // Split on object boundaries rather than regexing across the whole document:
   // a 2.6MB part with 100k vertices makes any backtracking regex miserable.
@@ -244,22 +244,130 @@ function parseModelPart(xml) {
     }
     if (components.length) { objects.set(id, { components }); continue; }
 
-    const verts = [];
-    for (const m of body.matchAll(/<vertex[^>]*\bx="([^"]+)"[^>]*\by="([^"]+)"[^>]*\bz="([^"]+)"/g)) {
-      verts.push([+m[1], +m[2], +m[3]]);
-    }
-    const tris = [];
-    // what the slicer's paint tool left on a triangle, if anything (null for
-    // most): Bambu / Orca write paint_color, Prusa slic3rpe:mmu_segmentation
-    let paint = null;
-    for (const m of body.matchAll(/<triangle[^>]*\bv1="(\d+)"[^>]*\bv2="(\d+)"[^>]*\bv3="(\d+)"([^>]*)/g)) {
-      tris.push([+m[1], +m[2], +m[3]]);
-      const pc = m[4] && /\b(?:paint_color|mmu_segmentation)="([0-9A-Fa-f]+)"/.exec(m[4])?.[1];
-      if (pc) (paint ??= [])[tris.length - 1] = pc;
-    }
-    if (verts.length) objects.set(id, { verts, tris, paint });
+    const mesh = scanMesh(body, onProgress);
+    if (mesh.nVerts) objects.set(id, mesh);
   }
   return objects;
+}
+
+// The vertex and triangle lists of one <object>, read by walking the text
+// rather than by regex, into flat typed arrays.
+//
+// It reads exactly what the two regexes it replaces read (x, y, z in that
+// order inside one <vertex> tag; v1, v2, v3 in that order inside one
+// <triangle> tag, digits only; a paint attribute only after v3), but a
+// 2-million-triangle part took 12 s as regex matches pushed into arrays of
+// arrays, and takes about 2 s this way.
+//   verts: Float64Array, 3 a vertex     tris: Uint32Array, 3 a triangle
+//   paint: sparse array of hex strings by triangle, or null
+const isWord = (c) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c === 95;
+// where the value of attribute `name` starts inside [from, end), or -1 (the
+// name has to start a word, as \b did)
+function attrAt(s, key, from, end) {
+  let i = from;
+  for (;;) {
+    i = s.indexOf(key, i);
+    if (i < 0 || i >= end) return -1;
+    if (i > 0 && !isWord(s.charCodeAt(i - 1))) return i + key.length;
+    i += key.length;
+  }
+}
+const PAINT_ATTR = /\b(?:paint_color|mmu_segmentation)="([0-9A-Fa-f]+)"/;
+function scanMesh(body, onProgress) {
+  let verts = new Float64Array(3 * 4096), nv = 0;
+  let p = 0;
+  const total = body.length || 1;
+  let tick = 0;
+  for (;;) {
+    p = body.indexOf("<vertex", p);
+    if (p < 0) break;
+    let e = body.indexOf(">", p);
+    if (e < 0) e = body.length;
+    const xs = attrAt(body, 'x="', p + 7, e);
+    const xe = xs < 0 ? -1 : body.indexOf('"', xs);
+    const ys = xe < 0 ? -1 : attrAt(body, 'y="', xe + 1, e);
+    const ye = ys < 0 ? -1 : body.indexOf('"', ys);
+    const zs = ye < 0 ? -1 : attrAt(body, 'z="', ye + 1, e);
+    const ze = zs < 0 ? -1 : body.indexOf('"', zs);
+    if (ze > zs && ze <= e && xe > xs && ye > ys) {
+      if (nv * 3 + 3 > verts.length) { const g = new Float64Array(verts.length * 2); g.set(verts); verts = g; }
+      verts[nv * 3] = +body.substring(xs, xe);
+      verts[nv * 3 + 1] = +body.substring(ys, ye);
+      verts[nv * 3 + 2] = +body.substring(zs, ze);
+      nv++;
+    }
+    p = e;
+    if (onProgress && (++tick & 0x3ffff) === 0) onProgress(p / total);
+  }
+
+  let tris = new Uint32Array(3 * 4096), nt = 0;
+  let paint = null;
+  // digits up to the closing quote, as (\d+)" did; -1 when it is anything else
+  let numEnd = 0;
+  const int = (at, end) => {
+    let v = 0, i = at;
+    for (; i < end; i++) {
+      const c = body.charCodeAt(i);
+      if (c === 34) break;
+      if (c < 48 || c > 57) return -1;
+      v = v * 10 + (c - 48);
+    }
+    if (i === at || i >= end) return -1;
+    numEnd = i;
+    return v;
+  };
+  p = 0;
+  for (;;) {
+    p = body.indexOf("<triangle", p);
+    if (p < 0) break;
+    let e = body.indexOf(">", p);
+    if (e < 0) e = body.length;
+    const s1 = attrAt(body, 'v1="', p + 9, e);
+    const a = s1 < 0 ? -1 : int(s1, e);
+    const s2 = a < 0 ? -1 : attrAt(body, 'v2="', numEnd + 1, e);
+    const b = s2 < 0 ? -1 : int(s2, e);
+    const s3 = b < 0 ? -1 : attrAt(body, 'v3="', numEnd + 1, e);
+    const c = s3 < 0 ? -1 : int(s3, e);
+    if (c >= 0) {
+      if (nt * 3 + 3 > tris.length) { const g = new Uint32Array(tris.length * 2); g.set(tris); tris = g; }
+      tris[nt * 3] = a; tris[nt * 3 + 1] = b; tris[nt * 3 + 2] = c;
+      // what the slicer's paint tool left on a triangle, if anything (nothing
+      // for most): Bambu / Orca write paint_color, Prusa slic3rpe:mmu_segmentation
+      if (e - numEnd > 14) {
+        const pc = PAINT_ATTR.exec(body.substring(numEnd + 1, e))?.[1];
+        if (pc) (paint ??= [])[nt] = pc;
+      }
+      nt++;
+    }
+    p = e;
+    if (onProgress && (++tick & 0x3ffff) === 0) onProgress(p / total);
+  }
+  return { verts: verts.subarray(0, nv * 3), nVerts: nv, tris: tris.subarray(0, nt * 3), nTris: nt, paint };
+}
+
+// A growable Float32Array: collect() used to push 19 million numbers into a
+// plain array and copy the lot into a typed one afterwards.
+function floatBag(room = 1024) {
+  return {
+    a: new Float32Array(Math.max(16, room)), n: 0,
+    need(k) {
+      if (this.n + k <= this.a.length) return;
+      const g = new Float32Array(Math.max(this.a.length * 2, this.n + k));
+      g.set(this.a.subarray(0, this.n));
+      this.a = g;
+    },
+    done() { return this.a.slice(0, this.n); },
+  };
+}
+
+// "a|b|c": each step a 3MF transform, applied left to right. Read ONCE into
+// numbers (it was re-read from text for every corner of every triangle); a
+// step that is not twelve finite numbers moves nothing, as before.
+function transformSteps(transform) {
+  return String(transform || "").split("|").filter(Boolean).map((t) => {
+    const n = t.trim().split(/\s+/).map(Number);
+    return n.length < 12 || n.some((v) => !Number.isFinite(v)) ? null : n;
+  }).filter(Boolean);
 }
 
 // 3MF transform: "m00 m01 m02 m10 m11 m12 m20 m21 m22 m30 m31 m32", row-major
@@ -358,17 +466,28 @@ export function paintLeaves(a, b, c, hex, out) {
 // edit individually, which is what the file meant in the first place.
 //
 // Returns [{ name, positions }] in build order.
-export async function parse3MFObjects(buf) {
+// onProgress(stage, fraction), optional: "unzipping" (no fraction), "reading"
+// (0..1 through the model text), "placing" (parts done so far). A caller in a
+// worker passes it on to the page; nothing here waits on it.
+export async function parse3MFObjects(buf, { onProgress } = {}) {
+  onProgress?.("unzipping");
   const parts = await unzipEntries(buf, /\.model$/i);
   if (!parts.size) throw new Error("no model data in that 3MF");
 
   const dec = new TextDecoder();
   const byPath = new Map();                       // "/3D/x.model" -> Map(id -> object)
   const norm = (p) => "/" + String(p || "").replace(/^\/+/, "");
-  for (const [name, bytes] of parts) byPath.set(norm(name), parseModelPart(dec.decode(bytes)));
+  let allBytes = 0, doneBytes = 0;
+  for (const bytes of parts.values()) allBytes += bytes.length;
+  for (const [name, bytes] of parts) {
+    const share = bytes.length / (allBytes || 1), base = doneBytes / (allBytes || 1);
+    byPath.set(norm(name), parseModelPart(dec.decode(bytes), onProgress && ((f) => onProgress("reading", base + f * share))));
+    doneBytes += bytes.length;
+  }
 
   const rootPath = [...byPath.keys()].find((k) => /3dmodel\.model$/i.test(k)) || [...byPath.keys()][0];
   const rootXml = dec.decode(parts.get(rootPath.slice(1)) ?? [...parts.values()][0]);
+  parts.clear();                                  // the text is read; the bytes are 100 MB+ on a dense file
 
   // Collect the triangles of ONE mesh object, with every transform on the way
   // down applied. Components can nest and, in a broken file, cycle.
@@ -386,31 +505,71 @@ export async function parse3MFObjects(buf) {
       }
       return;
     }
-    const steps = String(transform || "").split("|").filter(Boolean);
-    const placed = (i) => {
-      let v = obj.verts[i];
-      if (v) for (const step of steps) v = applyTransform(v, step);
-      return v;
-    };
-    for (const [ti, t] of obj.tris.entries()) {
-      for (const i of t) {
-        const v = placed(i);
-        if (!v) continue;
-        into.push(v[0], v[1], v[2]);
+    // every vertex placed once, with the same sums in the same order as
+    // applyTransform (so the numbers are the ones it gave)
+    const steps = transformSteps(transform);
+    const nV = obj.nVerts;
+    let V = obj.verts;
+    if (steps.length) {
+      V = new Float64Array(nV * 3);
+      for (let i = 0; i < nV * 3; i += 3) {
+        let x = obj.verts[i], y = obj.verts[i + 1], z = obj.verts[i + 2];
+        for (const n of steps) {
+          const nx = x * n[0] + y * n[3] + z * n[6] + n[9];
+          const ny = x * n[1] + y * n[4] + z * n[7] + n[10];
+          const nz = x * n[2] + y * n[5] + z * n[8] + n[11];
+          x = nx; y = ny; z = nz;
+        }
+        V[i] = x; V[i + 1] = y; V[i + 2] = z;
       }
+    }
+    const T = obj.tris, nT = obj.nTris, paint = obj.paint;
+    const bag = into.bag;
+    bag.need(nT * 9);
+    let P = into.paint;
+    const emit = (state, p, q, r) => {
+      if (!state) return;
+      P.pos.need(9);
+      const a = P.pos.a, n = P.pos.n;
+      a[n] = p[0]; a[n + 1] = p[1]; a[n + 2] = p[2];
+      a[n + 3] = q[0]; a[n + 4] = q[1]; a[n + 5] = q[2];
+      a[n + 6] = r[0]; a[n + 7] = r[1]; a[n + 8] = r[2];
+      P.pos.n = n + 9;
+      P.states.push(state);
+    };
+    for (let ti = 0; ti < nT; ti++) {
+      const i0 = T[ti * 3], i1 = T[ti * 3 + 1], i2 = T[ti * 3 + 2];
+      const A = bag.a;
+      let n = bag.n;
+      if (i0 < nV) { A[n++] = V[i0 * 3]; A[n++] = V[i0 * 3 + 1]; A[n++] = V[i0 * 3 + 2]; }
+      if (i1 < nV) { A[n++] = V[i1 * 3]; A[n++] = V[i1 * 3 + 1]; A[n++] = V[i1 * 3 + 2]; }
+      if (i2 < nV) { A[n++] = V[i2 * 3]; A[n++] = V[i2 * 3 + 1]; A[n++] = V[i2 * 3 + 2]; }
+      bag.n = n;
       // the painted pieces of this triangle, where it will sit in the model
-      const pc = obj.paint?.[ti];
+      const pc = paint && paint[ti];
       if (!pc) continue;
-      const a = placed(t[0]), b = placed(t[1]), c = placed(t[2]);
-      if (!a || !b || !c) continue;
-      const P = (into.paint ??= { positions: [], states: [] });
-      const mark = P.positions.length, markS = P.states.length;
-      const good = paintLeaves(a, b, c, pc, (state, p, q, r) => {
-        if (!state) return;
-        P.positions.push(p[0], p[1], p[2], q[0], q[1], q[2], r[0], r[1], r[2]);
-        P.states.push(state);
-      });
-      if (!good) { P.positions.length = mark; P.states.length = markS; }   // misread: leave it unpainted
+      if (i0 >= nV || i1 >= nV || i2 >= nV) continue;
+      P ??= (into.paint = { pos: floatBag(4096), states: [] });
+      if (pc.length === 1) {
+        // one character is a whole triangle in one state: by far the common
+        // case (a model painted by region), so it skips the tree walk
+        const nib = NIB[pc.charCodeAt(0) & 127];
+        if (nib === 4 || nib === 8) {
+          P.pos.need(9);
+          const a = P.pos.a, m = P.pos.n;
+          a[m] = V[i0 * 3]; a[m + 1] = V[i0 * 3 + 1]; a[m + 2] = V[i0 * 3 + 2];
+          a[m + 3] = V[i1 * 3]; a[m + 4] = V[i1 * 3 + 1]; a[m + 5] = V[i1 * 3 + 2];
+          a[m + 6] = V[i2 * 3]; a[m + 7] = V[i2 * 3 + 1]; a[m + 8] = V[i2 * 3 + 2];
+          P.pos.n = m + 9;
+          P.states.push(nib >> 2);
+          continue;
+        }
+        if (nib === 0) continue;                    // a whole triangle, unpainted
+      }
+      const mark = P.pos.n, markS = P.states.length;
+      const good = paintLeaves([V[i0 * 3], V[i0 * 3 + 1], V[i0 * 3 + 2]], [V[i1 * 3], V[i1 * 3 + 1], V[i1 * 3 + 2]],
+        [V[i2 * 3], V[i2 * 3 + 1], V[i2 * 3 + 2]], pc, emit);
+      if (!good) { P.pos.n = mark; P.states.length = markS; }   // misread: leave it unpainted
     }
   };
 
@@ -426,21 +585,22 @@ export async function parse3MFObjects(buf) {
   // granularity a slicer shows and the one worth editing.
   const out = [];
   const push = (path, id, transform, label, compXf = null, itemXf = null) => {
-    const acc = [];
+    const acc = { bag: floatBag(), paint: null };
     collect(path, id, transform, 0, acc, new Set());
     // srcPath/srcId identify the object this part came from, so the colour
     // fallback can look up its pid/pindex without re-deriving the traversal
-    if (acc.length) {
+    if (acc.bag.n) {
       // compXf / itemXf: the part's own transform and its object's place on the plate, as the file
       // wrote them (kept so an export can hand the project back with this part untouched)
-      const o = { name: label, positions: new Float32Array(acc), srcPath: path, srcId: id, compXf, itemXf };
+      const o = { name: label, positions: acc.bag.done(), srcPath: path, srcId: id, compXf, itemXf };
       // paint: the painted pieces as their own triangles, each with the
       // extruder it was painted for and that extruder's colour
       if (acc.paint?.states.length) {
-        o.paint = { positions: new Float32Array(acc.paint.positions), states: Uint16Array.from(acc.paint.states),
+        o.paint = { positions: acc.paint.pos.done(), states: Uint16Array.from(acc.paint.states),
           colors: filaments };
       }
       out.push(o);
+      onProgress?.("placing", out.length);
     }
   };
 
@@ -467,7 +627,7 @@ export async function parse3MFObjects(buf) {
   } else {
     // No build section: every mesh we found, wherever it lives.
     for (const [path, objs] of byPath) {
-      for (const [id, o] of objs) if (o.verts) push(path, id, null, `part ${out.length + 1}`);
+      for (const [id, o] of objs) if (o.nVerts) push(path, id, null, `part ${out.length + 1}`);
     }
   }
   // What the slicer called each part, and which are holes. A Bambu / Orca
@@ -508,7 +668,10 @@ export async function parse3MFObjects(buf) {
 // One clear colour per extruder, for files that name extruders but not their filaments.
 const DEFAULT_EXTRUDER_COLOURS = ["#F2F2F2", "#D62828", "#2A9D4B", "#2F6FDB", "#F4C430", "#8E44AD", "#F28C28",
   "#1FB5B0", "#E75480", "#5C3A1E", "#222222", "#9CCB3B", "#7FA7E8", "#B8B8B8", "#C0392B", "#16A085"];
-export async function parse3MFPartColours(buf) {
+// `objects`, optional: what parse3MFObjects() already returned for this file,
+// so the fallback below does not read a dense file a second time just to
+// learn which object each part came from.
+export async function parse3MFPartColours(buf, { objects: known } = {}) {
   let cfg = "", proj = "";
   try { cfg = new TextDecoder().decode(await unzipEntry(buf, /model_settings\.config$/i)); } catch { cfg = ""; }
   try { proj = new TextDecoder().decode(await unzipEntry(buf, /project_settings\.config$/i)); } catch { /* colours unknown */ }
@@ -542,7 +705,7 @@ export async function parse3MFPartColours(buf) {
   // (and what our own colored3MF always wrote). Aligned by srcPath/srcId,
   // never by guesswork about ordering.
   try {
-    const objects = await parse3MFObjects(buf);
+    const objects = known || await parse3MFObjects(buf);
     const parts = await unzipEntries(buf, /\.model$/i);
     const dec = new TextDecoder();
     const palettes = new Map();   // "path" -> Map(groupId -> [hex...])

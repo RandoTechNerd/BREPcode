@@ -371,11 +371,11 @@ console.log("\nthe viewer: wiring, Code mode untouched\n");
   check("the body drag and the gizmo share moveMembersOf", /moveMembersOf\(fid, site\)/.test(html) && /moveMembers: \(fid\) =>/.test(html));
   check("the gizmo's press stands the body drag aside", /designUI\?\.gizmoOwnsPointer\(\)/.test(html));
   check("spawnHandles / clearHandles tell the shell", /designUI\?\.onSelect\(fid\)/.test(html) && /designUI\?\.onSelect\(null\)/.test(html));
-  check("the shell is switched by the mode", /initModeSwitch\(\{ start: startMode, onChange: \(m\) => \{\s*if \(prefs\.lastMode !== m\) setPref\("lastMode", m\);\s*if \(m === "design"\) rememberCodeLayout\(\);\s*designUI\.setActive\(m === "design"\);/.test(html));
+  check("the shell is switched by the mode", /initModeSwitch\(\{ start: startMode, onChange: \(m\) => \{\s*if \(prefs\.lastMode !== m\) setPref\("lastMode", m\);\s*if \(m !== "code" && !codeLayout\) rememberCodeLayout\(\);\s*designUI\.setActive\(m === "design"\);\s*tinkerUI\.setActive\(m === "tinker"\);/.test(html));
   // windows in Design mode: a right-hand column, never on Design's own panels
   check("Design mode windows share a right-hand column", /\(dz\|cc\)-col:\(left\|right\)/.test(html)
     && /`dz-col:right:\$\{members\.indexOf\(card\)\}/.test(html));
-  check("switching to Design moves the open windows; back to Code puts them back", /if \(m === "design"\) \{ relayoutForDesign\(\); noteDesignLayout\(\); \}\s*else restoreCodeLayout\(\);/.test(html)
+  check("switching to Design moves the open windows; back to Code puts them back", /if \(m !== "code"\) \{ relayoutForDesign\(\); noteDesignLayout\(\); \}\s*else restoreCodeLayout\(\);/.test(html)
     && /if \(s\.after != null && spot\(c\) !== s\.after\) continue;/.test(html)
     && /if \(inDesign\(\)\) relayoutForDesign\(\);/.test(html));
   check("Design panels stay in front and step left of the column",

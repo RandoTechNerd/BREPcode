@@ -380,5 +380,89 @@ console.log("\nit does not fall over on real input\n");
   check("...and the outside is knurled", Math.max(...knob.map((p) => Math.hypot(p[0], p[1]))) > 17.2);
 }
 
+// ------------------------------------------------ several names, one statement
+//
+// A tester opened "Plate with 4 bolt holes" and "Box with a lid" and was told
+// neither had a named dimension. Both declare five, as one comma-separated
+// statement, and only the first name of a statement was ever read (and then
+// refused, because a comma follows it rather than a semicolon).
+console.log("\nseveral names in one statement");
+{
+  const plate = `const W = 60, D = 40, T = 6, r = 2.5, inset = 7;
+const hole = (x, y) => translate([x, y, -1], cylinder({ r, h: T + 2, $fn: 32 }));
+return difference(cube([W, D, T]), hole(inset, inset));`;
+  check("const W = 60, D = 40, ... gives every name", names(plate).join() === "W,D,T,r,inset", names(plate).join());
+  check("...each with its own value", byName(plate, "r")?.value === 2.5 && byName(plate, "inset")?.value === 7);
+  const wider = applyParam(plate, "D", 55);
+  check("writing one rewrites that number and nothing else",
+    wider === plate.replace("D = 40", "D = 55"), wider.split("\n")[0]);
+  check("...the last in the list too", applyParam(plate, "inset", 9) === plate.replace("inset = 7", "inset = 9"));
+  check("...and the first", applyParam(plate, "W", 80) === plate.replace("W = 60", "W = 80"));
+
+  const mixed = `const WALL = 2, RIM = WALL * 2, lid = fn(1, 2), FIT = 0.3;`;
+  check("a computed name in the list is still left alone", names(mixed).join() === "WALL,FIT", names(mixed).join());
+  check("a call with commas inside it is stepped over whole", !names(mixed).includes("lid"));
+
+  check("a bare comma expression is not a list of dials", names(`a = 1, b = 2;`).length === 0, names(`a = 1, b = 2;`).join());
+  check("a list that runs on to the next line keeps going",
+    names(`const A = 1, B = 2,\n  C = 3;`).join() === "A,B,C", names(`const A = 1, B = 2,\n  C = 3;`).join());
+  check("...and its last name can be written",
+    applyParam(`const A = 1, B = 2,\n  C = 3;`, "C", 4) === `const A = 1, B = 2,\n  C = 4;`);
+  check("half-typed: the finished names still show", names(`const A = 1, B`).join() === "A");
+  check("a vector and a text in a list", names(`const SIZE = [30, 20, 10], NAME = "x, y", N = 4;`).join() === "SIZE,NAME,N",
+    names(`const SIZE = [30, 20, 10], NAME = "x, y", N = 4;`).join());
+  // A catalog model keeps its fixed inner sizes in shared statements under its
+  // dials, and those must not become sliders (test/catalog.js checks all 200+).
+  const cat = `// Skadis bin: a bin that hangs on pegboard.
+// Every number below is a slider (Params). From the BREPcode catalog: skadis-bin.
+const width = 80;     // [30:220] width, mm
+const depth = 50;     // [20:150] depth, mm
+
+const tB = 5, tabW = 4.5, tabH = 10;                 // a 5 mm board
+const upT = 4, rise = 7;
+return cube([width, depth, tB]);`;
+  check("a catalog model shows its dials and not its inner sizes", names(cat).join() === "width,depth", names(cat).join());
+  check("...and the same text without the catalog header shows them all",
+    names(cat.replace("From the BREPcode catalog: skadis-bin.", "")).join() === "width,depth,tB,tabW,tabH,upT,rise");
+  const fixedLine = `const A = 1, B = 2; // fixed`;
+  check("// fixed covers the whole statement", names(fixedLine).length === 0);
+  const ranged = `const A = 1, B = 2; // [0:10]`;
+  check("a range on a shared line is not guessed onto either", byName(ranged, "A")?.max !== 10 || byName(ranged, "B")?.max !== 10);
+  check("one name per line still reads its range", byName(`const A = 1; // [0:10]`, "A")?.max === 10);
+}
+
+// Every built-in example whose code names plain sizes at the top must show
+// them. Checked against the examples themselves so a new one cannot regress it.
+console.log("\nthe built-in examples");
+{
+  const { EXAMPLES } = await import("../viewer/welcome.js");
+  const { RECIPES } = await import("../viewer/assist.js");
+  const all = [
+    ...Object.values(EXAMPLES).map((e) => [e.title, e.code]),
+    ...RECIPES.map((e) => [e.label, e.code]),
+  ];
+  for (const [title, src] of all) {
+    // names the top level declares with a plain number, counted without params.js
+    const want = [];
+    let depth = 0;
+    for (const line of src.split("\n")) {
+      const bare = line.replace(/\/\/.*$/, "").replace(/(["'`])(?:\\.|(?!\1).)*\1/g, '""');
+      // only a statement that is nothing but names and plain numbers
+      if (depth === 0 && /^(const|let|var)\s+[A-Za-z_$][\w$]*\s*=\s*-?[\d.]+(\s*,\s*[A-Za-z_$][\w$]*\s*=\s*-?[\d.]+)*\s*;?\s*$/.test(bare)) {
+        for (const m of bare.matchAll(/([A-Za-z_$][\w$]*)\s*=/g)) want.push(m[1]);
+      }
+      for (const ch of bare) {
+        if ("([{".includes(ch)) depth++; else if (")]}".includes(ch)) depth = Math.max(0, depth - 1);
+      }
+    }
+    const got = names(src);
+    const missed = want.filter((n) => !got.includes(n));
+    check(`${title}: ${want.length ? `all ${want.length} named sizes are dials` : "no named sizes, none invented"}`,
+      missed.length === 0 && (want.length > 0 || got.every((n) => src.includes(n))), `missed ${missed.join(", ")}`);
+  }
+  check("Plate with 4 bolt holes has dials", names(RECIPES.find((r) => /bolt holes/.test(r.label)).code).length === 5);
+  check("Box with a lid has dials", names(EXAMPLES.box.code).length === 5);
+}
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);

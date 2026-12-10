@@ -6159,4 +6159,4 @@ export { assembly, polar } from "./assembly.js";
 
 // Flat pack (lab): a box printed as a flat net, outside face down, folded up
 // on a thin skin, its corners clicking together. src/flatpack.js.
-export { flatPack, flatPackSpec, flatPackParts, flatPackStations, flatPackPlaced, flatPackFootprint, FLATPACK_CLICKS, FLATPACK_CLOSURES, FLATPACK_SHAPES, FLATPACK_PATTERNS } from "./flatpack.js";
+export { flatPack, flatPackSpec, flatPackParts, flatPackStations, flatPackPlaced, flatPackFootprint, FLATPACK_CLICKS, FLATPACK_CLOSURES, FLATPACK_SHAPES, FLATPACK_PATTERNS, FLATPACK_KEY_STYLES, FLATPACK_NETS } from "./flatpack.js";

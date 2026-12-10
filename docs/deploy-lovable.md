@@ -49,6 +49,7 @@ application source.
 >    `/seedstarter` -> `/brep/index.html?seedstarter=1` (the seed starter),
 >    `/mados` -> `/brep/index.html?mados=1` (the MADOS studio),
 >    `/flat-pack` and `/origami` -> `/brep/index.html?flatpack=1` (the flat pack box),
+>    `/shine` -> `/brep/shine.html` (the Shine lab, a page of its own),
 >    and `/app` -> `/brep/index.html?app=1` (straight into the app, no front door).
 >    Every other route stays as it is.
 >

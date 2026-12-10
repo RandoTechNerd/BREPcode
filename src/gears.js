@@ -301,11 +301,13 @@ export function gear(opts = {}) {
       + `use a bigger module or more teeth`);
   }
 
+  // what this solid IS, riding on the node: assembly() reads it to tag the part "gear" (src/assembly.js gearOf)
+  const meta = { gear: { module: m, teeth: z, h, bore, pressure: num(opts.pressure, "pressure", PRESSURE_ANGLE) } };
   const body = linearExtrude({ h }, polygon(gearOutline(m, z, alpha, backlash, steps)));
-  if (!bore) return body;
+  if (!bore) return { ...body, meta };
   // Through the whole thickness and out both faces, so the boolean has no
   // coincident surface to argue about.
-  return difference(body, translate([0, 0, -0.5], cylinder({ r: bore / 2, h: h + 1, $fn: 48 })));
+  return { ...difference(body, translate([0, 0, -0.5], cylinder({ r: bore / 2, h: h + 1, $fn: 48 }))), meta };
 }
 
 // A gear with a hub — the collar that gives a grub screw something to bite and

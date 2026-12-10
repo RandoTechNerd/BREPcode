@@ -168,6 +168,11 @@ console.log("\noptionAt / optionTarget — Alt+Up/Down through word options\n");
   check("repair cycles the kernel's three levels", r?.options.join() === "NONE,BASIC,AGGRESSIVE");
   // a filename is a quoted string with no option list behind it — leave it be
   check("a plain string argument is not an option", optionAt(im, im.indexOf("part") + 1) === null);
+  // a catalog dial: the choices are the list in the line's own comment
+  const dl = 'const click = "keyhole";   // [keyhole, loop, dimple] how the corners join' + String.fromCharCode(10) + 'const name = "keyhole";';
+  const dv = optionAt(dl, dl.indexOf('"keyhole"') + 3);
+  check("a dial's string steps through its own choices", dv?.prop === "click" && dv.options.join() === "keyhole,loop,dimple" && optionTarget(dv, 1) === "loop" && optionTarget(dv, -1) === "dimple");
+  check("a string with no choice list is left alone", optionAt(dl, dl.lastIndexOf('"keyhole"') + 3) === null);
   // ...and neither is an unknown property
   check("an unknown property is not an option",
     optionAt('foo({ colour: "red" })', 16) === null);

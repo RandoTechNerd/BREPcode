@@ -78,6 +78,11 @@ createServer((req, res) => {
     res.writeHead(302, { location: `/viewer/index.html?${door[1]}=1` }).end();
     return;
   }
+  // /shine is a page of its own (the Shine lab), not a door into the app
+  if (/^\/shine\/?$/.test(pathname)) {
+    res.writeHead(302, { location: "/viewer/shine.html" }).end();
+    return;
+  }
 
   let filePath = normalize(join(root, pathname));
   if (!filePath.startsWith(root)) {          // no escaping the project directory

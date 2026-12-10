@@ -78,6 +78,13 @@ export const FAMILY = {
 // size is the fraction of cells that hold a speck, so it is coverage, not a
 // dimension. Below about 0.08 the surface looks clean; above 0.25 the specks
 // touch and it goes back to being a coat of paint.
+//
+// shine { look, fk }  THE LOOK THAT WON IN THE SHINE LAB (viewer/shinelab.js,
+//       brepcode.com/shine). A spool with one is drawn by the lab's shader: the
+//       named look, with fk overriding its flake recipe (the spool's own flake
+//       colour, how solid the body is). The window then shows that instead of
+//       `flake` and the refracted body; `flake`, t and a stay, because the
+//       exports, the Studio render and the per-spool lighting still read them.
 export const SPOOLS = [
   // ---------------------------------------------------------------- PLA
   {
@@ -88,6 +95,7 @@ export const SPOOLS = [
     base: "#dfe7ec",
     t: 0.66, atten: 46, a: 0.60, rough: 0.30, env: 0.14,
     flake: { density: 3.4, size: 0.19, strength: 3.0, colour: "#ffffff", rainbow: true },
+    shine: { look: "rainbow-glitter", fk: { dark: 0, alpha: 0.62 } },
   },
   {
     id: "pink-blue-gradient",
@@ -116,6 +124,7 @@ export const SPOOLS = [
     base: "#5326b8",
     t: 0.34, atten: 11, a: 0.84,
     flake: { density: 4.2, size: 0.16, strength: 2.8, colour: "#8fe8ff", rainbow: false },
+    shine: { look: "clear-sparkle", fk: { col: "#8fe8ff", dark: 0, alpha: 0.84, dens: 1.1, fill: 0.5, power: 30 } },
   },
   {
     // teal at the top running down to violet, with mirror flake
@@ -127,6 +136,7 @@ export const SPOOLS = [
     t: 0.30, atten: 20, a: 0.86, rough: 0.5, env: 0.16,
     grad: ["#7a4fd8", "#5a86e2", "#3cc8bd"],
     flake: { density: 3.1, size: 0.13, strength: 1.5, colour: "#ffffff", rainbow: false },
+    shine: { look: "fine-shimmer", fk: { dark: 0, alpha: 0.86, strength: 0.6 } },
   },
   {
     // gloss black with fine gold flake: nearly nothing until the light finds
@@ -138,6 +148,7 @@ export const SPOOLS = [
     base: "#0c0c0e",
     t: 0.26, atten: 8, a: 0.88, rough: 0.3, env: 0.5,
     flake: { density: 4.6, size: 0.08, strength: 1.6, colour: "#ffb428", rainbow: false },
+    shine: { look: "galaxy", fk: { rainbow: 0, col: "#ffb428", dark: 0, alpha: 0.9, dens: 1.5, size: 0.2, fill: 0.4 } },
   },
   {
     id: "ocean-gradient",
@@ -156,6 +167,8 @@ export const SPOOLS = [
     base: "#241a3a",
     t: 0.40, atten: 9, a: 0.78,
     flake: { density: 4.8, size: 0.10, strength: 2.2, colour: "#b79bff", rainbow: false },
+    // the lab's Galaxy: a dark body with fine flake, most of it the spool's violet and some of it foil
+    shine: { look: "galaxy", fk: { col: "#b79bff", rainbow: 0.6, dark: 0, alpha: 0.82 } },
   },
 
   // ---------------------------------------------------------------- TPU
@@ -168,6 +181,7 @@ export const SPOOLS = [
     t: 0.34, atten: 24, a: 0.82,
     grad: ["#ff9ad5", "#b98cf0", "#7fc4ff"],
     flake: { density: 3.9, size: 0.15, strength: 2.4, colour: "#ffffff", rainbow: true },
+    shine: { look: "holo-shimmer", fk: { dark: 0, alpha: 0.82, satin: 1 } },
   },
   {
     id: "gold-flake",
@@ -177,6 +191,7 @@ export const SPOOLS = [
     base: "#e6ded0",
     t: 0.58, atten: 42, a: 0.60, env: 0.20,
     flake: { density: 3.1, size: 0.17, strength: 3.2, colour: "#ffc95e", rainbow: false },
+    shine: { look: "gold-dust", fk: { col: "#ffc95e", dark: 0, alpha: 0.62 } },
   },
   {
     id: "pink-ombre",
@@ -296,6 +311,7 @@ export const SPOOLS = [
     base: "#f2c21b",
     t: 0.0, atten: 6, a: 1, rough: 0.26,
     tri: ["#d6202a", "#f4c417", "#1d58d0"],
+    shine: { look: "silk-layers" },
   },
   {
     id: "tri-bbp",
@@ -305,6 +321,7 @@ export const SPOOLS = [
     base: "#3b2a9e",
     t: 0.0, atten: 6, a: 1, rough: 0.25,
     tri: ["#101018", "#1f56e8", "#8a2fe0"],
+    shine: { look: "silk-layers" },
   },
 ];
 
@@ -458,6 +475,8 @@ export function fxFor(spool) {
     gradB: hexToRgb(stops ? stops[1] : "#ffffff"),
     gradC: hexToRgb(stops ? stops[2] : "#ffffff"),
     flake: f ? 1 : 0,
+    // the Shine lab recipe, when the spool has one: the window draws that instead of the flake above
+    shine: spool.shine || null,
     flakeDensity: f ? f.density : 0,
     flakeSize: f ? f.size : 0,
     flakeStrength: f ? f.strength : 0,
