@@ -129,6 +129,17 @@ export function faceOpText(text, body, { mode = "push", faces = [], by = 1, vec 
   return wrapText(text, body, `pushFace({ faces: [${list}], by: ${round(by)} }, `);
 }
 
+// LAB (Emboss): an outline drawn on a flat face, raised, sunk, or only cut in
+// as a face of its own. origin and normal are the plane of the face, in the
+// world; the outline is centred on the origin.
+export function sketchOpText(text, body, { mode = "emboss", origin = [0, 0, 0], normal = [0, 0, 1], shape = "circle", d = 10, w = 12, h = 6, by = 1 }) {
+  const on = `{ origin: [${origin.map((v) => round(v, 100)).join(", ")}], normal: [${normal.map((v) => round(v, 1e6)).join(", ")}] }`;
+  const outline = shape === "circle" ? `circle2d({ r: ${round(d / 2)} })`
+    : `polygon([[${round(-w / 2)}, ${round(-h / 2)}], [${round(w / 2)}, ${round(-h / 2)}], [${round(w / 2)}, ${round(h / 2)}], [${round(-w / 2)}, ${round(h / 2)}]])`;
+  if (mode === "split") return wrapText(text, body, `splitFace({ on: ${on}, shape: ${outline} }, `);
+  return wrapText(text, body, `emboss({ on: ${on}, shape: ${outline}, by: ${round(mode === "deboss" ? -Math.abs(by) : Math.abs(by))} }, `);
+}
+
 // ------------------------------------------------------------------- hollow
 // open: face normals ([x, y, z], world) of the faces to leave open
 export function openKeys(normals) {

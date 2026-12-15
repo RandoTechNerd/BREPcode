@@ -49,6 +49,7 @@ const TOOLS = [
     { id: "fillet", label: "Fillet", dialog: true, tip: "Round the edges you click", icon: `<path d="M3 13V8a5 5 0 0 1 5-5h5"/>` },
     { id: "chamfer", label: "Chamfer", dialog: true, tip: "Bevel the edges you click", icon: `<path d="M3 13V7l4-4h6"/>` },
     { id: "deformface", label: "Deform", dialog: true, lab: true, tip: "Push a smooth bump into a face where you click. The face stays one exact surface and its edges do not move (lab: Developer mode)", icon: `<path d="M2.5 11.5c2.5 0 3-6 5.5-6s3 6 5.5 6"/><path d="M2.5 13.5h11"/><circle cx="8" cy="5.5" r="1.1"/>` },
+    { id: "emboss", label: "Emboss", dialog: true, lab: true, tip: "Raise or sink a round or square outline on a flat face where you click, or just cut it in as a face of its own (lab: Developer mode)", icon: `<path d="M2.5 12.5h3v-4h5v4h3"/><path d="M5.5 8.5 8 5.5l2.5 3"/>` },
     { id: "faceedit", label: "Face edit", dialog: true, tip: "Push, move or delete the faces you click, on any solid, an imported STEP included", icon: `<path d="M3 5.5 8 3l5 2.5v5L8 13l-5-2.5z"/><path d="M8 8v5M8 8l5-2.5" stroke-dasharray="1.6 1.4"/>` },
     { id: "shell", label: "Shell", dialog: true, tip: "Hollow the selected shape, leaving the faces you click open", icon: `<rect x="2.5" y="2.5" width="11" height="11" rx="1"/><rect x="5" y="5" width="6" height="6"/>` },
     { id: "split", label: "Split", dialog: true, tip: "Cut a body in two along a plane or a flat face; each half is a body of its own", icon: `<rect x="2.5" y="3.5" width="11" height="9" rx="1"/><path d="M8 1.5v13" stroke-dasharray="1.6 1.4"/>` },
@@ -1449,6 +1450,7 @@ export function initDesignShell(host) {
     dialogsMod ??= await import("./design/dialogs.js");
     // lab dialogs live in their own files, fetched on the first click
     if (id === "deformface") dialogsMod.registerSpec(id, (await import("./design/deformface.js")).spec);
+    if (id === "emboss") dialogsMod.registerSpec(id, (await import("./design/emboss.js")).spec);
     if (dialog) await dialog.cancel();
     // one tool at a time: a dialog over an open sketch could not take its picks
     if (sketcher?.active || sketcher?.choosing) sketcher.cancel();

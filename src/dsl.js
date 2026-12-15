@@ -4723,7 +4723,20 @@ function edgeOp(code, opts, children, amountKey, verb) {
     // which the exact kernel refuses outright)
     return node({ kind: "edgeop", code, amount, faces, edges: "convex", shrink: true, child });
   }
-  return node({ kind: "edgeop", code, amount, faces, edges, child });
+  // LAB (kernel 0.39): how two fillets close where they meet over a sharp
+  // edge between them (corner: "rolled" is the smooth default, "mitre" runs
+  // them into a plain mitre), and what an inside fillet does where its floor
+  // ends short of the radius (rim: "ride" the default, "clip").
+  let corner = null, rim = null;
+  if (code === "F" && o.corner != null) {
+    corner = String(o.corner).toLowerCase() === "miter" ? "mitre" : String(o.corner).toLowerCase();
+    if (!["rolled", "mitre"].includes(corner)) throw new TypeError(`${verb}() corner: "rolled" or "mitre" (got ${JSON.stringify(o.corner)})`);
+  }
+  if (code === "F" && o.rim != null) {
+    rim = String(o.rim).toLowerCase();
+    if (!["ride", "clip"].includes(rim)) throw new TypeError(`${verb}() rim: "ride" or "clip" (got ${JSON.stringify(o.rim)})`);
+  }
+  return node({ kind: "edgeop", code, amount, faces, edges, ...(corner ? { corner } : {}), ...(rim ? { rim } : {}), child });
 }
 
 // how far a point in fillet/chamfer's edges: { at } may be from the edge it means
@@ -4838,6 +4851,139 @@ export function deleteFace(opts, ...children) { return faceOp("DF", "deleteFace"
 // LAB (Developer mode's Deform face): the kernel's Deform Face. Exact kernel only.
 export function deformFace(opts, ...children) { return faceOp("DFF", "deformFace", opts, children); }
 export function chamfer(opts, ...children) { return edgeOp("CH", opts, children, "distance", "chamfer"); }
+
+// LAB (Developer mode): a body shaped by a cage of control points (the Rust
+// kernel's NURBS Solid). It starts as a box, cylinder or sphere cage; the body
+// is the smooth surface inside it, ONE exact face, and every point can be
+// moved. Centred on the origin, with its two end points (poles) on Z.
+//
+//   cageSolid({ shape: "box", size: [30, 30, 40], around: 8, rings: 3,
+//               move: [[13, 0, 0, 6], [0, 0, 0, -4]] })
+//
+//   shape   "box" | "cylinder" | "sphere": what the cage starts as
+//   size    the cage's [x, y, z] extent (the body lies inside it)
+//   around  points in each ring (4 or more), rings: rings between the poles (2 or more)
+//   move    [[point, dx, dy, dz], …]: point 0 is the bottom pole, then ring by
+//           ring from the bottom (1 + ring * around + n, n counted anticlockwise
+//           from +X seen from above), and the last one is the top pole
+export function cageSolid(opts = {}) {
+  const o = opts && typeof opts === "object" && !Array.isArray(opts) ? opts : {};
+  const shape = String(o.shape ?? o.primitive ?? "box").toLowerCase();
+  if (!["box", "cylinder", "sphere"].includes(shape)) throw new TypeError(`cageSolid() shape: "box", "cylinder" or "sphere" (got ${JSON.stringify(o.shape)})`);
+  const size = (Array.isArray(o.size) ? o.size : [o.size ?? 20, o.size ?? 20, o.size ?? 20]).map(Number);
+  if (size.length !== 3 || !size.every((v) => v > 0)) throw new TypeError("cageSolid() size: [x, y, z] in mm, each above 0");
+  const around = Math.round(Number(o.around ?? o.segments ?? 8)), rings = Math.round(Number(o.rings ?? 3));
+  if (!(around >= 4 && around <= 64)) throw new TypeError("cageSolid() around: 4 to 64 points in each ring");
+  if (!(rings >= 2 && rings <= 64)) throw new TypeError("cageSolid() rings: 2 to 64 rings between the poles");
+  const count = 2 + rings * around;
+  const move = (o.move ?? []).map((m) => (Array.isArray(m) ? m.map(Number) : m));
+  for (const m of move) {
+    if (!Array.isArray(m) || m.length !== 4 || !m.every(Number.isFinite) || !Number.isInteger(m[0]) || m[0] < 0 || m[0] >= count) {
+      throw new TypeError(`cageSolid() move: [[point, dx, dy, dz], …] with point 0 to ${count - 1} for this cage (got ${JSON.stringify(m)})`);
+    }
+  }
+  return node({ kind: "cage", shape, size, around, rings, move });
+}
+// The kernel's own starting cage (control_cage.rs, ControlCage::primitive), in
+// the kernel's frame: poles on Y. Only written out when a point is moved.
+function cagePoints(n) {
+  const [hx, hy, hz] = [n.size[0] / 2, n.size[2] / 2, n.size[1] / 2];     // kernel Y is our Z
+  const N = n.around, M = n.rings, ringsOut = [];
+  for (let r = 0; r < M; r++) {
+    const frac = M === 1 ? 0.5 : r / (M - 1), ring = [];
+    for (let c = 0; c < N; c++) {
+      const phi = 2 * Math.PI * c / N, height = -hy + 2 * hy * frac;
+      if (n.shape === "sphere") {
+        const th = Math.PI * (r + 1) / (M + 1);
+        ring.push([hx * Math.sin(th) * Math.cos(phi), -hy * Math.cos(th), -hz * Math.sin(th) * Math.sin(phi)]);
+      } else if (n.shape === "cylinder") ring.push([hx * Math.cos(phi), height, -hz * Math.sin(phi)]);
+      else {
+        const a = phi + Math.PI / 4, sn = Math.sin(a), cs = Math.cos(a), k = 1 / Math.max(Math.abs(cs), Math.abs(sn));
+        ring.push([hx * cs * k, height, -hz * sn * k]);
+      }
+    }
+    ringsOut.push(ring);
+  }
+  const poles = [[0, -hy, 0], [0, hy, 0]];
+  // our [dx, dy, dz] in the kernel's frame: x, z, -y
+  for (const [i, dx, dy, dz] of n.move) {
+    const p = i === 0 ? poles[0] : i === 1 + M * N ? poles[1] : ringsOut[Math.floor((i - 1) / N)][(i - 1) % N];
+    p[0] += dx; p[1] += dz; p[2] -= dy;
+  }
+  const knotsU = Array.from({ length: N + 1 }, (_, i) => i / N);
+  const rows = M + 2, spans = rows - 3;
+  const knotsV = [0, 0, 0, 0, ...Array.from({ length: spans - 1 }, (_, i) => (i + 1) / spans), 1, 1, 1, 1];
+  return { knotsU, knotsV, poles, rings: ringsOut };
+}
+
+// LAB (Developer mode): work done from an outline drawn ON a flat face of an
+// exact solid (the Rust kernel's Emboss and Split Face).
+//
+//   emboss({ on, shape, by: 1 }, part)    raises the outline out of the face (by < 0 sinks it),
+//                                         with straight walls: a label, a logo, a pad, a pocket
+//   splitFace({ on, shape }, part)        cuts the outline into the face as a face of its own,
+//                                         nothing moved: a region to colour, push or deform
+//
+//   on     the plane the outline is drawn on, as sketch() takes it: { origin, normal, x }.
+//          It must lie on the face (origin a point of the face, normal the face's own).
+//   shape  a closed 2D outline: polygon(), circle2d(), path2d(), a sketch(); holes and
+//          separate outlines are fine. Every curve must stay on the face.
+function sketchOp(code, verb, opts, children) {
+  const o = opts && typeof opts === "object" && !Array.isArray(opts) ? opts : {};
+  const profile = o.shape ?? o.profile ?? o.outline;
+  if (!profile?.__brepscript2d || profile.draft || !(profile.pts?.length >= 3 || profile.segs?.length)) {
+    throw new TypeError(`${verb}() needs shape: a closed 2D outline drawn on the face, e.g. shape: circle2d({ r: 5 }) or polygon([[0, 0], [10, 0], [10, 6]])`);
+  }
+  const v3 = (v) => Array.isArray(v) && v.length === 3 && v.every((q) => Number.isFinite(+q));
+  const on = typeof o.on === "string" ? o.on : o.on && typeof o.on === "object" ? o.on : null;
+  if (!on || (typeof on === "object" && (!v3(on.origin) || !v3(on.normal) || (on.x != null && !v3(on.x))))) {
+    throw new TypeError(`${verb}() needs on: the plane of the face, { origin: [x, y, z], normal: [x, y, z] } (x: [x, y, z] turns the outline in the plane)`);
+  }
+  let by = null;
+  if (code === "EMB") {
+    by = Number(o.by ?? o.height ?? 1);
+    if (!Number.isFinite(by) || by === 0) throw new TypeError(`${verb}() needs by: how far the outline stands out of the face in mm (negative sinks it in)`);
+  }
+  const kids = collect(children);
+  if (!kids.length) throw new Error(`${verb}() needs a shape to work on`);
+  const child = kids.length === 1 ? kids[0] : union(kids);
+  return node({ kind: "sketchop", code, verb, on, profile, by, child });
+}
+export function emboss(opts, ...children) { return sketchOp("EMB", "emboss", opts, children); }
+export function splitFace(opts, ...children) { return sketchOp("SPF", "splitFace", opts, children); }
+// one kernel sketch holding every loop of a profile (its holes, and its separate outlines)
+function sketchOfAll(profile) {
+  const { islands, ...first } = profile;
+  const out = { points: [], geometries: [], constraints: [{ id: 0, type: "⏚", points: [0] }] };
+  for (const p of [first, ...(islands || [])]) {
+    const sk = sketchOf(p.segs || p.holes ? p : { ...p, segs: null }).sketch;
+    const po = out.points.length, go = out.geometries.length;
+    for (const q of sk.points) out.points.push({ ...q, id: q.id + po, fixed: po === 0 && q.fixed });
+    for (const g of sk.geometries) out.geometries.push({ ...g, id: 100 + go + (g.id - 100), points: g.points.map((i) => i + po) });
+  }
+  return out;
+}
+// The kernel finds the face a sketch lies on by where the sketch IS, and only
+// its own world planes give a sketch a frame we can count on. So the part is
+// carried to a plane of its own far above everything else (nothing else in the
+// model has a face there to be mistaken for), worked on, and carried back.
+//
+// The kernel keeps each feature's result between builds and reuses it while
+// the feature's own inputs are unchanged. Emboss and Split Face find their
+// face by position, so the part is not one of their inputs: change the part
+// and they handed back the OLD embossed part (measured, kernel 0.39: an emboss
+// on the top, then the same on a side, came back turned). So the height of
+// that plane is made out of everything built before it: any change upstream
+// moves the plane (by under 64 mm, an exact binary fraction), the sketch on
+// it, and so the feature that reads the sketch.
+const SKETCHOP_Z = 9973;
+function sketchOpHeight(features, matrix) {
+  let h = 0x811c9dc5;
+  const eat = (text) => { for (let i = 0; i < text.length; i++) { h ^= text.charCodeAt(i); h = Math.imul(h, 0x01000193); } };
+  for (const f of features || []) eat(JSON.stringify([f.type, f.inputParams, f.persistentData]));
+  eat(matrix.elements.join(","));
+  return SKETCHOP_Z + (h >>> 0) / 2 ** 26;
+}
 
 // ------------------------------------------------------------- revolve
 //
@@ -5272,6 +5418,73 @@ export async function compile(root, partHistory, trace = null, opts = {}) {
       return f.inputParams.id;
     }
 
+    if (n.kind === "cage") {
+      // only the Rust kernel has it: in under Push Face's registration, retagged
+      const f = await partHistory.newFeature("PF");
+      f.type = "NS";
+      const id = String(f.inputParams.id).replace(/^PF/, "NS");
+      f.inputParams = { id, primitive: n.shape.toUpperCase(), sizeX: n.size[0], sizeY: n.size[2], sizeZ: n.size[1], segments: n.around, rings: n.rings,
+        boolean: { targets: [], operation: "NONE" } };
+      if (n.move.length) f.persistentData = { ...(f.persistentData || {}), cage: cagePoints(n) };
+      // the kernel stands it on Y; ours stands on Z
+      const world = new Matrix4().multiplyMatrices(matrix, new Matrix4().makeRotationX(Math.PI / 2));
+      const pos = new Vector3(), quat = new Quaternion(), scl = new Vector3();
+      world.decompose(pos, quat, scl);
+      const e = new Euler().setFromQuaternion(quat, "XYZ");
+      const xf = await partHistory.newFeature("XFORM");
+      xf.inputParams.solids = [id];
+      xf.inputParams.translate = [pos.x, pos.y, pos.z];
+      xf.inputParams.rotateEulerDeg = [MathUtils.radToDeg(e.x), MathUtils.radToDeg(e.y), MathUtils.radToDeg(e.z)];
+      xf.inputParams.scale = [scl.x, scl.y, scl.z];
+      trace?.push({ ...(typeof tag === "object" ? tag : {}), id, code: "NS" });
+      return id;
+    }
+
+    if (n.kind === "sketchop") {
+      const childId = await emit(n.child, matrix, st);
+      const fr = planeFrame(n.on);
+      const plane = new Matrix4().multiplyMatrices(matrix, new Matrix4().makeBasis(fr.x, fr.y, fr.n).setPosition(fr.origin));
+      const z = sketchOpHeight(partHistory.features, plane);
+      const there = new Matrix4().makeTranslation(0, 0, z).multiply(plane.clone().invert());
+      const move = async (m) => {
+        const pos = new Vector3(), quat = new Quaternion(), scl = new Vector3();
+        m.decompose(pos, quat, scl);
+        const e = new Euler().setFromQuaternion(quat, "XYZ");
+        const xf = await partHistory.newFeature("XFORM");
+        xf.inputParams.solids = [childId];
+        xf.inputParams.translate = [pos.x, pos.y, pos.z];
+        xf.inputParams.rotateEulerDeg = [MathUtils.radToDeg(e.x), MathUtils.radToDeg(e.y), MathUtils.radToDeg(e.z)];
+        xf.inputParams.scale = [scl.x, scl.y, scl.z];
+      };
+      await move(there);
+      const pl = await partHistory.newFeature("P");
+      pl.inputParams.orientation = "XY";
+      pl.inputParams.offset_distance = z;
+      const sk = await partHistory.newFeature("S");
+      sk.inputParams.sketchPlane = pl.inputParams.id;
+      if (n.profile.segs || (n.profile.islands || []).some((p) => p.segs)) sk.inputParams.curveResolution = ARC_RESOLUTION;
+      sk.persistentData.sketch = sketchOfAll(n.profile);
+      // only the Rust kernel has Emboss and Split Face: they ride in under
+      // Push Face's registration, retagged, as Move and Delete Face do
+      const f = await partHistory.newFeature("PF");
+      f.type = n.code;
+      f.inputParams = { id: String(f.inputParams.id).replace(/^PF/, n.code) };
+      if (n.code === "EMB") {
+        f.inputParams.profile = sk.inputParams.id;
+        f.inputParams.mode = n.by < 0 ? "DEBOSS" : "EMBOSS";
+        f.inputParams.height = Math.abs(n.by);
+      } else f.inputParams.sketch = sk.inputParams.id;
+      f.inputParams.consumeProfileSketch = true;
+      f.inputParams.keepPieces = true;
+      // The kernel finds the part by where the sketch is and does not read
+      // this; BREPcode does. It keeps the feature with its part when a model
+      // is built one part at a time (src/partsplit.js), and sends a mesh part
+      // to the engine's "can't take a mesh" refusal (src/engine.js readsOf).
+      f.inputParams.solids = [childId];
+      await move(there.clone().invert());
+      return childId;
+    }
+
     if (n.kind === "faceop") {
       const start = Array.isArray(partHistory.features) ? partHistory.features.length : 0;
       const childId = await emit(n.child, matrix, st);
@@ -5371,6 +5584,8 @@ export async function compile(root, partHistory, trace = null, opts = {}) {
       if (n.shrink) f.inputParams.shrink = true;
       if (n.code === "F") f.inputParams.radius = n.amount;
       else f.inputParams.distance = n.amount;
+      if (n.corner) f.inputParams.cornerStyle = n.corner.toUpperCase();
+      if (n.rim) f.inputParams.rim = n.rim.toUpperCase();
       // the fillet/chamfer modifies the target in place, keeping its id — so
       // downstream booleans still reference childId, and clicks still map to
       // the original primitive's trace entry.

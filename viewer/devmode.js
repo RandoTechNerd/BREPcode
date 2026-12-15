@@ -23,6 +23,7 @@ export const LAB = [
   { id: "flat-pack", name: "Flat pack", what: "the Toolbox row for Flat pack: a box printed as a flat net, outside face down, that folds up, with a hinged lid; corners click in with snap fingers, plain fingers or MADOS joints (the catalog design and brepcode.com/flat-pack are open to everyone)" },
   { id: "strength-lab", name: "Strength Lab", what: "Toolbox > Strength Lab (and the strength_check action): a stress heat map per material, weak spots, where materials need an interlock, and a slider that removes the material doing the least work" },
   { id: "deform-face", name: "Deform face", what: "Design > Modify > Deform: click a face to push a smooth bump into it (deformFace in code); the face stays one exact surface and its edges do not move. Design > Inspect > Curvature colours the model by how sharply each surface bends" },
+  { id: "kernel-039", name: "Emboss, split face, cage solid", what: "Design > Modify > Emboss: raise, sink or just cut in a round or square outline on a flat face (emboss and splitFace in code, any closed 2D outline). In code only: cageSolid, a body shaped by a cage of control points, and fillet corner: and rim:" },
   { id: "shine-lab", name: "Shine lab", what: "the last entry in Material > Filament: any look from the Shine lab (silk, glitter, holographic foil, foil colours inside a see-through body), picked in the row under it; brepcode.com/shine shows them all side by side and is open to everyone" },
 ];
 

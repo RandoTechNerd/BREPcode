@@ -146,7 +146,7 @@ const b0 = box(base);
   check("...and nothing opens them with Developer mode off", /function openFeature\(id, preset = null\) \{\s*(\/\/[^\n]*\s*)*if \(labOff\(id\)\) return;/.test(shell) && /async function runAction\(id\) \{\s*if \(labOff\(id\)\) return;/.test(shell));
   check("each loads from its own file, on the first click", /import\("\.\/design\/deformface\.js"\)/.test(shell) && /import\("\.\/curvature\.js"\)/.test(shell)
     && !/^import[^\n]*(deformface|curvature)\.js/m.test(shell));
-  check("the site build ships both files", /"design\/deformface\.js", "curvature\.js"/.test(site));
+  check("the site build ships both files", /"design\/deformface\.js"/.test(site) && /"curvature\.js"/.test(site));
 }
 
 console.log(`\n${pass} passed, ${fail} failed`);

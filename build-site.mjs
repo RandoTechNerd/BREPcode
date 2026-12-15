@@ -188,7 +188,7 @@ const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "c
   // only when "Save video" is pressed)
   "design/inspect.js", "design/explode.js", "design/explode-video.js",
   // lab (Developer mode): Deform face and the curvature view, each fetched on its first click
-  "design/deformface.js", "curvature.js",
+  "design/deformface.js", "design/emboss.js", "curvature.js",
   // the parameters table and its formula reader (the sketcher's dims use it too)
   "design/parameters.js",
   // "Ask about this…": the pinned spot every AI path reads (lazy, on first pin)
