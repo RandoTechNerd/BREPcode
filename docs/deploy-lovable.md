@@ -60,6 +60,21 @@ application source.
 > 7. Never edit files under `public/brep/` by hand. Anything the app needs is
 >    baked into the zip; a change made there is wiped by the next upload.
 
+## Releasing after a kernel update
+
+The Rust kernel's wasm is uploaded by hand (see Host-owned files below), and a zip that names the wrong address
+fails silently: every model builds on the slow JS kernel. `tools/release-site.mjs` makes that impossible to ship:
+
+1. `node tools/release-site.mjs --prepare` copies the wasm to `release/brep_kernel_bg-<version>.wasm`.
+2. Upload that file to the site's asset store in Lovable and copy the address it is given
+   (`/__l5e/assets-v1/<id>/brep_kernel_bg-<version>.wasm`).
+3. `node tools/release-site.mjs <that address>` downloads the address back from the live site, compares it byte
+   for byte with this build's wasm, writes it into `viewer/index.html` and this file, builds `BREPcode-site.zip`
+   and checks the zip. It stops with the reason, and leaves no zip, if anything does not match.
+4. Give the zip to Lovable with the prompt above. Afterwards `https://brepcode.com/brep/version.json` shows the build.
+
+Do not build the upload zip with `node build-site.mjs` alone after a kernel update: it does not check the address.
+
 ## Host-owned files
 
 Three files live on brepcode.com and never in the zip:
@@ -105,7 +120,7 @@ Three files live on brepcode.com and never in the zip:
   in `viewer/index.html` (the name stayed). Its glue does not match the 0.13.2
   asset, so a zip built with this glue must not point at `2cdd7e11-...`.
 
-  2026-12-14, kernel 0.39.0 (branch kernel-0.39): NOT uploaded yet. The new
+  2026-12-14, kernel 0.39.0 (branch site-all-1215): NOT uploaded yet (use `tools/release-site.mjs`, above). The new
   `vendor/brep-kernel-rust/brep_kernel_bg.wasm` is 28,978,590 bytes (10.5 MB gz,
   sha256 01bb580345fe5bab...). Its glue does not match the 0.35.0 asset, so before
   a zip from this branch goes live: upload that file to the asset store, check it

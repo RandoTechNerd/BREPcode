@@ -75,3 +75,6 @@ vendor/brep-kernel-nvidia/
 # prompt benchmark runs (screenshots, STLs)
 bench/results/
 dist-desktop-alt/
+
+# the wasm copied out for the asset store upload (tools/release-site.mjs --prepare)
+release/
