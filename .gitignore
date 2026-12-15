@@ -5,6 +5,7 @@ node_modules/
 dist-site/
 dist-desktop/
 BREPcode-site.zip
+BREPcode-site.NOT-FOR-UPLOAD.zip
 
 # One-off models produced while answering a question — handed to the user, not
 # part of the source. Regenerate rather than commit.

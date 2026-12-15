@@ -770,7 +770,23 @@ if (!NO_ZIP) addDir(OUT, "");
 const bytes = NO_ZIP ? null : await zip.generateAsync({
   type: "nodebuffer", compression: "DEFLATE", compressionOptions: { level: 9 },
 });
-if (!NO_ZIP) writeFileSync("BREPcode-site.zip", bytes);
+// The page names the Rust kernel's wasm in the site's asset store by address
+// (RUST_0132_ASSET in viewer/index.html), uploaded by hand. After a kernel
+// update the old address serves an OLD wasm to new glue, and the site then
+// builds everything on the JS kernel without a word. So a zip whose page names
+// an address that is not this kernel's gets a name nobody uploads by habit.
+// It is this kernel's when the uploaded file carries the kernel's version in
+// its name (release/brep_kernel_bg-<version>.wasm), which tools/release-site.mjs
+// also proves byte for byte against the live site before it builds.
+const rustVersion = JSON.parse(readFileSync("vendor/brep-kernel-rust/package.json", "utf8")).version;
+const rustAsset = /const RUST_0132_ASSET = "([^"]*)";/.exec(readFileSync("viewer/index.html", "utf8"))?.[1] ?? "";
+// ...or when tools/release-site.mjs, having just proved it, says so (an asset store that renames uploads)
+const rustAssetOk = !rustAsset || rustAsset.endsWith(`-${rustVersion}.wasm`) || process.env.BREPCODE_RUST_ASSET_VERIFIED === rustAsset;
+const ZIP_NAME = rustAssetOk ? "BREPcode-site.zip" : "BREPcode-site.NOT-FOR-UPLOAD.zip";
+if (!NO_ZIP) {
+  for (const stale of ["BREPcode-site.zip", "BREPcode-site.NOT-FOR-UPLOAD.zip"]) if (stale !== ZIP_NAME && existsSync(stale)) rmSync(stale);
+  writeFileSync(ZIP_NAME, bytes);
+}
 
 const totalRaw = (() => {
   let n = 0;
@@ -783,7 +799,11 @@ const totalRaw = (() => {
 })();
 
 console.log(`dist-site: ${(totalRaw / 1e6).toFixed(1)} MB raw, ${kernelFiles.length} kernel files`);
-console.log(NO_ZIP ? "BREPcode-site.zip: not written (--no-zip)" : `BREPcode-site.zip: ${(bytes.length / 1e6).toFixed(1)} MB`);
+console.log(NO_ZIP ? "BREPcode-site.zip: not written (--no-zip)" : `${ZIP_NAME}: ${(bytes.length / 1e6).toFixed(1)} MB`);
+if (!rustAssetOk) {
+  console.log(`\n  !! NOT FOR UPLOAD: the page names ${rustAsset.split("/").pop()} but this build's Rust kernel is ${rustVersion}.`);
+  console.log("  !! Upload the new wasm and run  node tools/release-site.mjs <its address>  (docs/deploy-lovable.md).\n");
+}
 
 // ---- every relative import in the bundle must resolve to a file in it ----
 //

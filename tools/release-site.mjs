@@ -108,8 +108,8 @@ if (before[1] !== path) {
 
 // ---- 3. build ----
 console.log("3. Building the site zip (a minute or two) ...");
-if (existsSync(ZIP)) rmSync(ZIP);
-const b = spawnSync(process.execPath, ["build-site.mjs"], { encoding: "utf8", maxBuffer: 1 << 28 });
+for (const old of [ZIP, "BREPcode-site.NOT-FOR-UPLOAD.zip"]) if (existsSync(old)) rmSync(old);
+const b = spawnSync(process.execPath, ["build-site.mjs"], { encoding: "utf8", maxBuffer: 1 << 28, env: { ...process.env, BREPCODE_RUST_ASSET_VERIFIED: path } });
 if (b.status !== 0 || !existsSync(ZIP)) stop(`build-site.mjs failed:\n${((b.stdout || "") + (b.stderr || "")).split(/\r?\n/).slice(-15).join("\n")}`);
 for (const must of ["imports: every relative import in the bundle resolves", "preloads: every modulepreload hint names a real file"]) {
   if (!(b.stdout || "").includes(must)) { rmSync(ZIP); stop(`the build did not report "${must}"`); }
