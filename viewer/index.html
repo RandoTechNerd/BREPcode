@@ -215,6 +215,10 @@
       // uploaded the same day and checked byte for byte from the live address
       // (application/wasm). Its glue does not match the 0.13.2 asset
       // (2cdd7e11-...), so a zip with this glue must point here.
+      // 2026-12-14: the vendored kernel is now 0.39.0 (28,978,590 bytes, sha256
+      // 01bb580345fe5bab...). NOT uploaded yet. Upload it and put its address
+      // here BEFORE deploying: the 0.35.0 asset below does not match the 0.39
+      // glue (docs/deploy-lovable.md).
       const RUST_0132_ASSET = "/__l5e/assets-v1/93bec262-397a-46c1-9895-e8f4f8ed4c8e/brep_kernel_bg-0.35.0.wasm";
       if (RUST_0132_ASSET) window.__BREP_RUST_WASM_URL = RUST_0132_ASSET;
       // The 0.9.0 build kept as the STL -> STEP second opinion

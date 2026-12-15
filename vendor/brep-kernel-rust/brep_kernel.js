@@ -4369,7 +4369,7 @@ function __wbg_get_imports() {
         __wbg___wbindgen_throw_4c88d8bf264fd984: function(arg0, arg1) {
             throw new Error(getStringFromWasm0(arg0, arg1));
         },
-        __wbg_error_f01f905f59d4ecdd: function(arg0, arg1) {
+        __wbg_error_f96b02f5ec556f61: function(arg0, arg1) {
             let deferred0_0;
             let deferred0_1;
             try {
@@ -4380,8 +4380,12 @@ function __wbg_get_imports() {
                 wasm.__wbindgen_free(deferred0_0, deferred0_1, 1);
             }
         },
-        __wbg_new_f4a595cba4eccc63: function() {
+        __wbg_new_05fd137f438d194c: function() {
             const ret = new Error();
+            return ret;
+        },
+        __wbg_now_463ac581d2fc7ea3: function() {
+            const ret = Date.now();
             return ret;
         },
         __wbg_now_e7c6795a7f81e10f: function(arg0) {
@@ -4392,7 +4396,7 @@ function __wbg_get_imports() {
             const ret = arg0.performance;
             return ret;
         },
-        __wbg_stack_f109a2bf8f968369: function(arg0, arg1) {
+        __wbg_stack_f34b30d8d4654c8a: function(arg0, arg1) {
             const ret = arg1.stack;
             const ptr1 = passStringToWasm0(ret, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
             const len1 = WASM_VECTOR_LEN;

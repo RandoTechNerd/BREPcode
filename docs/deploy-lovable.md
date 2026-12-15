@@ -105,6 +105,15 @@ Three files live on brepcode.com and never in the zip:
   in `viewer/index.html` (the name stayed). Its glue does not match the 0.13.2
   asset, so a zip built with this glue must not point at `2cdd7e11-...`.
 
+  2026-12-14, kernel 0.39.0 (branch kernel-0.39): NOT uploaded yet. The new
+  `vendor/brep-kernel-rust/brep_kernel_bg.wasm` is 28,978,590 bytes (10.5 MB gz,
+  sha256 01bb580345fe5bab...). Its glue does not match the 0.35.0 asset, so before
+  a zip from this branch goes live: upload that file to the asset store, check it
+  byte for byte from the live address, and set its address as `RUST_0132_ASSET`
+  in place of `93bec262-...`. A zip that still points at `93bec262-...` loads a
+  0.35.0 wasm under 0.39 glue: the worker fails once and the site builds on the
+  JS kernel.
+
 Not host-owned: the SMLib kernel as WebAssembly,
 `vendor/brep-kernel-smlib/smlib.wasm` (4.4 MB; the website's default kernel,
 Settings > Kernel > "SMLib (alpha), then Rust"). It fits in `/brep/`, so it ships in the zip and the
