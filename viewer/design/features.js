@@ -113,8 +113,13 @@ export function edgeOpText(text, body, { kind = "fillet", amount = 1, edges = []
 // --------------------------------------------------------------- face edits
 // pushFace / moveFace / deleteFace around a body, by the faces' kernel names
 // (any exact solid, an imported STEP included)
-export function faceOpText(text, body, { mode = "push", faces = [], by = 1, vec = [0, 0, 1], angle = 5, axis = "x" }) {
+export function faceOpText(text, body, { mode = "push", faces = [], by = 1, vec = [0, 0, 1], angle = 5, axis = "x", picks = null, flat = true, detail = 8 }) {
   const list = faces.map((f) => JSON.stringify(f)).join(", ");
+  // LAB (Deform face): a smooth bump pushed into the face; the defaults are left out
+  if (mode === "deform") {
+    const pk = picks?.length ? `, picks: [${picks.map((q) => `[${q.map((v) => round(v)).join(", ")}]`).join(", ")}]` : "";
+    return wrapText(text, body, `deformFace({ faces: [${list}], by: ${round(by)}${pk}${flat === false ? ", flat: false" : ""}${+detail !== 8 ? `, detail: ${Math.round(+detail)}` : ""} }, `);
+  }
   if (mode === "delete") return wrapText(text, body, `deleteFace({ faces: [${list}] }, `);
   if (mode === "tilt") {
     const turn = ["x", "y", "z"].map((a) => (a === axis ? round(angle) : 0));

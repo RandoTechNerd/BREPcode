@@ -562,6 +562,10 @@ let cssDone = false;
 
 // openDialog(id, ctx) -> controller
 // ctx: { host, THREE, scene, sel: { fid, face } , onClose(), markFailure(failure, link) }
+// A dialog that lives in its own file (a lab feature, loaded when its button
+// is clicked) joins the table here.
+export function registerSpec(id, spec) { SPECS[id] ??= spec; }
+
 export function openDialog(id, ctx) {
   const spec = SPECS[id];
   if (!spec) throw new Error(`no dialog "${id}"`);
@@ -602,12 +606,24 @@ export function openDialog(id, ctx) {
     },
     isStarter: () => !!host.isStarter?.(),
     starterText: () => host.starterText?.() ?? "",
+    // a face of the model as it was when the dialog opened (world positions,
+    // triangles, normals): a "spots" dialog puts each click back on it
+    baseFace: (name) => baseGeom.get(name) ?? null,
     selBox: (fid = ctx.sel?.fid) => {
       if (!fid) return null;
       const b = host.featureBox(fid);
       return b && !b.isEmpty() ? { min: [b.min.x, b.min.y, b.min.z], max: [b.max.x, b.max.y, b.max.z] } : null;
     },
   };
+  const baseGeom = new Map();
+  if (spec.picks?.kind === "spots") {
+    for (const m of host.modelMeshes()) {
+      const g = m.geometry, name = m.userData?.faceName;
+      if (!name || !g?.attributes?.position) continue;
+      m.updateMatrixWorld(true);
+      baseGeom.set(name, { positions: g.attributes.position.array, index: g.index?.array ?? null, matrix: m.matrixWorld.elements.slice() });
+    }
+  }
   // a choice made on the way in (held toolbar button): Cut, Counterbore, ...
   const state = Object.assign(spec.init(env), ctx.preset || {});
   // the model's faces as the dialog found them: anything else on screen later
@@ -673,6 +689,13 @@ export function openDialog(id, ctx) {
       const l = new THREE.LineSegments(g, lineMat);
       l.renderOrder = 999;
       overlay.add(l);
+    }
+    if (state.spots?.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(state.spots.flatMap((s) => s.point), 3));
+      const dots = new THREE.Points(g, new THREE.PointsMaterial({ color: 0xff5c8a, size: 9, sizeAttenuation: false, depthTest: false }));
+      dots.renderOrder = 999;
+      overlay.add(dots);
     }
     if (state.at?.point) {
       const g = new THREE.BufferGeometry();
@@ -862,8 +885,8 @@ export function openDialog(id, ctx) {
     else if (p.kind === "point") what = state.at ? `<b>${state.at.point.map((v) => v.toFixed(1)).join(", ")}</b> on ${esc(state.at.name)}` : "click on a face";
     else {
       const list = state[p.kind] || [];
-      what = list.length ? `<b>${list.length}</b> picked<div class="chips">${list.map((x, i) => `<button type="button" class="chip" data-drop="${i}" title="Drop it">${esc(x.name)}</button>`).join("")}</div>`
-        : `click ${p.kind === "edges" ? "edges" : p.kind === "faces" ? "faces" : "bodies"} on the model${p.optional ? " (optional)" : ""}`;
+      what = list.length ? `<b>${list.length}</b> picked<div class="chips">${list.map((x, i) => `<button type="button" class="chip" data-drop="${i}" title="Drop it">${esc(x.label ?? x.name)}</button>`).join("")}</div>`
+        : p.prompt ?? `click ${p.kind === "edges" ? "edges" : p.kind === "faces" ? "faces" : "bodies"} on the model${p.optional ? " (optional)" : ""}`;
     }
     return `<div class="pick armed"><span class="k">${esc(p.label)}:</span> ${what}</div>`;
   };
@@ -1069,6 +1092,11 @@ export function openDialog(id, ctx) {
         [state.x, state.y, state.z] = fp.point.map((v) => Math.round(v * 10) / 10);
         state.normal = fp.normal ?? [0, 0, 1];
       }
+    } else if (p.kind === "spots") {
+      // every click is one more spot on a face; the spec says where it lands
+      const r = p.take ? p.take(fp, state, env) : { name: fp.name, fid: fp.fid, point: fp.point };
+      if (r?.error) { setStatus("err", esc(r.error)); render(); return true; }
+      if (r) state.spots.push(r);
     } else if (p.kind === "faces") {
       const i = state.faces.findIndex((f) => f.name === fp.name);
       if (i >= 0) state.faces.splice(i, 1);

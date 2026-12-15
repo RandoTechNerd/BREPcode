@@ -4740,6 +4740,13 @@ export function fillet(opts, ...children) { return edgeOp("F", opts, children, "
 //                                           about the picked faces' centre, or pivot: [x, y, z])
 //   deleteFace({ faces }, part)             removes them and heals the solid shut
 //                                           (a hole filled, a fillet or chamfer sharp again)
+//   deformFace({ faces, by: 3 }, part)      LAB: pushes a bump into the face (+ out, - in) and
+//                                           keeps it one smooth exact surface. The face's
+//                                           edges and every other face stay where they are.
+//       picks: [[x, y, z], [x, y, z, by]]   where it is pushed, each a point on the face (its
+//                                           own distance as a 4th number); none = the middle
+//       flat: false                         a pointed bump instead of a flat-topped one
+//       detail: 8                           1 to 64: higher keeps the bump tighter round its pick
 function faceOp(code, verb, opts, children) {
   const o = opts && typeof opts === "object" && !Array.isArray(opts) ? opts : {};
   let faces = o.faces ?? o.face;
@@ -4766,7 +4773,22 @@ function faceOp(code, verb, opts, children) {
       pivot = o.pivot.map(Number);
     }
   }
-  return node({ kind: "faceop", code, verb, faces: [...new Set(faces)], by: code === "PF" ? +by : by, turn, pivot, child });
+  let picks = null, flat = true, detail = 8;
+  if (code === "DFF") {
+    by = by == null ? 2 : +by;
+    if (!Number.isFinite(by)) throw new TypeError(`${verb}() by: how far the face is pushed, in mm (+ out, - in)`);
+    if (o.picks != null) {
+      const ok = (q) => Array.isArray(q) && (q.length === 3 || q.length === 4) && q.every((v) => Number.isFinite(+v));
+      if (!Array.isArray(o.picks) || !o.picks.length || !o.picks.every(ok)) {
+        throw new TypeError(`${verb}() picks: [[x, y, z], …], points on the face, each with its own distance as an optional 4th number`);
+      }
+      picks = o.picks.map((q) => q.map(Number));
+    }
+    flat = (o.flat ?? o.keepTangent ?? true) !== false;
+    detail = Math.round(Number(o.detail ?? o.resolution ?? 8));
+    if (!(detail >= 1 && detail <= 64)) throw new TypeError(`${verb}() detail: 1 to 64 (got ${JSON.stringify(o.detail ?? o.resolution)})`);
+  }
+  return node({ kind: "faceop", code, verb, faces: [...new Set(faces)], by: code === "PF" ? +by : by, turn, pivot, picks, flat, detail, child });
 }
 export function pushFace(opts, ...children) { return faceOp("PF", "pushFace", opts, children); }
 // Material left on purpose, to be sanded (or filed, or machined) back to the
@@ -4813,6 +4835,8 @@ export function sandingPad(opts = {}) {
 }
 export function moveFace(opts, ...children) { return faceOp("TF", "moveFace", opts, children); }
 export function deleteFace(opts, ...children) { return faceOp("DF", "deleteFace", opts, children); }
+// LAB (Developer mode's Deform face): the kernel's Deform Face. Exact kernel only.
+export function deformFace(opts, ...children) { return faceOp("DFF", "deformFace", opts, children); }
 export function chamfer(opts, ...children) { return edgeOp("CH", opts, children, "distance", "chamfer"); }
 
 // ------------------------------------------------------------- revolve
@@ -5270,6 +5294,21 @@ export async function compile(root, partHistory, trace = null, opts = {}) {
         f.inputParams = { id: String(f.inputParams.id).replace(/^PF/, n.code) };
       }
       f.inputParams.faces = n.faces;
+      if (n.code === "DFF") {
+        // Deform Face reads `face`; `faces` stays too, for the lane planner
+        // (src/engine.js edgeOwners). Picks are written where the code says,
+        // so they are placed as the shape was.
+        f.inputParams.face = n.faces;
+        f.inputParams.offset = n.by;
+        f.inputParams.keepTangent = n.flat;
+        f.inputParams.resolution = n.detail;
+        if (n.picks) {
+          f.persistentData = { ...(f.persistentData || {}), deform: { picks: n.picks.map((q) => {
+            const w = new Vector3(q[0], q[1], q[2]).applyMatrix4(matrix);
+            return q.length === 4 ? { anchor: [w.x, w.y, w.z], offset: q[3] } : { anchor: [w.x, w.y, w.z] };
+          }) } };
+        }
+      }
       if (n.code === "PF") f.inputParams.distance = n.by;
       if (n.code === "TF") {
         f.inputParams.transform = { position: n.by, rotationEuler: n.turn || [0, 0, 0], scale: [1, 1, 1] };

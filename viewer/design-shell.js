@@ -21,6 +21,7 @@ import { createMoveGizmo } from "./design-gizmo.js";
 import { parseTyped } from "./design-edit.js";
 import { rotateText, scaleText, shapeSpan } from "./design/features.js";
 import { failedSteps } from "./design-timeline.js";
+import { isDev } from "./devmode.js";
 
 const RIBBON_KEY = "brepcode.ribbon";
 const SIDE_MIN_KEY = "brepcode.design.browserMin";
@@ -47,6 +48,7 @@ const TOOLS = [
     { id: "presspull", label: "Press-pull", tip: "Drag a face along its normal: out grows, in shrinks, past the shape cuts", icon: `<path d="M3 10h10v3H3zM8 2v6M6 4l2-2 2 2"/>` },
     { id: "fillet", label: "Fillet", dialog: true, tip: "Round the edges you click", icon: `<path d="M3 13V8a5 5 0 0 1 5-5h5"/>` },
     { id: "chamfer", label: "Chamfer", dialog: true, tip: "Bevel the edges you click", icon: `<path d="M3 13V7l4-4h6"/>` },
+    { id: "deformface", label: "Deform", dialog: true, lab: true, tip: "Push a smooth bump into a face where you click. The face stays one exact surface and its edges do not move (lab: Developer mode)", icon: `<path d="M2.5 11.5c2.5 0 3-6 5.5-6s3 6 5.5 6"/><path d="M2.5 13.5h11"/><circle cx="8" cy="5.5" r="1.1"/>` },
     { id: "faceedit", label: "Face edit", dialog: true, tip: "Push, move or delete the faces you click, on any solid, an imported STEP included", icon: `<path d="M3 5.5 8 3l5 2.5v5L8 13l-5-2.5z"/><path d="M8 8v5M8 8l5-2.5" stroke-dasharray="1.6 1.4"/>` },
     { id: "shell", label: "Shell", dialog: true, tip: "Hollow the selected shape, leaving the faces you click open", icon: `<rect x="2.5" y="2.5" width="11" height="11" rx="1"/><rect x="5" y="5" width="6" height="6"/>` },
     { id: "split", label: "Split", dialog: true, tip: "Cut a body in two along a plane or a flat face; each half is a body of its own", icon: `<rect x="2.5" y="3.5" width="11" height="9" rx="1"/><path d="M8 1.5v13" stroke-dasharray="1.6 1.4"/>` },
@@ -60,6 +62,7 @@ const TOOLS = [
   { group: "Inspect", items: [
     { id: "measure", label: "Measure", action: true, tip: "Distances, angles and sizes: click corners, edges or faces", icon: `<path d="M2 11l9-9 3 3-9 9z"/><path d="M5 8l1.5 1.5M7 6l1.5 1.5M9 4l1.5 1.5"/>` },
     { id: "parameters", label: "Parameters", action: true, tip: "The model's named sizes in one table: change a value or type a formula (width / 2), add new ones", icon: `<path d="M3 4h10M3 8h10M3 12h10"/><circle cx="6" cy="4" r="1.3"/><circle cx="10" cy="8" r="1.3"/><circle cx="5" cy="12" r="1.3"/>` },
+    { id: "curvature", label: "Curvature", action: true, lab: true, tip: "Colour the model by how sharply each surface bends: flat, bulging or hollow (lab: Developer mode)", icon: `<path d="M2.5 12.5C4 5 12 5 13.5 12.5"/><path d="M5 12.5l.6-2.2M8 12.5V9.6M11 12.5l-.6-2.2"/>` },
     { id: "properties", label: "Properties", action: true, tip: "Volume, surface area, size, centre of mass and the mass in a material", icon: `<rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M5 6h6M5 8.5h6M5 11h3.5"/>` },
     { id: "notes", label: "Notes", action: true, tip: "Pin a note to a spot on the model: a few words that travel with it (in links, files and Code)", icon: `<path d="M3 2.5h7l3 3v8H3z"/><path d="M10 2.5v3h3"/><path d="M5.5 8h5M5.5 10.5h3.5"/>` },
     { id: "explode", label: "Explode", action: true, tip: "Assembly view: pull the parts apart and back together with a slider, and save a short spin-and-explode video", icon: `<rect x="6" y="6" width="4" height="4"/><path d="M3 3l2 2M13 3l-2 2M3 13l2-2M13 13l-2-2"/>` },
@@ -351,7 +354,7 @@ export function initDesignShell(host) {
       + histBtn("redo-btn", "Forward", "Forward one step (Ctrl+Y)", `<path d="M10 3.5 13.5 7 10 10.5"/><path d="M13.5 7H6a3.5 3.5 0 0 0 0 7h2"/>`)
       + `</div></div>`
     + TOOLS.map((g) => `<div class="dz-g"><div class="dz-gl">${g.group}</div><div class="dz-gi">`
-      + g.items.map((t) => `<button type="button" class="dz-t${SUBS[t.id] ? " has-subs" : ""}" data-tool="${t.id}" title="${esc(tipFor(t))}"`
+      + g.items.map((t) => `<button type="button" class="dz-t${SUBS[t.id] ? " has-subs" : ""}" data-tool="${t.id}"${t.lab ? " data-lab" : ""} title="${esc(tipFor(t))}"`
         + `${t.dialog ? "" : ` aria-pressed="false"`}>${svg(t.icon)}<span>${t.label}</span></button>`).join("")
       + `</div></div>`).join("")
     + `<div class="dz-g"><div class="dz-gl">Snap</div><div class="dz-gi"><button type="button" class="dz-snap" title="Move snap (click to change)">1 mm</button></div></div>`
@@ -505,7 +508,7 @@ export function initDesignShell(host) {
     const snapHidden = !shown(bar.querySelector(".dz-snap"));
     pmenu.innerHTML = TOOLS.map((g) => {
       const items = g.items.filter((t) => !shown(bar.querySelector(`.dz-t[data-tool="${t.id}"]`)));
-      return items.length ? `<div class="pm-gl">${g.group}</div>` + items.map((t) => `<button type="button" role="menuitem" data-tool="${t.id}" title="${esc(t.tip)}"`
+      return items.length ? `<div class="pm-gl">${g.group}</div>` + items.map((t) => `<button type="button" role="menuitem" data-tool="${t.id}"${t.lab ? " data-lab" : ""} title="${esc(t.tip)}"`
         + `${t.dialog ? "" : ` aria-pressed="${t.id === tool}"`}>${svg(t.icon)}${t.label}</button>`).join("") : "";
     }).join("")
       + (snapHidden ? `<div class="pm-gl">Snap</div><button type="button" role="menuitem" class="pm-snap">Move snap: ${esc(bar.querySelector(".dz-snap").textContent)}</button>` : "");
@@ -1255,6 +1258,7 @@ export function initDesignShell(host) {
   function runTool(id, sub = null) {
     const t = TOOLS.flatMap((g) => g.items).find((x) => x.id === id);
     if (!t) return;
+    if (labOff(id)) return;
     // a dialog or a sketch is one-off work: press-pull (a pointer mode) ends
     if ((t.dialog || t.id === "sketch") && tool === "presspull") setTool("select");
     if (t.dialog) { openFeature(t.id, sub?.preset); return; }
@@ -1271,10 +1275,15 @@ export function initDesignShell(host) {
 
   // Inspect: one-off panels that change nothing (loaded when first used)
   async function runAction(id) {
+    if (labOff(id)) return;
     if (id === "measure") { host.openMeasure?.(); return; }
     if (id === "notes") { host.toggleNotes?.(); return; }
     if (id === "properties") (await import("./design/inspect.js")).openProperties({ host, THREE });
     if (id === "parameters") (await import("./design/parameters.js")).openParameters({ host });
+    if (id === "curvature") {
+      const on = (await import("./curvature.js")).toggleCurvature({ host, THREE, scene });
+      bar.querySelector('.dz-t[data-tool="curvature"]')?.setAttribute("aria-pressed", String(on));
+    }
     // the move gizmo belongs to the assembled part: Select, nothing picked
     if (id === "explode") { setTool("select"); host.clearSelection?.(); (await import("./design/explode.js")).openExplode({ host, THREE }); }
   }
@@ -1428,8 +1437,18 @@ export function initDesignShell(host) {
 
   // ---- feature dialogs ----
   let dialogsMod = null;
+  const labOff = (id) => {
+    const t = TOOLS.flatMap((g) => g.items).find((x) => x.id === id);
+    if (!t?.lab || isDev()) return false;
+    host.setHint?.(`<b>${esc(t.label)}</b> is a lab feature: turn on Settings > Developer mode to try it.`);
+    return true;
+  };
   async function openFeature(id, preset = null) {
+    // a lab tool (viewer/devmode.js) only opens with Developer mode on, whoever asks (a click, a key, an assistant)
+    if (labOff(id)) return;
     dialogsMod ??= await import("./design/dialogs.js");
+    // lab dialogs live in their own files, fetched on the first click
+    if (id === "deformface") dialogsMod.registerSpec(id, (await import("./design/deformface.js")).spec);
     if (dialog) await dialog.cancel();
     // one tool at a time: a dialog over an open sketch could not take its picks
     if (sketcher?.active || sketcher?.choosing) sketcher.cancel();
