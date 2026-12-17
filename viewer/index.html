@@ -219,7 +219,9 @@
       // 01bb580345fe5bab...). NOT uploaded yet. Upload it and put its address
       // here BEFORE deploying: the 0.35.0 asset below does not match the 0.39
       // glue (docs/deploy-lovable.md).
-      const RUST_0132_ASSET = "/__l5e/assets-v1/93bec262-397a-46c1-9895-e8f4f8ed4c8e/brep_kernel_bg-0.35.0.wasm";
+      // 2026-12-17: kernel 0.39.0 (28,978,590 bytes, sha256 01bb5803...), uploaded and
+      // checked byte for byte from the live address by tools/release-site.mjs.
+      const RUST_0132_ASSET = "/__l5e/assets-v1/239430e3-07cc-41b3-9953-004e05f62272/brep_kernel_bg-0.39.0.wasm";
       if (RUST_0132_ASSET) window.__BREP_RUST_WASM_URL = RUST_0132_ASSET;
       // The 0.9.0 build kept as the STL -> STEP second opinion
       // (vendor/brep-stl2step-legacy, 14.5 MB, src/stlexact.js) is the file
@@ -2490,7 +2492,12 @@
     /* the example in the box is plainly an example, not something typed */
     #chat-input::placeholder { color: var(--muted2); opacity: .6; }
     .msg.bot.thinking { color: var(--muted); font-style: italic; }
-    #chat-input-row { display: flex; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); position: relative; }
+    #chat-input-row { display: flex; flex-wrap: wrap; gap: 8px; padding: 10px 12px; border-top: 1px solid var(--border); position: relative; }
+    /* Ask AI and the model picker get their own line under the box, so the
+       box and Send keep their room in a narrow panel */
+    #chat-input-row .chat-break { flex-basis: 100%; height: 0; order: 5; }
+    #chat-input-row #chat-ai { order: 6; height: 28px; }
+    #chat-input-row #house-model { order: 7; height: 28px; max-width: none; }
     /* sharing the dock's height (fitDock): the messages give way, never the
        box you type in */
     #chat > :not(#chat-msgs) { flex-shrink: 0; }
@@ -2528,6 +2535,15 @@
       padding: 0 14px; cursor: pointer; font: 600 13px system-ui, sans-serif;
     }
     #chat-send:hover { background: var(--accent-hover); }
+    /* Ask AI: beside Send whenever the helper answers first and an AI is there */
+    #chat-ai {
+      flex: none; display: inline-flex; align-items: center; gap: 5px; white-space: nowrap;
+      background: transparent; color: var(--text2); border: 1px solid var(--border); border-radius: 8px;
+      padding: 0 10px; cursor: pointer; font: 600 12.5px system-ui, sans-serif;
+    }
+    #chat-ai:hover { border-color: var(--accent); color: var(--text); }
+    #chat-ai[hidden], #chat-break[hidden] { display: none; }
+    #chat-ai .chip-ic { display: inline-flex; }
     #chat-settings {
       display: none; padding: 10px 12px; border-top: 1px solid var(--border);
       font: 12px system-ui, sans-serif; color: var(--muted);
@@ -4718,6 +4734,10 @@
         <select id="house-model" title="Which model the BREPcode AI uses when it steps in" aria-label="House AI model" hidden></select>
         <input id="chat-input" placeholder="e.g. make a box with a cone on top" autocomplete="off" />
         <button id="chat-send">Send</button>
+        <!-- Always there while the built-in helper answers first: sends what is
+             typed (or the last request) to the AI instead. -->
+        <div class="chat-break" id="chat-break" hidden></div>
+        <button id="chat-ai" type="button" hidden title="Send this to the AI instead of the built-in helper">Ask AI</button>
         <!-- Typing # or / here offers the real subject tags and commands. It
              sits inside the input row so it can anchor to the field. -->
         <div id="chat-complete" role="listbox" aria-label="Tags and commands"></div>
@@ -32630,7 +32650,10 @@ let SIMPLIFY_TARGET = 10000;
     // A way to the AI under ANY reply the AI did not write, whenever one is
     // there to ask: the house AI (the code, or the demo), or the visitor's own.
     // The same request, as typed, goes to it.
+    // the last request the built-in helper answered, for Ask AI with an empty box
+    let lastHelperAsk = "";
     function tryWithAI(text) {
+      if (text) lastHelperAsk = text;
       if (!text || !(ownAiUsable() || houseAiReady())) return null;
       const row = document.createElement("div");
       row.className = "quick-row";
@@ -32663,6 +32686,10 @@ let SIMPLIFY_TARGET = 10000;
       // AI (⚙) is answered by that, and a picker naming another model lied.
       const cfg = CHAT && aiProvider.value === "builtin" && houseCfg();
       sel.hidden = !cfg;
+      // Ask AI beside Send: wherever the helper answers first (not once the
+      // code has made the AI the chat itself)
+      $("chat-ai").hidden = !cfg || premiumOn();
+      $("chat-break").hidden = !cfg;
       if (!cfg) return;
       // unlocked: the strongest models lead the list
       const listed = CHAT.houseModels(premiumOn() ? ["premium", "free"] : cfg.freeOnly ? ["nocost"] : ["free"]).sort((a, b) => (b.tier === "premium") - (a.tier === "premium"));
@@ -32670,10 +32697,24 @@ let SIMPLIFY_TARGET = 10000;
       sel.value = cfg.model;
       if (premiumOn() && aiProvider.value === "builtin") $("chat-mode").textContent = "BREPcode AI (included)";
     }
+    chipFace($("chat-ai"), "Ask AI", "robot");
+    $("chat-ai").addEventListener("click", () => {
+      const typed = chatInput.value.trim();
+      const text = typed || lastHelperAsk;
+      if (!text) {
+        addMsg("bot", "Type what you want made, then press Ask AI, and the AI answers it instead of the built-in helper.");
+        chatInput.focus();
+        return;
+      }
+      if (!ownAiUsable()) houseNext = houseCfg();
+      chatInput.value = `ask the AI instead: ${text}`;
+      sendChat();
+    });
     $("house-model").addEventListener("change", (e) => {
       try { localStorage.setItem(HOUSE_PICK_KEY, e.target.value); } catch { /* private mode */ }
     });
     function offerHouseAI(text, why = "That one needs a real AI.") {
+      if (text) lastHelperAsk = text;
       const cfg = houseCfg();
       if (!cfg) return;
       const name = cfg.label || "BREPcode AI (demo)";

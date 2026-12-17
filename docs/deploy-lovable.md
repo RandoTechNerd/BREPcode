@@ -129,6 +129,11 @@ Three files live on brepcode.com and never in the zip:
   0.35.0 wasm under 0.39 glue: the worker fails once and the site builds on the
   JS kernel.
 
+  2026-12-17, kernel 0.39.0: uploaded to
+  `/__l5e/assets-v1/239430e3-07cc-41b3-9953-004e05f62272/brep_kernel_bg-0.39.0.wasm`
+  (28,978,590 bytes, sha256 01bb580345fe5bab..., downloaded back and checked byte for
+  byte by `tools/release-site.mjs`, served as application/wasm) and set as `RUST_0132_ASSET`.
+
 Not host-owned: the SMLib kernel as WebAssembly,
 `vendor/brep-kernel-smlib/smlib.wasm` (4.4 MB; the website's default kernel,
 Settings > Kernel > "SMLib (alpha), then Rust"). It fits in `/brep/`, so it ships in the zip and the
