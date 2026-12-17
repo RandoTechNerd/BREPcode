@@ -23,6 +23,15 @@
 // "Replay the intro". After that, on a mouse, he still names the control the
 // pointer is heading for, twice per control at most.
 //
+// LOOK (Settings > Breppy > Look). "bubble", the default: a small oil bubble
+// in FreeFall's style (breppy-bubble.js) that keeps quiet. He says hello in a
+// black-glass capsule, then folds down to just the bubble; click the bubble for
+// the ask box, X it and he is flung into the Settings button, where he lives
+// until brought out. No hidden markers on the controls, no toots, no tricks,
+// and with the capsule folded he narrates nothing. "boat": Breppy the Benchy as
+// he was (the tour markers, the whirlpool into the Assistant); his boat-only
+// code (breppy-boat.js) and pictures are fetched only for that look.
+//
 // Respects prefers-reduced-motion (fades only, no whirlpool). On a phone he
 // sits along the bottom and there is no hover guide (taps still narrate).
 // The app's controls are reached only by their ids and through `hooks`.
@@ -35,7 +44,15 @@ const K_TOUR = "breppy-tour";          // "done" once the tour is finished or sk
 const K_PAL = "breppy-palette";        // the triple-click easter egg's colour
 const K_SEEN = "breppy-tips-seen";     // { spotId: times shown }
 const K_PRES = "breppy-presence";      // Settings > Breppy: "close" (default) | "corner" | "off"
+const K_LOOK = "breppy-look";          // Settings > Breppy > Look: "bubble" (default) | "boat"
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
+export const LOOKS = ["bubble", "boat"];
+export const look = () => (LOOKS.includes(lsGet(K_LOOK)) ? lsGet(K_LOOK) : "bubble");
+const isBubble = () => look() === "bubble";
+// the bubble's drawing code, loaded once (breppy-bubble.js); the boat's moves only on demand
+let BUB = null;
+const bubbleKit = async () => (BUB ||= await import("./breppy-bubble.js"));
+const boatKit = () => import("./breppy-boat.js");
 // How much of him there is. close (the default): he says hello, and closing him puts him away in the Assistant (no
 // corner head). corner: as before, he can shrink to a head in the top right and stays there. off: no hello, no
 // corner, no Assistant button; Settings is the one place to bring him back.
@@ -55,6 +72,8 @@ const PALETTES = ["", "orange", "dual", "tri"];
 const PAL_FACES = new Set(["hello", "happy", "thinking", "wink", "laugh", "toot", "surprised", "sly", "determined", "starry"]);
 let palette = PALETTES.includes(lsGet(K_PAL)) ? lsGet(K_PAL) : "";
 const img = (name) => `${ASSET}${palette && PAL_FACES.has(name) ? `colors/${palette}/` : ""}${name}.webp`;
+// his picture in tips, notes and header buttons: a still bubble, or the boat
+const mascot = (name = "hello", px = 40) => (isBubble() && BUB ? BUB.orbIcon(px) || img(name) : img(name));
 
 const RELEASES = "https://github.com/RandoTechNerd/BREPcode/releases/latest";
 const AI_MORE = `<b>In a browser</b> an AI works well with your own API key (Gemini, Claude, OpenAI or OpenRouter): paste it in the gear. The free model that runs inside the browser is small and slow, fine for a try. <b>For a local AI</b> (Ollama, LM Studio) or to use your <b>Claude subscription</b> through Claude Code, get the desktop app for Windows or Mac: <a href="${RELEASES}" target="_blank" rel="noopener">download</a>.`;
@@ -424,6 +443,64 @@ function style() {
   document.head.appendChild(css);
 }
 
+// The bubble look's own sheet: needs breppy-bubble.js for the film colours.
+// The capsule is FreeFall's text bubble: black glass, a thin film of colour
+// running round its rim, a window-pane glint at its left end. It stays dark on
+// the light theme too (black glass reads on white), and there is no tail.
+let bubStyled = false;
+function bubbleStyle() {
+  if (bubStyled || !BUB) return;
+  bubStyled = true;
+  const css = document.createElement("style");
+  css.id = "breppy-bubble-css";
+  css.textContent = `
+  @property --bp-a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+  @keyframes bp-film { to { --bp-a: 360deg; } }
+  .bp-mini.bp-bub { width: 300px; }
+  .bp-mini.bp-bub.bp-fold { width: 70px; }
+  .bp-mini.bp-bub .bp-say { order: 1; margin: 0 0 8px; max-width: 290px; padding: 11px 16px 12px 18px; border: 0; border-radius: 22px;
+    background: radial-gradient(140% 170% at 18% 0%, rgba(30,37,54,.95), rgba(6,8,12,.97) 62%); color: #eef3f9;
+    box-shadow: 0 12px 30px rgba(0,0,0,.42); transform-origin: 26px 100%; }
+  .bp-mini.bp-bub .bp-say::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none;
+    background: conic-gradient(from var(--bp-a), ${BUB.filmStops(12, 0.3)});
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+    mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); animation: bp-film 18s linear infinite; opacity: .9; }
+  .bp-mini.bp-bub .bp-say::after { content: ""; position: absolute; left: 12px; top: 7px; right: auto; bottom: auto; width: 13px; height: 12px;
+    border: 0; transform: rotate(-10deg) skewX(21deg); opacity: .5; pointer-events: none;
+    background: linear-gradient(90deg, rgba(255,255,255,.75) 0 45%, transparent 45% 55%, rgba(255,255,255,.75) 55%); }
+  .bp-mini.bp-bub .bp-say b { color: #bcd3ff; }
+  .bp-mini.bp-bub .bp-say a, .bp-mini.bp-bub .bp-say .bp-link { color: #d6c2ff; }
+  .bp-mini.bp-bub .bp-search { order: 2; border-radius: 18px; background: rgba(6,8,12,.92); border-color: rgba(188,211,255,.32); }
+  .bp-mini.bp-bub .bp-search button[type=submit] { border-radius: 14px; }
+  .bp-mini.bp-bub .bp-answer { order: 3; }
+  .bp-mini.bp-bub .bp-qa { background: rgba(6,8,12,.92); border-color: rgba(188,211,255,.18); color: #eef3f9; }
+  .bp-mini.bp-bub .bp-qa span { color: #b9c5dc; }
+  .bp-bubrow { order: 4; display: flex; align-items: center; gap: 2px; width: 100%; margin: 2px 0 0 -15px; }
+  .bp-mini .bp-boat.bp-orb { position: relative; flex: none; width: 84px; height: 84px; border-radius: 50%; filter: none; outline: 0;
+    cursor: grab; touch-action: none; animation: bp-orb-in .7s cubic-bezier(.2,1.5,.4,1) both; }
+  .bp-orb canvas { display: block; pointer-events: none; }
+  .bp-orb:focus-visible canvas { filter: drop-shadow(0 0 4px rgba(188,211,255,.9)); }
+  @keyframes bp-orb-in { from { transform: scale(.15) translateY(30px); opacity: 0; } }
+  .bp-ox { position: absolute; right: 13px; top: 13px; width: 18px; height: 18px; padding: 0; border-radius: 50%; cursor: pointer;
+    border: 1px solid rgba(188,211,255,.35); background: rgba(6,8,12,.9); color: #cfd8ea; font: 12px/15px system-ui;
+    opacity: 0; transform: scale(.7); transition: opacity .15s, transform .15s; pointer-events: none; }
+  .bp-orb:hover .bp-ox, .bp-orb:focus-within .bp-ox { opacity: 1; transform: none; pointer-events: auto; }
+  .bp-ox:hover { background: #1e2536; color: #fff; }
+  .bp-bub.bp-open .bp-ox { display: none; }
+  .bp-mini.bp-bub .bp-row2 { flex: 1; min-width: 0; margin: 0; }
+  .bp-bub:not(.bp-open) .bp-search, .bp-bub:not(.bp-open) .bp-answer, .bp-bub:not(.bp-open) .bp-row2, .bp-bub.bp-fold .bp-say { display: none; }
+  @media (max-width: 639px) {
+    .bp-mini.bp-bub { display: flex; right: auto; width: min(300px, calc(100vw - 20px)); }
+    .bp-mini.bp-bub.bp-fold { width: 70px; }
+    .bp-mini.bp-bub .bp-boat.bp-orb { width: 84px; height: 84px; grid-row: auto; grid-column: auto; }
+    .bp-mini.bp-bub .bp-say { margin: 0 0 8px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .bp-mini.bp-bub .bp-say::before, .bp-mini .bp-boat.bp-orb { animation: none !important; }
+  }`;
+  document.head.appendChild(css);
+}
+
 // --------------------------------------------------------------- helpers
 const visible = (el) => {
   if (!el) return null;
@@ -477,7 +554,7 @@ function pointAt(el, html, { ring = false, buttons = "", onClick = null, persist
   const tip = document.createElement("div");
   tip.className = "bp-tip";
   tip.setAttribute("role", "status");
-  tip.innerHTML = `<img src="${img("hello")}" alt=""><span>${html}</span>${buttons}`;
+  tip.innerHTML = `<img src="${mascot()}" alt=""><span>${html}</span>${buttons}`;
   const arrow = document.createElement("div");
   arrow.className = "bp-arrow" + (ring ? " nudge" : "");
   arrow.innerHTML = ARROW;
@@ -574,7 +651,11 @@ async function act(res, text, ctx) {
     };
     return;
   }
-  if (res.kind === "launch") return launch(ctx);
+  if (res.kind === "launch") {
+    const say = (html) => { const b = document.querySelector(".bp-mini .bp-say"); if (b) b.innerHTML = html; ctx.relayout?.(); };
+    if (isBubble()) { ctx.face?.("happy", 1500); say("No rocket in a bubble. Switch me to the boat in Settings and try again!"); return; }
+    return boatKit().then((K) => K.launch({ asset: ASSET, face: ctx.face, say })).catch(() => {});
+  }
   if (res.kind === "do") return doIt(res, ctx);
   if (res.kind === "tour") return leave(() => hooks.startTour?.());
   if (res.kind === "shelf") return leave(() => window.brepscript?.openShelf?.(res.page));
@@ -691,39 +772,6 @@ async function doIt(res, ctx) {
   }
 }
 
-// The easter egg: a 9 s see-through clip (viewer/breppy/launch.webm, ~0.5 MB,
-// fetched only now). Tilt, the rocket builds and extends twice, launch past
-// the Earth, the nose (Breppy) pops off, tumbles and parachutes home. Skipped
-// for reduced motion and where VP9-with-alpha does not play (Safari).
-let launching = false;
-async function launch(ctx) {
-  const v = document.createElement("video");
-  const ok = v.canPlayType('video/webm; codecs="vp9"');
-  const boat = document.querySelector(".bp-mini .bp-boat");
-  const say = (html) => { const b = document.querySelector(".bp-mini .bp-say"); if (b) b.innerHTML = html; };
-  if (reduced() || !ok || launching) { say("Rocket's in the shop today. Ask me something else!"); return; }
-  launching = true;
-  style();
-  Object.assign(v, { src: `${ASSET}launch.webm`, muted: true, playsInline: true, autoplay: true });
-  v.setAttribute("aria-hidden", "true");
-  const size = Math.min(innerWidth, innerHeight, 640) * 0.9;
-  Object.assign(v.style, { position: "fixed", zIndex: 9020, left: `${(innerWidth - size) / 2}px`, top: `${(innerHeight - size) / 2}px`,
-    width: `${size}px`, height: `${size}px`, pointerEvents: "none" });
-  if (boat) boat.style.visibility = "hidden";
-  say("<b>3, 2, 1...</b>");
-  ctx.face?.("laugh", 1000);
-  document.body.appendChild(v);
-  const done = () => {
-    v.remove();
-    launching = false;
-    if (boat) boat.style.visibility = "";
-    say("Made it back! What shall we make?");
-  };
-  v.addEventListener("ended", done, { once: true });
-  v.addEventListener("error", done, { once: true });
-  setTimeout(() => { if (v.isConnected) done(); }, 12000);
-}
-
 function openDocs() {
   if (!$("about")?.classList.contains("open")) $("about-btn")?.click();
   setTimeout(() => { $("about-docs-btn")?.click(); }, 120);
@@ -753,75 +801,33 @@ async function flyWords(text, fromEl, toEl) {
   setTimeout(() => ring.remove(), 1300);
 }
 
-// -------------------------------------------------------------- whirlpool
-// Three Archimedean arms (r grows with the angle), drawn once as SVG paths:
-// water blue to teal, thinner toward the eye, which is a small dark disc.
-function spiralSVG() {
-  const arms = [];
-  const cols = ["#3cc8bd", "#5a86e2", "#9fe7f0"];
-  for (let k = 0; k < 3; k++) {
-    let d = "";
-    for (let i = 0; i <= 60; i++) {
-      const t = i / 60, a = k * (2 * Math.PI / 3) + t * Math.PI * 3.4, r = 5 + 51 * t;
-      d += `${i ? "L" : "M"}${(60 + r * Math.cos(a)).toFixed(1)} ${(60 + r * Math.sin(a)).toFixed(1)}`;
-    }
-    arms.push(`<path d="${d}" fill="none" stroke="${cols[k]}" stroke-width="${5 - k}" stroke-linecap="round" opacity=".9"/>`);
-  }
-  return `<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="56" fill="rgba(40,110,200,.18)"/>${arms.join("")}<circle cx="60" cy="60" r="7" fill="#0b1220"/></svg>`;
-}
-async function whirlpool(boatEl, target = $("chat-btn")) {
-  const btn = target;
-  const to = visible(btn);
-  const from = boatEl?.getBoundingClientRect();
-  if (!to || !from || reduced()) return;
-  const cx = to.left + to.width / 2, cy = to.top + to.height / 2;
-  const vortex = document.createElement("div");
-  vortex.className = "bp-vortex";
-  vortex.innerHTML = spiralSVG();
-  vortex.style.left = `${cx}px`; vortex.style.top = `${cy}px`;
-  const fly = document.createElement("div");
-  fly.className = "bp-flyer";
-  fly.innerHTML = `<img src="${img("hello")}" alt="">`;
-  Object.assign(fly.style, { width: `${from.width}px`, height: `${from.height}px`, margin: `${-from.height / 2}px 0 0 ${-from.width / 2}px` });
-  document.body.append(vortex, fly);
-  boatEl.style.visibility = "hidden";
-  vortex.animate([{ transform: "scale(0)" }, { transform: "scale(1)" }], { duration: 350, fill: "forwards", easing: "ease-out" });
-  // a spiral in: the radius shrinks as the angle winds up, the boat spins and shrinks
-  const x0 = from.left + from.width / 2, y0 = from.top + from.height / 2;
-  const dx = x0 - cx, dy = y0 - cy, r0 = Math.hypot(dx, dy), a0 = Math.atan2(dy, dx);
-  const frames = [];
-  const N = 28;
-  for (let i = 0; i <= N; i++) {
-    const u = i / N, e = u * u * (3 - 2 * u);
-    const r = r0 * (1 - e), a = a0 + e * Math.PI * 3.2;
-    frames.push({ transform: `translate(${cx + r * Math.cos(a)}px, ${cy + r * Math.sin(a)}px) rotate(${e * 900}deg) scale(${1 - 0.94 * e})`, opacity: u > 0.92 ? 0.3 : 1 });
-  }
-  fly.style.left = "0"; fly.style.top = "0";
-  await sleep(220);
-  await fly.animate(frames, { duration: 1500, easing: "cubic-bezier(.35,.1,.6,1)", fill: "forwards" }).finished.catch(() => {});
-  fly.remove();
-  await vortex.animate([{ transform: "scale(1)", opacity: 1 }, { transform: "scale(.1)", opacity: 0 }], { duration: 300, fill: "forwards" }).finished.catch(() => {});
-  vortex.remove();
-}
-
-function liveHereNote(minimised) {
-  const btn = minimised ? $("bp-dock") : $("chat-btn");
+// where: "corner" (his head up top), "assistant" (the boat's home) or "settings" (the bubble's)
+function liveHereNote(where) {
+  const minimised = where === "corner";
+  const btn = minimised ? $("bp-dock") : where === "settings" ? $("about-btn") : $("chat-btn");
   const b = visible(btn);
   const note = document.createElement("div");
   note.className = "bp-note";
   note.setAttribute("role", "status");
-  note.innerHTML = minimised
-    ? `<img src="${img("hello")}" alt=""><span><b>I'm up in the corner.</b>Click me any time and I'll come back out.</span><button class="bp-x" aria-label="Close">&times;</button>`
-    : `<img src="${img("hello")}" alt=""><span><b>I'm in the Assistant now.</b>Bring me back with the Breppy button in the Assistant or in Settings.</span><button class="bp-x" aria-label="Close">&times;</button>`;
+  note.innerHTML = `<img src="${mascot()}" alt=""><span>${minimised
+    ? "<b>I'm up in the corner.</b>Click me any time and I'll come back out."
+    : where === "settings" ? "<b>I'm in Settings now.</b>Bring me back out from there any time."
+    : "<b>I'm in the Assistant now.</b>Bring me back with the Breppy button in the Assistant or in Settings."}</span><button class="bp-x" aria-label="Close">&times;</button>`;
   document.body.appendChild(note);
-  if (b) {
+  if (b && where === "settings") {
+    // beside the Settings button, on whichever side has room
+    const w = note.offsetWidth, h = note.offsetHeight;
+    const below = b.bottom + 12 + h < innerHeight - 8;
+    note.style.left = `${Math.max(12, Math.min(innerWidth - w - 12, b.left + b.width / 2 - w / 2))}px`;
+    note.style.top = below ? `${b.bottom + 12}px` : `${Math.max(12, b.top - h - 12)}px`;
+  } else if (b) {
     const w = note.offsetWidth, h = note.offsetHeight;
     note.style.left = `${Math.max(12, Math.min(innerWidth - w - 12, b.left + b.width / 2 - w / 2))}px`;
     note.style.top = minimised ? `${b.bottom + 12}px` : `${Math.max(12, b.top - h - 14)}px`;
     if (minimised) note.style.left = `${Math.max(12, b.right - w)}px`;
   } else { note.style.right = "12px"; note.style.bottom = "80px"; }
   const ring = document.createElement("div");
-  if (b) {
+  if (b && where !== "settings") {       // the bubble's ripple already showed where he went: no pulsing ring
     ring.className = "bp-ring on pulse";
     Object.assign(ring.style, { left: `${b.left - 5}px`, top: `${b.top - 5}px`, width: `${b.width + 10}px`, height: `${b.height + 10}px`, borderRadius: "50%" });
     document.body.appendChild(ring);
@@ -829,7 +835,7 @@ function liveHereNote(minimised) {
   const done = () => { note.remove(); ring.remove(); };
   note.querySelector(".bp-x").addEventListener("click", done);
   btn?.addEventListener("click", done, { once: true });
-  setTimeout(done, 6500);
+  setTimeout(done, where === "settings" ? 4500 : 6500);
 }
 
 // ------------------------------------------------ minimised: a tiny head up top
@@ -843,7 +849,8 @@ function showDock(force = false) {
   d.id = "bp-dock";
   d.title = "Breppy: click to bring me out";
   d.setAttribute("aria-label", "Bring Breppy out");
-  d.innerHTML = `<img src="${img("hello")}" alt=""><span class="bp-dx" role="button" tabindex="0" title="Put Breppy in the Assistant" aria-label="Put Breppy in the Assistant">&times;</span>`;
+  const home = isBubble() ? "Settings" : "the Assistant";
+  d.innerHTML = `<img src="${mascot()}" alt=""><span class="bp-dx" role="button" tabindex="0" title="Put Breppy in ${home}" aria-label="Put Breppy in ${home}">&times;</span>`;
   d.addEventListener("click", (e) => {
     if (e.target.closest(".bp-dx")) { e.stopPropagation(); putAway(); return; }
     bringOut();
@@ -852,19 +859,31 @@ function showDock(force = false) {
   document.body.appendChild(d);
   syncHomes();
 }
-// The X on the corner icon: he swirls down into the Assistant and lives there
-// (and in the settings header) until brought out again.
+// The X on the corner icon: the bubble is flung into Settings, the boat swirls
+// down into the Assistant, and he lives there until brought out again.
 async function putAway() {
   const d = $("bp-dock");
   lsSet(K_SHOW, "off");
   if (d) {
     const im = d.querySelector("img");
     d.querySelector(".bp-dx")?.remove();
-    await whirlpool(im);
+    await goHome(im, 14);
     d.remove();
   }
   syncHomes();
-  liveHereNote(false);
+  liveHereNote(isBubble() ? "settings" : "assistant");
+}
+// the way he leaves for his home: el = what is on screen now, R = its bubble radius
+async function goHome(el, R = 27) {
+  if (isBubble()) {
+    const K = await bubbleKit();
+    const from = el?.getBoundingClientRect();
+    if (el) el.style.visibility = "hidden";
+    await K.flyInto(from, $("about-btn"), { R });
+  } else {
+    const K = await boatKit().catch(() => null);
+    await K?.whirlpool(el, $("chat-btn"), img("hello"));
+  }
 }
 // He exists in one place at a time: out, in his corner, or put away. His two
 // hidden homes (the Assistant and settings headers) show his outline while he
@@ -888,7 +907,7 @@ function chatButton() {
   b.id = "bp-out";
   b.title = "Bring Breppy out";
   b.setAttribute("aria-label", "Bring Breppy out");
-  b.innerHTML = `<img src="${img("hello")}" alt="" width="16" height="20"><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 2h6v6M10 2L3 9"/></svg>`;
+  b.innerHTML = `<img src="${mascot()}" alt="" width="16" height="20"><svg viewBox="0 0 12 12" width="10" height="10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4 2h6v6M10 2L3 9"/></svg>`;
   b.addEventListener("click", (e) => { e.stopPropagation(); bringOut(); });
   head.prepend(b);
   syncHomes();
@@ -904,7 +923,7 @@ function aboutButton() {
   b.className = "bp-home";
   b.title = "Bring Breppy out";
   b.setAttribute("aria-label", "Bring Breppy out");
-  b.innerHTML = `<img src="${img("hello")}" alt="" width="16" height="20">`;
+  b.innerHTML = `<img src="${mascot()}" alt="" width="16" height="20">`;
   b.addEventListener("click", (e) => { e.stopPropagation(); if ($("about")?.classList.contains("open")) $("about-btn")?.click(); setTimeout(bringOut, 150); });
   titleBox.after(b);
   syncHomes();
@@ -912,24 +931,27 @@ function aboutButton() {
 
 // ---------------------------------------------------------------- the intro
 let introOpen = false;
+let closeNow = null;          // puts him away at once (a change of look in Settings)
 let introSay = null;          // while the intro is up, the guide narrates through this
 /** First visit (or "Replay intro"). hooks: { ask(text), openChat, pickFile, startTour, loadExample(name), openTool(name) } */
 export function showIntro(hooks, { onDone, again = false } = {}) {
   if (introOpen) return;
+  // the bubble's drawing code first (a few KB); if it will not load, he comes as the boat
+  if (isBubble() && !BUB) {
+    bubbleKit().catch(() => lsSet(K_LOOK, "boat")).then(() => showIntro(hooks, { onDone, again }));
+    return;
+  }
   introOpen = true;
   hooksRef = hooks;
   hideDock();
   style();
+  const bub = isBubble();
+  if (bub) bubbleStyle();
   const box = document.createElement("div");
-  box.className = "bp-mini";
+  box.className = "bp-mini" + (bub ? " bp-bub" : "");
   box.setAttribute("role", "complementary");
   box.setAttribute("aria-label", "Breppy, your guide");
-  box.innerHTML = `
-    <div class="bp-say" aria-live="polite"></div>
-    <div class="bp-boat" title="Breppy" aria-hidden="true"><div class="bp-wake"></div><img src="${img("hello")}" alt="" draggable="false"></div>
-    <div class="bp-row2"><div class="bp-cap">Click anything to start the tour, or ask:</div><button class="bp-skip" hidden>Skip tour</button>
-      <button class="bp-close bp-min" title="Tuck me into the top right corner" aria-label="Minimise Breppy to the corner">&minus;</button>
-      <button class="bp-close" title="Into the Assistant (Esc)" aria-label="Put Breppy in the Assistant">&times;</button></div>
+  const SEARCH = `
     <form class="bp-search" role="search">
       <input type="text" name="q" autocomplete="off" spellcheck="false" enterkeyhint="go"
         placeholder="a phone stand, is it free?..." aria-label="Ask Breppy">
@@ -937,16 +959,69 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
       <button type="submit">Go</button>
     </form>
     <div class="bp-answer" aria-live="polite"></div>`;
+  // The bubble: words in a black-glass capsule above it, the ask box under
+  // the words, and the bubble itself at the bottom so it never moves when the
+  // rest opens or folds.
+  if (bub) box.innerHTML = `
+    <div class="bp-say" aria-live="polite"></div>${SEARCH}
+    <div class="bp-bubrow">
+      <div class="bp-boat bp-orb" title="Breppy: click me" role="button" tabindex="0" aria-label="Breppy: open or fold"><canvas aria-hidden="true"></canvas>
+        <button class="bp-ox" title="Into Settings" aria-label="Put Breppy in Settings">&times;</button></div>
+      <div class="bp-row2"><div class="bp-cap">Ask me, or click anything:</div><button class="bp-skip" hidden>Skip tour</button>
+        <button class="bp-close bp-min" title="Tuck me into the top right corner" aria-label="Minimise Breppy to the corner">&minus;</button>
+        <button class="bp-close" title="Into Settings" aria-label="Put Breppy in Settings">&times;</button></div>
+    </div>`;
+  else box.innerHTML = `
+    <div class="bp-say" aria-live="polite"></div>
+    <div class="bp-boat" title="Breppy" aria-hidden="true"><div class="bp-wake"></div><img src="${img("hello")}" alt="" draggable="false"></div>
+    <div class="bp-row2"><div class="bp-cap">Click anything to start the tour, or ask:</div><button class="bp-skip" hidden>Skip tour</button>
+      <button class="bp-close bp-min" title="Tuck me into the top right corner" aria-label="Minimise Breppy to the corner">&minus;</button>
+      <button class="bp-close" title="Into the Assistant (Esc)" aria-label="Put Breppy in the Assistant">&times;</button></div>${SEARCH}`;
   document.body.appendChild(box);
-  const boat = box.querySelector(".bp-boat"), boatImg = boat.querySelector("img");
+  const boat = box.querySelector(".bp-boat"), boatImg = boat.querySelector("img") || { src: "" };
   const input = box.querySelector("input"), answer = box.querySelector(".bp-answer");
   const bubble = box.querySelector(".bp-say");
-  for (const n of ["toot", "thinking", "wink", "laugh", "surprised"]) new Image().src = img(n);
+  const orb = bub ? BUB.createOrb(boat.querySelector("canvas"), { w: 84, h: 84, R: 27 }) : null;
+  if (!bub) for (const n of ["toot", "thinking", "wink", "laugh", "surprised"]) new Image().src = img(n);
   requestAnimationFrame(() => box.classList.add("on"));
-  if (!reduced()) {
+  if (!reduced() && !bub) {
     boat.classList.add("sail");
     boat.addEventListener("animationend", () => { boat.classList.remove("sail"); boat.classList.add("bob"); }, { once: true });
   }
+  // The bubble's three states: saying hello (the capsule only), open (the
+  // capsule, the ask box and its close), folded (just the bubble).
+  const isOpen = () => box.classList.contains("bp-open");
+  const parts = () => [...box.querySelectorAll(".bp-say, .bp-search, .bp-answer.on, .bp-row2")].filter((el) => el.offsetParent);
+  let foldT = 0, folding = false;
+  const openUp = (line) => {
+    if (!bub) return;
+    clearTimeout(foldT);
+    folding = false;
+    box.classList.remove("bp-fold");
+    box.classList.add("bp-open");
+    if (line) say(line);
+    else { bubble.classList.remove("pop"); void bubble.offsetWidth; bubble.classList.add("pop"); }
+    for (const el of box.querySelectorAll(".bp-search, .bp-row2")) el.animate?.([{ opacity: 0, transform: "translateY(6px) scale(.96)" }, { opacity: 1, transform: "none" }], { duration: 220, easing: "ease-out" });
+    orb.poke();
+    setTimeout(() => input.focus({ preventScroll: true }), 60);
+  };
+  // folding: the words sink back into the bubble
+  const fold = async () => {
+    if (!bub || folding || box.classList.contains("bp-fold")) return;
+    folding = true;
+    clearTimeout(foldT);
+    if (!reduced()) {
+      await Promise.all(parts().map((el) => el.animate([{ opacity: 1, transform: "none" }, { opacity: 0, transform: "translateY(18px) scale(.4)" }],
+        { duration: 260, easing: "cubic-bezier(.5,0,.8,.6)", fill: "forwards" }).finished.catch(() => {})));
+    }
+    if (!folding) { for (const el of parts()) el.getAnimations().forEach((a) => a.cancel()); return; }   // opened again meanwhile
+    for (const el of box.querySelectorAll(".bp-say, .bp-search, .bp-answer, .bp-row2")) el.getAnimations().forEach((a) => a.cancel());
+    box.classList.remove("bp-open");
+    box.classList.add("bp-fold");
+    folding = false;
+    clearPoint();
+    orb.poke();
+  };
 
   // Out of the way, always: four places he can sit (left, bottom left,
   // bottom middle, top left). After each click, once any window it opened
@@ -1037,6 +1112,8 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
   // Drag him anywhere by the boat; a press without a drag is a poke (toot).
   let drag = null;
   boat.addEventListener("pointerdown", (e) => {
+    if (e.target.closest(".bp-ox")) return;          // the bubble's own little X
+    if (e.button > 0) return;
     const r = box.getBoundingClientRect();
     drag = { x: e.clientX, y: e.clientY, left: r.left, top: r.top, moved: false, id: e.pointerId };
     try { boat.setPointerCapture?.(e.pointerId); } catch { /* a pointer that is already gone */ }
@@ -1048,8 +1125,10 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
     if (!drag.moved && Math.hypot(dx, dy) < 5) return;
     if (!drag.moved) {
       drag.moved = true; box.classList.add("dragging"); boat.classList.remove("bob");
-      if (!reduced()) { boatImg.src = img("zoom"); boat.classList.add("zoom"); }
+      if (!reduced() && !bub) { boatImg.src = img("zoom"); boat.classList.add("zoom"); }
     }
+    // the bubble's jelly trails behind the pointer
+    if (bub) orb.drag(e.clientX - (drag.lastX ?? e.clientX), e.clientY - (drag.lastY ?? e.clientY));
     // face the way he is going (the zoom sprite points left) and lean into it
     const step = e.clientX - (drag.lastX ?? e.clientX);
     drag.lastX = e.clientX;
@@ -1067,10 +1146,23 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
     box.classList.remove("dragging");
     boat.classList.remove("zoom");
     boat.style.removeProperty("--bp-dir"); boat.style.removeProperty("--bp-tilt");
+    if (bub) {                // dropped: it wobbles and says nothing; a click opens or folds it
+      orb.release();
+      if (!was) { if (isOpen()) fold(); else openUp(box.classList.contains("bp-fold") ? "What do you need?" : ""); }
+      return;
+    }
     boatImg.src = img("hello");
     if (was) { if (!reduced()) boat.classList.add("bob"); say("Here's good."); }
     else { toot(); tapped(); }
   };
+  if (bub) {
+    boat.addEventListener("keydown", (e) => {
+      if (e.target !== boat || (e.key !== "Enter" && e.key !== " ")) return;
+      e.preventDefault();
+      if (isOpen()) fold(); else openUp("");
+    });
+    boat.querySelector(".bp-ox").addEventListener("click", (e) => { e.stopPropagation(); leave(); });
+  }
   // three quick clicks: a new paint job
   let taps = [];
   const tapped = () => {
@@ -1106,16 +1198,33 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
   };
   let faceT = 0;
   const face = (name, ms = 1500) => {
+    if (bub) { orb.mood(name, ms); return; }
     clearTimeout(faceT);
     boatImg.src = img(name);
     faceT = setTimeout(() => { boatImg.src = img("hello"); }, ms);
   };
-  say(again ? "<b>Back!</b> What do you need?" : "<b>Welcome!</b> Breppy here.");
-  const nextLine = again ? 0 : setTimeout(() => say("Click anything and I'll show you what it does. Or ask me below. Drag me anywhere."), 3000);
+  let nextLine = 0;
+  if (!bub) {
+    say(again ? "<b>Back!</b> What do you need?" : "<b>Welcome!</b> Breppy here.");
+    nextLine = again ? 0 : setTimeout(() => say("Click anything and I'll show you what it does. Or ask me below. Drag me anywhere."), 3000);
+  } else if (again) openUp("<b>Back!</b> What do you need?");
+  else {
+    // Hello, one helpful line, then he folds down to the bubble and keeps quiet
+    // (not while the pointer is on him or he has been opened).
+    say("<b>Hi, I'm Breppy.</b>");
+    nextLine = setTimeout(() => { if (!isOpen()) say("Click me any time for a model, a quick answer or a look around."); }, 2200);
+    const tryFold = () => {
+      if (isOpen()) return;
+      if (box.matches(":hover")) { foldT = setTimeout(tryFold, 1500); return; }
+      fold();
+    };
+    foldT = setTimeout(tryFold, 8000);
+  }
 
   // The tour follows the user: heading for a control, or clicking one,
   // gets its name and what it does in the bubble, and an arrow on it.
   const narrate = (sp, how) => {
+    if (bub && !isOpen()) return;          // folded or saying hello: the bubble keeps quiet
     clearTimeout(nextLine);
     say(`<b>${esc(sp.name)}</b>: ${esc(sp.tip)}${sp.more ? ` <button class="bp-link" data-more="${sp.id}">More</button>` : ""}`);
     // after a look round Design mode: it is in beta, and where the docs are
@@ -1131,11 +1240,12 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
   // tried yet; clicking it gets the explanation and the marker goes for good.
   // Skip (or closing Breppy) ends the tour and it never comes back.
   const found = new Set((() => { try { return JSON.parse(lsGet(K_FOUND) || "[]"); } catch { return []; } })());
-  let touring = lsGet(K_TOUR) !== "done";
+  // (the bubble look has no tour: nothing is stuck on the controls)
+  let touring = !bub && lsGet(K_TOUR) !== "done";
   const cap = box.querySelector(".bp-cap"), skipBtn = box.querySelector(".bp-skip");
   const left = () => DISCOVER.filter((id) => !found.has(id)).length;
   const caption = () => {
-    if (!touring) { cap.textContent = "Click anything, or ask:"; skipBtn.hidden = true; return; }
+    if (!touring) { cap.textContent = bub ? "Ask me, or click anything:" : "Click anything, or ask:"; skipBtn.hidden = true; return; }
     cap.textContent = `Find the little Breppys (${DISCOVER.length - left()}/${DISCOVER.length}), or ask:`;
     skipBtn.hidden = false;
   };
@@ -1163,16 +1273,16 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
     }
   };
   const endTour = () => {
+    if (touring) lsSet(K_TOUR, "done");
     touring = false;
-    lsSet(K_TOUR, "done");
     clearInterval(markT);
     drawMarks();
     caption();
   };
-  const markT = setInterval(() => { if (touring) drawMarks(); }, 1200);
+  const markT = touring ? setInterval(() => { if (touring) drawMarks(); }, 1200) : 0;
   skipBtn.addEventListener("click", () => { endTour(); say("Tour skipped. I'm still here if you need me."); });
   caption();
-  setTimeout(drawMarks, 300);
+  if (touring) setTimeout(drawMarks, 300);
   const foundOne = (id) => {
     if (!touring || found.has(id) || !DISCOVER.includes(id)) return;
     found.add(id);
@@ -1202,7 +1312,7 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
         frontT = setTimeout(() => box.classList.remove("bp-front"), 7000);
       } else box.classList.remove("bp-front");
     }
-    setTimeout(drawMarks, 500);
+    if (touring) setTimeout(drawMarks, 500);
     // whatever the click opens takes a moment to appear; then get out of its way
     const at = { x: e.clientX, y: e.clientY };
     clearTimeout(moveT);
@@ -1228,7 +1338,8 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
       setTimeout(() => pf.remove(), 1600);
     }
   };
-  boat.addEventListener("mouseenter", () => { if (!drag) toot(); });
+  // the bubble only wobbles a little when the pointer touches it
+  boat.addEventListener("mouseenter", () => { if (drag) return; if (bub) orb.poke(); else toot(); });
   const clearBtn = box.querySelector(".bp-clear");
   input.addEventListener("input", () => { poke(); face("thinking", 1200); clearBtn.hidden = !input.value; });
   clearBtn.addEventListener("click", () => {
@@ -1239,7 +1350,7 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
   let idleT = 0, tricked = false;
   const poke = () => {
     clearTimeout(idleT);
-    if (tricked || reduced()) return;
+    if (tricked || reduced() || bub) return;
     idleT = setTimeout(() => {
       tricked = true;
       boatImg.src = img("plane");
@@ -1249,11 +1360,10 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
   };
   poke();
 
-  let leaving = false;
-  const leave = async (after, delay = 0, how = "assistant") => {
-    if (leaving) return;
-    leaving = true;
-    clearTimeout(idleT); clearTimeout(nextLine);
+  let leaving = null;
+  const leave = (after, delay = 0, how = "away") => (leaving ||= leaveNow(after, delay, how));
+  const leaveNow = async (after, delay, how) => {
+    clearTimeout(idleT); clearTimeout(nextLine); clearTimeout(foldT);
     introSay = null;
     endTour();
     document.removeEventListener("keydown", key, true);
@@ -1268,7 +1378,8 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
     }
     boat.classList.remove("bob", "hop", "sail");
     if (how === "min" && presence() !== "corner") how = "away";
-    if (how === "min") {
+    if (how === "quiet") { /* gone at once: Settings is changing his look */ }
+    else if (how === "min") {
       // shrink up into the tiny head at the top
       showDock(true);
       const to = visible($("bp-dock")), from = boat.getBoundingClientRect();
@@ -1278,15 +1389,19 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
           { duration: 550, easing: "cubic-bezier(.5,0,.7,1)", fill: "forwards" }).finished.catch(() => {});
       }
     } else {
-      await whirlpool(boat);
-      lsSet(K_SHOW, "off");      // put away in the Assistant
+      // the bubble is flung into Settings, the boat swirls down into the Assistant
+      boat.querySelector(".bp-ox")?.remove();
+      await goHome(boat, 27);
+      lsSet(K_SHOW, "off");      // put away
     }
     if (how === "min") lsSet(K_SHOW, "on");
+    orb?.destroy();
     box.remove();
     introOpen = false;
+    closeNow = null;
     showDock();
     syncHomes();
-    if (!again) liveHereNote(how === "min");
+    if (!again && how !== "quiet") liveHereNote(how === "min" ? "corner" : bub ? "settings" : "assistant");
     if (lsGet(K_TIPS) !== "on") stopGuide();
     onDone?.();
     if (after) setTimeout(after, reduced() ? 0 : 250);
@@ -1298,8 +1413,11 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
     say(`Pulled one out: <b>${esc(title)}</b>!`);
     const from = boat.getBoundingClientRect(), to = visible($("stage")) || { left: innerWidth / 2, top: innerHeight / 2, width: 0, height: 0 };
     if (reduced()) return;
-    boat.classList.remove("bob"); void boat.offsetWidth; boat.classList.add("hop");
-    boat.addEventListener("animationend", () => { boat.classList.remove("hop"); boat.classList.add("bob"); }, { once: true });
+    if (bub) orb.hop();
+    else {
+      boat.classList.remove("bob"); void boat.offsetWidth; boat.classList.add("hop");
+      boat.addEventListener("animationend", () => { boat.classList.remove("hop"); boat.classList.add("bob"); }, { once: true });
+    }
     const c = document.createElement("div");
     c.className = "bp-card";
     c.textContent = title;
@@ -1313,8 +1431,25 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
     ], { duration: 1100, easing: "cubic-bezier(.4,0,.3,1)", fill: "forwards" }).finished.catch(() => {});
     c.remove();
   };
-  const ctx = { hooks, answerEl: answer, from: input, leave, face, relayout: () => place(), stay: true, pull };
-  const key = (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); leave(); } };
+  // Acting on what was asked: the boat leaves for the Assistant; the bubble
+  // just folds and stays (only its X sends it to Settings).
+  const settle = (after, delay = 0) => {
+    fold();
+    if (after) setTimeout(after, delay + (reduced() ? 0 : 250));
+  };
+  const ctx = { hooks, answerEl: answer, from: input, leave: bub ? settle : leave, face, relayout: () => place(), stay: true, pull };
+  // Esc: the boat leaves. The open bubble folds, and only when the Esc was meant
+  // for it (typing in its box); every other Esc belongs to the app.
+  const key = (e) => {
+    if (e.key !== "Escape") return;
+    if (bub) {
+      if (!isOpen() || !box.contains(document.activeElement)) return;
+      e.preventDefault(); e.stopPropagation(); fold();
+      return;
+    }
+    e.preventDefault(); e.stopPropagation(); leave();
+  };
+  closeNow = () => leave(null, 0, "quiet");
   document.addEventListener("keydown", key, true);
   box.querySelector(".bp-close:not(.bp-min)").addEventListener("click", () => leave());
   // only in Settings > Breppy "Stay in the corner": by default closing puts him away
@@ -1338,15 +1473,21 @@ function aboutBlock(hooks) {
   el.id = "bp-about";
   el.innerHTML = `
     <div class="bp-row" style="justify-content:space-between;flex-wrap:wrap">
-      <span class="bp-row"><img src="${img("hello")}" alt=""><b>Breppy</b></span>
+      <span class="bp-row"><img class="bp-face" src="${mascot()}" alt=""><b>Breppy</b></span>
       <button class="bp-link" data-a="out">Bring Breppy out</button></div>
-    <label class="bp-pres" title="Says hello, then goes when closed: on a first visit he says hello; close him and he is put away in the Assistant (bring him back from there or here). Stays in the corner: closing can shrink him to a head in the top right that is always there. Off: no hello and no buttons; only this setting brings him back.">Breppy <select data-k="presence">
+    <label class="bp-pres" title="Says hello, then goes when closed: on a first visit he says hello; close him and he is put away (the bubble here in Settings, the boat in the Assistant). Stays in the corner: closing can shrink him to a head in the top right that is always there. Off: no hello and no buttons; only this setting brings him back.">Breppy <select data-k="presence">
       <option value="close">Says hello, then goes when closed</option>
       <option value="corner">Stays in the top right corner</option>
       <option value="off">Off</option></select></label>
+    <label class="bp-pres" title="A bubble keeps quiet and folds away after hello. The boat is Breppy the Benchy with his discovery tour.">Look <select data-k="look">
+      <option value="bubble">A bubble</option>
+      <option value="boat">Breppy the Benchy (boat)</option></select></label>
     <label><input type="checkbox" data-k="tips" ${lsGet(K_TIPS) === "on" ? "checked" : ""}> Point things out as I move the mouse</label>
-    <button class="bp-link" data-a="tour" style="align-self:flex-start">Start the discovery tour again</button>`;
+    <button class="bp-link" data-a="tour" style="align-self:flex-start" ${isBubble() ? "hidden" : ""}>Start the discovery tour again</button>`;
   body.prepend(el);
+  const lk = el.querySelector("[data-k=look]");
+  lk.value = look();
+  lk.addEventListener("change", () => setLook(lk.value));
   el.querySelector("[data-k=tips]").addEventListener("change", (e) => {
     lsSet(K_TIPS, e.target.checked ? "on" : "off");
     if (e.target.checked) startGuide(); else stopGuide();
@@ -1363,6 +1504,24 @@ function aboutBlock(hooks) {
     if ($("about")?.classList.contains("open")) $("about-btn")?.click();
     setTimeout(bringOut, 150);
   });
+}
+
+/** Settings > Breppy > Look: "bubble" or "boat". If he is out, he comes back out in the new look. */
+export async function setLook(v) {
+  if (!LOOKS.includes(v)) return look();
+  const wasOut = introOpen;
+  await closeNow?.();          // (if he was already on his way out, this waits for him to get there)
+  lsSet(K_LOOK, v);
+  if (v === "bubble") await bubbleKit().catch(() => {});
+  // every picture of him follows the new look
+  for (const im of document.querySelectorAll("#bp-out img, #bp-home-about img, #bp-about .bp-face")) im.src = mascot();
+  const tour = document.querySelector("#bp-about [data-a=tour]");
+  if (tour) tour.hidden = v === "bubble";
+  const sel = document.querySelector("#bp-about [data-k=look]");
+  if (sel) sel.value = v;
+  if ($("bp-dock")) { hideDock(); showDock(); }
+  if (wasOut) setTimeout(bringOut, 60);
+  return v;
 }
 
 /** Settings > Breppy (also window.brepscriptBreppy). */
@@ -1451,6 +1610,8 @@ export function stopGuide() { guideOff?.(); guideOff = null; guideOn = false; cl
 let around = false;
 export function breppyAround(hooks, { welcomed = true } = {}) {
   if (around) return;
+  // the bubble look draws his pictures: load that first (if it fails, the boat's pictures stand in)
+  if (isBubble() && !BUB) { bubbleKit().catch(() => lsSet(K_LOOK, "boat")).finally(() => breppyAround(hooks, { welcomed })); return; }
   around = true;
   hooksRef = hooks;
   if (welcomed) showDock();

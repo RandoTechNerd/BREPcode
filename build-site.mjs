@@ -107,7 +107,7 @@ const rewrite = (text) => rewrites.reduce((t, [a, b]) => t.split(a).join(b), tex
 //                                             or a deliberate house key)
 const WITH_KEY = process.argv.includes("--with-locked-key");
 const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "curved.js", "meshsmooth.js",
-  "trace.js", "toolinsert.js", "lockbox.js", "codes.js", "svg.js", "recipes.js", "webllm.js", "catalogroute.js", "browserparts.js", "simplify.js", "tour.js", "breppy.js", "filaments.js", "shinelab.js", "shinepage.js", "cutterkit.js",
+  "trace.js", "toolinsert.js", "lockbox.js", "codes.js", "svg.js", "recipes.js", "webllm.js", "catalogroute.js", "browserparts.js", "simplify.js", "tour.js", "breppy.js", "breppy-bubble.js", "breppy-boat.js", "filaments.js", "shinelab.js", "shinepage.js", "cutterkit.js",
   "slicer.js", "stepcode.js",
   // Open in slicer on the website: upload + one button per slicer, loaded on click
   "slicerlink.js",
