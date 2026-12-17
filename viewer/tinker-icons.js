@@ -37,6 +37,7 @@ export const TOOL_ICONS = {
   spread: `<path d="M2 2v12M14 2v12"/><rect x="4.5" y="5" width="2.5" height="6"/><rect x="9" y="5" width="2.5" height="6"/>`,
   case: `<path d="M2.5 5v8h11V5"/><rect x="5" y="7" width="6" height="4" rx=".6" stroke-dasharray="1.4 1.4"/>`,
   pocket: `<rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><circle cx="8" cy="8" r="2.6" stroke-dasharray="1.6 1.4"/>`,
+  height: `<path d="M8 2.2v11.6M4.8 5.4 8 2.2l3.2 3.2M4.8 10.6 8 13.8l3.2-3.2"/>`,
   eye: `<path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/>`,
   chevron: `<path d="M4 6l4 4 4-4"/>`,
   rotate: `<path d="M12.5 5.5A5 5 0 1 0 13 9"/><path d="M13 2.5v3h-3"/>`,

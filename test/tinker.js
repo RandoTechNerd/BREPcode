@@ -41,6 +41,14 @@ for (const def of T.SHAPES) {
   } catch (e) { check(`${def.id} builds`, false, String(e.message).slice(0, 160)); }
 }
 if (!only) {
+  // Beginners get even shapes: every made-up shape starts as wide as it is deep.
+  // Real parts keep their real sizes (hardware, electronics), and so do the
+  // ones that are thin by nature (text, a corner brace).
+  const thin = new Set(["text", "gusset"]);
+  const uneven = T.SHAPES.filter((d) => ["basic", "hedron", "frame"].includes(d.cat) && !thin.has(d.id) && d.size[0] !== d.size[1]).map((d) => `${d.id} ${d.size}`);
+  check("every basic, hedron and frame shape starts with a square footprint", !uneven.length, uneven.join(", "));
+  const dropped = T.addShape(T.newScene(), "heart", { x: 5, y: 5 });
+  check("a dropped shape keeps its square footprint", dropped.size[0] === dropped.size[1], String(dropped.size));
   console.log("Tinker: stretched, turned, rounded, sanded");
   {
     const scene = T.newScene();

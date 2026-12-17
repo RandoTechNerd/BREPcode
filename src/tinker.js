@@ -171,7 +171,7 @@ export const SHAPES = [
     `union(${cyl(w, Math.max(0.1, h - w), 48)}, ${at([0, 0, (h - w) / 2], `sphere({ d: ${n(w)}, $fn: 48 })`)}, ${at([0, 0, -(h - w) / 2], `sphere({ d: ${n(w)}, $fn: 48 })`)})`), { color: "#f43f5e" }),
   S("star", "Star", "basic", [24, 24, 6], (w, d, h, p) => stretch([1, d / w, 1], prismXY(star(p.points ?? 5, (p.inner ?? 45) / 100, w / 2), h)),
     { color: "#facc15", params: [["points", "Points", 3, 12, 1], ["inner", "Inner %", 15, 90, 1]], p: { points: 5, inner: 45 }, loose: true }),
-  S("heart", "Heart", "basic", [24, 22, 6], (w, d, h) => prismXY(heart(w, d), h), { color: "#ef4444" }),
+  S("heart", "Heart", "basic", [24, 24, 6], (w, d, h) => prismXY(heart(w, d), h), { color: "#ef4444" }),
   S("text", "Text", "basic", [40, 12, 4], (w, d, h, p) => at([0, 0, -h / 2], `text({ text: ${JSON.stringify(String(p.text || "Text"))}, size: ${n(d)}, height: ${n(h)} })`),
     { color: "#64748b", params: [["text", "Words", "text"]], p: { text: "Text" }, loose: true, web: true }),
   // ---- hedrons
@@ -189,13 +189,13 @@ export const SHAPES = [
     const t = Math.min(p.bar ?? 3, w / 2 - 0.1, d / 2 - 0.1, h / 2 - 0.1);
     return `difference(${box(w, d, h)}, ${box(w - 2 * t, d - 2 * t, h + 2)}, ${box(w + 2, d - 2 * t, h - 2 * t)}, ${box(w - 2 * t, d + 2, h - 2 * t)})`;
   }, { color: "#f08a24", params: [["bar", "Bar", 0.5, 20, 0.1]], p: { bar: 3 } }),
-  S("pictureframe", "Flat frame", "frame", [40, 30, 4], (w, d, h, p) => {
+  S("pictureframe", "Flat frame", "frame", [40, 40, 4], (w, d, h, p) => {
     const t = Math.min(p.bar ?? 4, w / 2 - 0.1, d / 2 - 0.1);
     return `difference(${box(w, d, h)}, ${box(w - 2 * t, d - 2 * t, h + 2)})`;
   }, { color: "#eab308", params: [["bar", "Bar", 0.5, 30, 0.1]], p: { bar: 4 } }),
   S("ring", "Ring", "frame", [30, 30, 4], (w, d, h, p) => stretch([1, d / w, 1],
     `difference(${cyl(w, h)}, ${cyl(Math.max(0.2, w - 2 * (p.bar ?? 4)), h + 2)})`), { color: "#0ea5e9", params: [["bar", "Bar", 0.5, 30, 0.1]], p: { bar: 4 } }),
-  S("tray", "Open box", "frame", [40, 30, 15], (w, d, h, p) => {
+  S("tray", "Open box", "frame", [40, 40, 15], (w, d, h, p) => {
     const t = Math.min(p.wall ?? 2, w / 2 - 0.1, d / 2 - 0.1, h - 0.1);
     return `difference(${box(w, d, h)}, ${at([0, 0, t], box(w - 2 * t, d - 2 * t, h))})`;
   }, { color: "#3b82f6", params: [["wall", "Wall", 0.4, 20, 0.1]], p: { wall: 2 } }),
@@ -203,11 +203,11 @@ export const SHAPES = [
     const t = Math.min(p.wall ?? 2, w / 2 - 0.1, d / 2 - 0.1);
     return `difference(${box(w, d, h)}, ${box(w - 2 * t, d - 2 * t, h + 2)})`;
   }, { color: "#8b5cf6", params: [["wall", "Wall", 0.4, 20, 0.1]], p: { wall: 2 } }),
-  S("lbracket", "L bracket", "frame", [30, 20, 30], (w, d, h, p) => {
+  S("lbracket", "L bracket", "frame", [30, 30, 30], (w, d, h, p) => {
     const t = Math.min(p.wall ?? 3, w - 0.1, h - 0.1);
     return `union(${at([0, 0, -h / 2 + t / 2], box(w, d, t))}, ${at([-w / 2 + t / 2, 0, 0], box(t, d, h))})`;
   }, { color: "#94a3b8", params: [["wall", "Thickness", 0.4, 20, 0.1]], p: { wall: 3 } }),
-  S("uchannel", "U channel", "frame", [30, 40, 20], (w, d, h, p) => {
+  S("uchannel", "U channel", "frame", [40, 40, 20], (w, d, h, p) => {
     const t = Math.min(p.wall ?? 3, w / 2 - 0.1, h - 0.1);
     return `difference(${box(w, d, h)}, ${at([0, 0, t], box(w - 2 * t, d + 2, h))})`;
   }, { color: "#14b8a6", params: [["wall", "Wall", 0.4, 20, 0.1]], p: { wall: 3 } }),

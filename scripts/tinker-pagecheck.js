@@ -330,13 +330,13 @@ window.__tinkerCheck = async function tinkerCheck({ quick = false, only = null }
     await dragOn(canvas, p, [p[0] + 90, p[1] + 30]);
     check("a drag moves it on the plate, on the grid", item(a.id).at[2] === at0[2] && (item(a.id).at[0] !== at0[0] || item(a.id).at[1] !== at0[1]) && Number.isInteger(item(a.id).at[0]) && Number.isInteger(item(a.id).at[1]) && !failed(), JSON.stringify(item(a.id).at));
     await T().set(a.id, { at: [0, 0, 10] }); await W(); T().select([a.id]); await wait(60);
-    // the top square stretches the height
-    const top = document.querySelector("#tk-ov .h.sq.top"), r = top.getBoundingClientRect();
-    await dragOn(top, [r.left + 5, r.top + 5], [r.left + 5, r.top - 60]);
-    check("the top square stretches the height, anchored on the plate", item(a.id).size[2] > 20 && Math.abs(item(a.id).at[2] - item(a.id).size[2] / 2) < 1e-6 && !failed(), JSON.stringify([item(a.id).size, item(a.id).at]));
+    // the round arrow on top sets the height
+    const top = document.querySelector("#tk-ov .h.tall"), r = top.getBoundingClientRect();
+    await dragOn(top, [r.left + 15, r.top + 15], [r.left + 15, r.top - 60]);
+    check("the height grip stretches the height, anchored on the plate", item(a.id).size[2] > 20 && Math.abs(item(a.id).at[2] - item(a.id).size[2] / 2) < 1e-6 && !failed(), JSON.stringify([item(a.id).size, item(a.id).at]));
     // a corner square stretches width and depth
     T().select([a.id]); await wait(60);
-    const corner = [...document.querySelectorAll("#tk-ov .h.sq:not(.edge):not(.top)")][3], rc = corner.getBoundingClientRect(), s0 = [...item(a.id).size];
+    const corner = [...document.querySelectorAll("#tk-ov .h.sq:not(.edge)")][3], rc = corner.getBoundingClientRect(), s0 = [...item(a.id).size];
     await dragOn(corner, [rc.left + 5, rc.top + 5], [rc.left + 70, rc.top + 5]);
     check("a corner square stretches width or depth", (item(a.id).size[0] !== s0[0] || item(a.id).size[1] !== s0[1]) && item(a.id).size[2] === s0[2] && !failed(), JSON.stringify(item(a.id).size));
     // the cone lifts

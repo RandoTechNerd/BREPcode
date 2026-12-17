@@ -105,15 +105,19 @@ pocket, insert hole, slot) and Electronics (Arduino Uno, Raspberry Pi, ESP32
 board, breadboard, 9V, AA, 18650, coin cell, LED, push button, micro servo,
 NEMA 17, OLED; and as holes: USB-C opening, round panel hole). The electronics
 are stand-ins at real outside sizes, for fitting a case round them. Add a shape
-with one `S(...)` entry in `SHAPES`.
+with one `S(...)` entry in `SHAPES`. Every Basic, Hedron and Frame shape
+starts as wide as it is deep (a square footprint), so a beginner's shapes come
+out even; real parts (hardware, electronics) keep their real sizes, and text
+and the corner brace stay thin. `test/tinker.js` checks this.
 
 ## Using it
 
 - Click a tile to add a shape at a free spot, or drag it onto the plate. Over
   another shape it lands on top; pink lines show when sides or middles meet.
 - Drag a shape to move it. White corner squares stretch width and depth
-  (Shift: keep proportions), black ones a single side, the top one the height;
-  the cone lifts; the round arrows turn it (15 degree steps, Shift: 1).
+  (Shift: keep proportions), black ones a single side; the big round up-down
+  arrow on top sets the height (drag up: taller, down: shorter, the bottom
+  stays put); the cone above it lifts; the round arrows turn it (15 degree steps, Shift: 1).
 - Sizes show on the model; click one to type it. The inspector has size, place,
   turn, colour, solid or hole, the shape's own settings, edges and sanding.
 - The grid's squares are the snap step (0.1 to 10 mm, or 1/64 to 1 inch), with

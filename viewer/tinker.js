@@ -4,7 +4,7 @@
 //               onto the plate (or onto another shape: it lands on top)
 //   icon bar    back / forward, copy, delete, group, line up, mirror, ruler,
 //               notes, workplane, sand, sketch, export, share, keyboard
-//   handles     white squares stretch, the cone lifts, the arrows turn
+//   handles     white squares stretch, the round up-down arrow sets the height, the cone lifts, the arrows turn
 //   inspector   sizes, place, turn, colour, solid or hole, round and bevel
 //   grid        squares the size of the snap step, in mm or inches
 //
@@ -137,7 +137,10 @@ body:not(.tinker-mode) #tk-ov { display: none; }
 #tk-ov .h { position: absolute; pointer-events: auto; transform: translate(-50%, -50%); touch-action: none; }
 #tk-ov .h.sq { width: 11px; height: 11px; background: #fff; border: 1.5px solid #10151f; border-radius: 2px; cursor: nwse-resize; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.5); }
 #tk-ov .h.sq.edge { background: #10151f; border-color: #fff; width: 9px; height: 9px; cursor: ew-resize; }
-#tk-ov .h.sq.top { cursor: ns-resize; }
+/* the height grip: one big round up-down arrow on top of the shape, easy to
+   see and easy to grab (taller or shorter, the bottom stays put) */
+#tk-ov .h.tall { width: 30px; height: 30px; border-radius: 50%; background: #fff; color: #10151f; border: 2px solid #10151f; display: grid; place-items: center; cursor: ns-resize; box-shadow: 0 2px 6px rgba(0, 0, 0, 0.45); }
+#tk-ov .h.tall:hover, #tk-ov .h.tall.on { background: #ff4d6d; color: #fff; border-color: #fff; }
 #tk-ov .h.sq:hover, #tk-ov .h.sq.on { background: #ff4d6d; border-color: #fff; }
 #tk-ov .h.lift { width: 0; height: 0; border: 8px solid transparent; border-bottom: 14px solid #10151f; filter: drop-shadow(0 0 1.5px #fff) drop-shadow(0 0 1.5px #fff); cursor: ns-resize; background: transparent; }
 #tk-ov .h.lift:hover, #tk-ov .h.lift.on { border-bottom-color: #ff4d6d; }
@@ -532,7 +535,7 @@ export function initTinker(host) {
     }
     select([it.id]);
     write();
-    host.setHint?.(`Added a <b>${esc(T.SHAPE[id].label.toLowerCase())}</b>${it.hole ? " as a <b>negative</b>: move it into a solid and it removes that material" : ""}. Drag it to move (or <b>double-click</b> it, then click where it goes), the white squares to stretch, the cone to lift.`);
+    host.setHint?.(`Added a <b>${esc(T.SHAPE[id].label.toLowerCase())}</b>${it.hole ? " as a <b>negative</b>: move it into a solid and it removes that material" : ""}. Drag it to move (or <b>double-click</b> it, then click where it goes), the white squares to stretch, the round arrow on top to make it taller or shorter, the cone to lift.`);
     return it;
   }
 
@@ -899,7 +902,7 @@ export function initTinker(host) {
       const [lo, hi] = T.localBox(it), M = mat4Of(it), W = (p) => V3(p).applyMatrix4(M), mx = (lo[0] + hi[0]) / 2, my = (lo[1] + hi[1]) / 2;
       for (const sx of [-1, 1]) for (const sy of [-1, 1]) add("sq", () => W([sx > 0 ? hi[0] : lo[0], sy > 0 ? hi[1] : lo[1], lo[2]]), { s: [sx, sy, 0], tip: "Stretch width and depth (Shift: keep the proportions)", down: startResize });
       for (const [sx, sy] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) add("sq edge", () => W([sx ? (sx > 0 ? hi[0] : lo[0]) : mx, sy ? (sy > 0 ? hi[1] : lo[1]) : my, lo[2]]), { s: [sx, sy, 0], tip: sx ? "Stretch the width" : "Stretch the depth", down: startResize });
-      add("sq top", () => W([mx, my, hi[2]]), { s: [0, 0, 1], tip: "Stretch the height", down: startResize });
+      add("tall", () => W([mx, my, hi[2]]), { s: [0, 0, 1], html: icon("height", 18), tip: "Height: drag up to make it taller, down to make it shorter", down: startResize });
       // its sizes, on the model: click one to type it
       const dims = [[() => W([mx, lo[1], lo[2]]), 0, [0, 16]], [() => W([hi[0], my, lo[2]]), 1, [18, 8]], [() => W([hi[0], hi[1], (lo[2] + hi[2]) / 2]), 2, [22, 0]]];
       for (const [at, a, px] of dims) {
@@ -912,7 +915,7 @@ export function initTinker(host) {
       }
     }
     const top = () => V3([mid[0], mid[1], box.max[2]]);
-    add("lift", top, { px: [0, it ? -26 : -16], tip: "Lift it up or set it down (Ctrl+Up / Ctrl+Down)", down: startLift });
+    add("lift", top, { px: [0, it ? -40 : -16], tip: "Lift it up or set it down (Ctrl+Up / Ctrl+Down)", down: startLift });
     add("rot", () => V3([box.min[0], box.min[1], box.min[2]]), { px: [-22, 14], axis: 2, html: `${icon("rotate", 13)}<i>Z</i>`, tip: "Turn it flat on the plate (15 degree steps, Shift: 1 degree)", down: startTurn });
     add("rot", () => V3([mid[0], box.min[1], mid[2]]), { px: [0, 30], axis: 0, html: `${icon("rotate", 13)}<i>X</i>`, tip: "Tip it forward or back", down: startTurn });
     add("rot", () => V3([box.max[0], mid[1], mid[2]]), { px: [30, 0], axis: 1, html: `${icon("rotate", 13)}<i>Y</i>`, tip: "Tip it left or right", down: startTurn });
@@ -1022,7 +1025,7 @@ export function initTinker(host) {
         const shift = T.mulMV(R, q.map((v, i) => v - v * f[i]));
         const S = new THREE.Matrix4().makeScale(f[0], f[1], f[2]);
         preview(it.id, new THREE.Matrix4().makeTranslation(shift[0], shift[1], shift[2]).multiply(M).multiply(S).multiply(inv));
-        showLive(ev, `${fmt(len0[0] * f[0])} x ${fmt(len0[1] * f[1])} x ${fmt(len0[2] * f[2])} ${unitTag()}`);
+        showLive(ev, h.s[2] && !ev.shiftKey ? `Height ${fmt(len0[2] * f[2])} ${unitTag()}` : `${fmt(len0[0] * f[0])} x ${fmt(len0[1] * f[1])} x ${fmt(len0[2] * f[2])} ${unitTag()}`);
       },
       up() {
         if (f.every((v) => Math.abs(v - 1) < 1e-9)) { resetPreview(); buildHandles(); return; }
