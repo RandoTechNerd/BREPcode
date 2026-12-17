@@ -407,7 +407,7 @@ console.log("\nmodel discovery\n");
   const ids = CB.HOUSE_MODELS.map((m) => m.id);
   check("house models: Gemini Flash is the default", /^google\/gemini-[\d.]+-flash$/.test(CB.HOUSE_DEFAULT_MODEL));
   check("house models: every id is an OpenRouter slug, no duplicates",
-    ids.every((id) => /^[a-z0-9-]+\/[\w.-]+$/.test(id)) && new Set(ids).size === ids.length);
+    ids.every((id) => /^[a-z0-9-]+\/[\w.-]+(:free)?$/.test(id)) && new Set(ids).size === ids.length);
   check("house models: every entry has a label and a tier", CB.HOUSE_MODELS.every((m) => m.label && m.tier));
   check("house models: a listed pick is honoured", CB.houseModelFor("z-ai/glm-5.3-flash") === "z-ai/glm-5.3-flash");
   check("house models: an unknown pick falls back to the configured model",
@@ -415,6 +415,17 @@ console.log("\nmodel discovery\n");
   check("house models: no pick and no config means the default", CB.houseModelFor("", "") === CB.HOUSE_DEFAULT_MODEL);
   check("house models: a tier withheld drops out of the picker", CB.houseModels(["paid"]).length === 0
     && CB.houseModelFor("z-ai/glm-5.3-flash", "", ["paid"]) === CB.HOUSE_DEFAULT_MODEL);
+  // without the code, the house key reaches only OpenRouter's no-cost models
+  const nocost = CB.houseModels(["nocost"]);
+  check("house models: the no-cost tier is all :free models, never paid ones",
+    nocost.length >= 3 && nocost.every((m) => /:free$|^openrouter\/free$/.test(m.id))
+    && CB.HOUSE_MODELS.filter((m) => m.tier !== "nocost").every((m) => !/:free$/.test(m.id)));
+  check("house models: the no-cost ladder is that tier, default first",
+    CB.NOCOST_LADDER.join() === nocost.map((m) => m.id).join() && CB.NOCOST_LADDER[0] === CB.NOCOST_DEFAULT_MODEL);
+  check("house models: a premium pick is refused on the no-cost tier",
+    CB.houseModelFor(CB.PREMIUM_DEFAULT_MODEL, CB.NOCOST_DEFAULT_MODEL, ["nocost"]) === CB.NOCOST_DEFAULT_MODEL);
+  check("house models: the default picker (no code) never lists a no-cost or premium model",
+    CB.houseModels().every((m) => m.tier === "free"));
 
   const { readFileSync: rf } = await import("node:fs");
   const V = rf(new URL("../viewer/index.html", import.meta.url), "utf8");

@@ -47,9 +47,13 @@ email / Discord.
   is the chat's AI. The catalog still answers first when it has a tested
   design; everything else goes straight to the house AI, no button. The model
   picker sits under the chat. Remembered for the browser tab only.
-- **brepcode.com**: the built-in helper. When it is stuck it offers the ways
-  on: your own key (Claude, Gemini, OpenRouter), the free in-browser AI, a
-  local model, the BREPcode .exe, the 2-minute tour and the video tutorials.
+- **brepcode.com** (no code): the built-in helper answers first, and when it
+  is stuck, or someone presses **Try with AI**, the same house key answers
+  with OpenRouter's no-cost `:free` models only (tier `"nocost"` in
+  `HOUSE_MODELS`, labelled "BREPcode AI (free)"). A busy one hands over to the
+  next on `NOCOST_LADDER`; this path never reaches a paid model. Free models
+  are rate-limited per key (shared by every visitor), so on a busy day the
+  chat says the free pool is full.
 
 A visitor who has connected their own AI keeps using it on either door. The
 door is a link, not a lock: the key is in the bundle, so use a dedicated

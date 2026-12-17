@@ -2599,12 +2599,25 @@ export const HOUSE_MODELS = [
   { id: "anthropic/claude-opus-5.5", label: "Claude Opus 5.5", tier: "premium" },
   { id: "anthropic/claude-fable-5.2", label: "Claude Fable 5.2", tier: "premium" },
   { id: "anthropic/claude-sonnet-5.5", label: "Claude Sonnet 5.5", tier: "premium" },
+  // NO COST: OpenRouter's ":free" models, the chat AI for every visitor when
+  // locked-key.js is mode "premium" (anyone without the code). Each answered a
+  // test request on the house key 2026-12-16. They cost nothing, but are
+  // rate-limited per key, so a busy one hands over to the next in this order
+  // (never to a paid model). "openrouter/free" is OpenRouter's own router to
+  // whichever free model is up: the last resort.
+  { id: "z-ai/glm-5.3:free", label: "GLM 5.3 (free)", tier: "nocost" },
+  { id: "nvidia/nemotron-3-ultra-550b-a55b:free", label: "Nemotron 3 Ultra (free)", tier: "nocost" },
+  { id: "nvidia/nemotron-3.5-super-vl:free", label: "Nemotron 3.5 Super VL (free)", tier: "nocost" },
+  { id: "google/gemma-4-31b-it:free", label: "Gemma 4 31B (free)", tier: "nocost" },
+  { id: "openrouter/free", label: "Any free model", tier: "nocost" },
 ];
 export const PREMIUM_DEFAULT_MODEL = HOUSE_MODELS.find((m) => m.tier === "premium").id;
 // A code typed alone in the chat that opens the premium door ("RTN2027",
 // "rtn 2027", "RTN-2027!").
 export const isPremiumCode = (text) => { const t = String(text || ""); return t.length <= 60 && /\brtn[\s-]*2027\b/i.test(t); };
 export const HOUSE_DEFAULT_MODEL = HOUSE_MODELS[0].id;
+export const NOCOST_DEFAULT_MODEL = HOUSE_MODELS.find((m) => m.tier === "nocost").id;
+export const NOCOST_LADDER = HOUSE_MODELS.filter((m) => m.tier === "nocost").map((m) => m.id);
 export const houseModels = (tiers = ["free"]) => HOUSE_MODELS.filter((m) => tiers.includes(m.tier));
 // The model to send: the visitor's pick when it is still offered, else the
 // configured default, else the list's first.

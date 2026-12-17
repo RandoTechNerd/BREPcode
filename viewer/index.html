@@ -32598,18 +32598,24 @@ let SIMPLIFY_TARGET = 10000;
     function houseCfg() {
       let dev = null;
       try { dev = JSON.parse(localStorage.getItem("brepcode-house-ai") || "null"); } catch { /* bad JSON = none */ }
-      const src = dev || (LOCKED.mode === "assist" || (LOCKED.mode === "premium" && premiumVisit) ? LOCKED : null);
+      const src = dev || (LOCKED.mode === "assist" || LOCKED.mode === "premium" ? LOCKED : null);
       if (!src) return null;
+      // mode "premium" without the code: the same key, but only OpenRouter's
+      // no-cost ":free" models (chatbot.js tier "nocost"), and when those are
+      // busy it walks the no-cost list, never a paid model
+      const freeOnly = !dev && LOCKED.mode === "premium" && !premiumVisit;
       // The visitor's pick in the picker wins, then the configured model,
       // then HOUSE_MODELS' first (chatbot.js).
       // through the premium door the strongest models are offered, the best first
       const premium = !dev && LOCKED.mode === "premium" && premiumVisit;
-      const model = CHAT ? (premium ? CHAT.houseModelFor(housePicked(), CHAT.PREMIUM_DEFAULT_MODEL, ["premium", "free"])
+      const model = freeOnly ? (CHAT ? CHAT.houseModelFor(housePicked(), CHAT.NOCOST_DEFAULT_MODEL, ["nocost"]) : "z-ai/glm-5.3:free")
+        : CHAT ? (premium ? CHAT.houseModelFor(housePicked(), CHAT.PREMIUM_DEFAULT_MODEL, ["premium", "free"])
         : CHAT.houseModelFor(housePicked(), succeedModel(src.model || "")))
         : succeedModel(src.model || "google/gemini-3.8-flash");
-      if (src.proxy) return { provider: "openai", model, key: "house", baseUrl: src.proxy, label: src.label };
+      const label = freeOnly ? `${src.label || "BREPcode AI"} (free)` : src.label;
+      if (src.proxy) return { provider: "openai", model, key: "house", baseUrl: src.proxy, label, freeOnly };
       const key = src.key || src.open;
-      if (key) return { provider: src.provider || "openai", model, key, baseUrl: src.baseUrl || "https://openrouter.ai/api/v1", label: src.label };
+      if (key) return { provider: src.provider || "openai", model, key, baseUrl: src.baseUrl || "https://openrouter.ai/api/v1", label, freeOnly };
       return null;
     }
     const houseAiReady = () => !!houseCfg();
@@ -32659,7 +32665,7 @@ let SIMPLIFY_TARGET = 10000;
       sel.hidden = !cfg;
       if (!cfg) return;
       // unlocked: the strongest models lead the list
-      const listed = CHAT.houseModels(premiumOn() ? ["premium", "free"] : ["free"]).sort((a, b) => (b.tier === "premium") - (a.tier === "premium"));
+      const listed = CHAT.houseModels(premiumOn() ? ["premium", "free"] : cfg.freeOnly ? ["nocost"] : ["free"]).sort((a, b) => (b.tier === "premium") - (a.tier === "premium"));
       sel.replaceChildren(...listed.map((m) => new Option(m.label, m.id)));
       sel.value = cfg.model;
       if (premiumOn() && aiProvider.value === "builtin") $("chat-mode").textContent = "BREPcode AI (included)";
@@ -34242,7 +34248,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
         const msgs = [...chatLog.slice(-8, -1), { role: "user", text: context }];
         // `let`, not const: a model whose pool is full sends us to the
         // fallback below, which means swapping the model on a copy of this.
-        let cfg = house ? { provider: house.provider, model: house.model, key: house.key, baseUrl: house.baseUrl }
+        let cfg = house ? { provider: house.provider, model: house.model, key: house.key, baseUrl: house.baseUrl, freeOnly: !!house.freeOnly }
           : { provider: aiProvider.value, model: aiModel.value.trim(), key: aiKey.value.trim(),
             baseUrl: aiBase.value.trim() };
 
@@ -34659,6 +34665,18 @@ ${SC.describeSelectionContext(anchor)}` : "");
                   ladderStep = ladderStep || cfg.model;   // remember who was asked first
                   paidRung = PREMIUM_LADDER.includes(next);
                   logLine(`${cfg.model} unavailable — trying ${next}${paidRung ? " (paid)" : ""}`);
+                  cfg = { ...cfg, model: next };
+                  continue;
+                }
+              } else if (cfg.freeOnly) {
+                // the house key without the code: the no-cost list only,
+                // whatever is busy; a paid model is never reached from here
+                const next = CHAT.NOCOST_LADDER.find((m) => m !== cfg.model && !ladderTried.has(m));
+                if (next) {
+                  ladderTried.add(next);
+                  ladderStep = ladderStep || cfg.model;
+                  paidRung = false;
+                  logLine(`${cfg.model} unavailable — trying ${next} (free)`);
                   cfg = { ...cfg, model: next };
                   continue;
                 }
