@@ -2004,6 +2004,52 @@ export function closeBrackets(src) {
 }
 export const mendReply = (answer) => String(answer).replace(/(```[\w-]*\n)([\s\S]*?)(```)/, (m, a, code, b) => a + closeBrackets(code) + b);
 
+// SPLIT AN AI REPLY into the words for the chat and the code for the editor.
+// Code must never land in the chat: a free model on the house key answered
+// with its code fenced in a way the old one-pattern match missed, and the
+// whole program was printed in the chat while the editor stayed as it was.
+// Read here: any fence label ("```js", "``` javascript", "```brep-code",
+// four backticks, ~~~), Windows line ends, several blocks (the one that ends in
+// a return, or the longest), a fence cut off by the length limit, and a reply
+// with no fence at all whose tail is plainly code.
+// Returns { code: string|null, prose, truncated }.
+const CODE_START = /^\s*(?:const|let|var|function|return|import|export|module|include|use|\/\/|\/\*|\$fn\b|[A-Z_][A-Z0-9_]*\s*=|(?:difference|union|intersection|translate|rotate|scale|mirror|cube|cylinder|sphere|linear_?[eE]xtrude|rotate_?[eE]xtrude|hull|minkowski|polygon|circle|square|fillet|chamfer|colorize|color)\s*\()/;
+const codeLike = (line) => { const t = line.trim(); return !t || /[;{}()\[\],]$/.test(t) || /^(\/\/|\/\*|\*)/.test(t) || CODE_START.test(t) || /^[)\]}]/.test(t); };
+export function splitReply(answer) {
+  const text = String(answer || "").replace(/\r\n?/g, "\n");
+  const FENCE = /(^|\n)[ \t]*(`{3,}|~{3,})[^\n]*\n([\s\S]*?)\n?[ \t]*\2[ \t]*(?=\n|$)/g;
+  const blocks = [];
+  let prose = text.replace(FENCE, (m, lead, fence, body) => { blocks.push(body); return lead; });
+  let code = null, truncated = false;
+  if (blocks.length) {
+    const returns = blocks.filter((b) => /(^|\n)\s*return\b/.test(b));
+    const pool = returns.length ? returns : blocks;
+    code = pool.reduce((a, b) => (b.trim().length > a.trim().length ? b : a), "");
+  } else {
+    // an opening fence and no close: the length limit cut it off
+    const open = /(^|\n)[ \t]*(`{3,}|~{3,})[^\n]*\n([\s\S]*)$/.exec(prose);
+    if (open && open[3].trim()) { code = open[3]; truncated = true; prose = prose.slice(0, open.index); }
+  }
+  if (code === null) {
+    // no fence at all: the code is the run of code-like lines from the first
+    // line that starts like code to the end, when it is clearly a program
+    const lines = prose.split("\n");
+    const at = lines.findIndex((l) => CODE_START.test(l));
+    if (at >= 0) {
+      const tail = lines.slice(at);
+      const filled = tail.filter((l) => l.trim());
+      const likes = filled.filter(codeLike).length;
+      if (filled.length >= 3 && likes / filled.length >= 0.8 && /[;{}()]/.test(tail.join(""))) {
+        code = tail.join("\n");
+        prose = lines.slice(0, at).join("\n");
+      }
+    }
+  }
+  // stray fence marks left in the words (an empty block, a lone ```)
+  prose = prose.replace(/`{3,}[^\n]*|~{3,}[^\n]*/g, "").replace(/\n{3,}/g, "\n\n").trim();
+  return { code: code !== null && code.trim() ? code.replace(/\s+$/, "") : null, prose, truncated };
+}
+
 // Two or more sizes in millimetres: a custom part, not a vague ask.
 export const sizedRequest = (text) => (String(text).match(/\d+(?:\.\d+)?\s*mm\b/gi) || []).length >= 2;
 export const pickBrowserExample = (text) => BROWSER_EXAMPLES.find((e) => e.when.test(String(text)))?.turns || BROWSER_EXAMPLE;

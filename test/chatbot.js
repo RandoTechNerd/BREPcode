@@ -2121,6 +2121,30 @@ console.log("\nhearing a newcomer\n");
   check("cutterSpans: three cutters, none opaque; a spread is opaque", CB.cutterSpans(PLATE).length === 3 && CB.cutterSpans(PLATE).every((c) => !c.opaque) && CB.cutterSpans(LOOP).every((c) => c.opaque));
 }
 
+// splitReply: code goes to the editor, never into the chat, whatever the fence
+{
+  const sr = CB.splitReply;
+  const plain = sr("Here is a box.\n```js\nconst L = 50;\nreturn cube([L, 20, 10]);\n```");
+  check("splitReply: a js fence", plain.code === "const L = 50;\nreturn cube([L, 20, 10]);" && plain.prose === "Here is a box.", JSON.stringify(plain));
+  const crlf = sr("Box.\r\n```javascript\r\nreturn cube([1, 2, 3]);\r\n```\r\nEnjoy!");
+  check("splitReply: Windows line ends", crlf.code === "return cube([1, 2, 3]);" && !/return/.test(crlf.prose), JSON.stringify(crlf));
+  for (const open of ["``` js", "```brep-code", "````", "~~~"]) {
+    const close = open.startsWith("~") ? "~~~" : open.startsWith("````") ? "````" : "```";
+    const r = sr(`A box:\n${open}\nreturn cube([1, 2, 3]);\n${close}`);
+    check(`splitReply: fence "${open}"`, r.code === "return cube([1, 2, 3]);" && r.prose === "A box:", JSON.stringify(r));
+  }
+  const bare = sr("Sure! This makes a hook.\n\nconst W = 20;\n// base\nreturn union(\n  cube([W, 4, 30]),\n  translate([0, 0, 30], cube([W, 20, 4]))\n);");
+  check("splitReply: no fence at all, the code still leaves the chat", /^const W = 20;/.test(bare.code || "") && bare.prose === "Sure! This makes a hook.", JSON.stringify(bare));
+  const q = sr("What size should the hook be? I assumed 20 mm.");
+  check("splitReply: a question stays a question", q.code === null && q.prose.startsWith("What size"));
+  const inline = sr("Use cube([10,10,10]); it is simple.");
+  check("splitReply: one inline mention is not a program", inline.code === null);
+  const two = sr("Helper:\n```js\nconst a = 1;\n```\nModel:\n```js\nconst L = 5;\nreturn cube([L, L, L]);\n```");
+  check("splitReply: of several blocks, the one with the return", /return cube/.test(two.code) && !/```|const/.test(two.prose), JSON.stringify(two));
+  const cut = sr("Cut off:\n```js\nconst L = 5;\nreturn cube([L,");
+  check("splitReply: a reply cut off mid-fence", cut.truncated && /return cube/.test(cut.code) && cut.prose === "Cut off:", JSON.stringify(cut));
+}
+
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);
 

@@ -2480,6 +2480,12 @@
     .quick-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
     /* answered: the row stays as a record of what was offered, and no more */
     .quick-row.spent { opacity: .4; }
+    /* the way to the AI under a helper reply: a line saying so, and a filled
+       button, so nobody takes the catalog's answer for all there is */
+    .quick-row.ai-offer { align-items: center; gap: 8px; max-width: 100%; }
+    .ai-offer-note { font-size: 12px; color: var(--muted); }
+    .quick-chip.try-ai, .quick-chip.ai-go { background: var(--accent); color: #fff; font-weight: 600; }
+    .quick-chip.try-ai:hover, .quick-chip.ai-go:hover { filter: brightness(1.12); }
     .quick-row.spent .quick-chip { cursor: default; pointer-events: none; }
     /* on a touch screen a chip is a target, not a label */
     @media (pointer: coarse) { .quick-chip { min-height: 36px; padding: 7px 13px; } }
@@ -32656,20 +32662,24 @@ let SIMPLIFY_TARGET = 10000;
       if (text) lastHelperAsk = text;
       if (!text || !(ownAiUsable() || houseAiReady())) return null;
       const row = document.createElement("div");
-      row.className = "quick-row";
+      row.className = "quick-row ai-offer";
       row.setAttribute("role", "group");
       row.setAttribute("aria-label", "Ask the AI");
+      const free = !ownAiUsable() && !!houseCfg()?.freeOnly;
+      const note = document.createElement("span");
+      note.className = "ai-offer-note";
+      note.textContent = free ? "Not quite it? The AI can design it from scratch, free:" : "Not quite it? The AI can design it from scratch:";
       const b = document.createElement("button");
       b.className = "quick-chip try-ai";
-      chipFace(b, "Try with AI", "robot");
-      b.title = "Send this request, as you typed it, to the AI";
+      chipFace(b, "Design it with AI", "robot");
+      b.title = "Send this request, as you typed it, to the AI. Its code goes straight into the editor.";
       b.addEventListener("click", () => {
         row.remove();
         if (!ownAiUsable()) houseNext = houseCfg();      // no AI of their own: the house AI answers this one
         chatInput.value = `ask the AI instead: ${text}`;
         sendChat();
       });
-      row.appendChild(b);
+      row.append(note, b);
       chatMsgs.appendChild(row);
       chatMsgs.scrollTop = chatMsgs.scrollHeight;
       return row;
@@ -32713,16 +32723,16 @@ let SIMPLIFY_TARGET = 10000;
     $("house-model").addEventListener("change", (e) => {
       try { localStorage.setItem(HOUSE_PICK_KEY, e.target.value); } catch { /* private mode */ }
     });
-    function offerHouseAI(text, why = "That one needs a real AI.") {
+    function offerHouseAI(text, why = "The catalog doesn't have that one.") {
       if (text) lastHelperAsk = text;
       const cfg = houseCfg();
       if (!cfg) return;
       const name = cfg.label || "BREPcode AI (demo)";
-      const el = addMsg("bot", `${why} ${name} can have a go at it: one request, your words as you typed them.`);
+      const el = addMsg("bot", `${why} ${name} can design it from scratch${cfg.freeOnly ? ", free" : ""}: your words as you typed them, and the code goes straight into the editor.`);
       const b = document.createElement("button");
-      b.className = "quick-chip";
+      b.className = "quick-chip ai-go";
       b.style.marginTop = "6px";
-      chipFace(b, "Let the AI try", "spark");
+      chipFace(b, "Design it with AI", "robot");
       b.addEventListener("click", () => {
         b.remove();
         houseNext = houseCfg();
@@ -34173,7 +34183,13 @@ let SIMPLIFY_TARGET = 10000;
           attemptCtl?.abort();
         }
         busyLabel.textContent = head;
-        if (liveState.text) {
+        // While it WRITES, the stream is the code itself: never show that in
+        // the chat (it read as "the AI put the code in the chat"). The
+        // thinking is still shown; the code goes to the editor when it's done.
+        const tailText = liveState.phase === "writing"
+          ? (liveState.text ? "Writing the code. It goes into the editor when it's done." : "")
+          : liveState.text;
+        if (tailText) {
           // Reuse the node. Replacing it each second restarted the browser's
           // text layout and made the line flicker; setting textContent on the
           // same element updates in place.
@@ -34186,7 +34202,7 @@ let SIMPLIFY_TARGET = 10000;
             // belongs to. Sits after the Stop button when there is one.
             (busy.querySelector(".stop-btn") || busyLabel).after(line);
           }
-          if (line.textContent !== liveState.text) line.textContent = liveState.text;
+          if (line.textContent !== tailText) line.textContent = tailText;
         }
       };
       const tick = setInterval(paintBusy, 1000);
@@ -34771,20 +34787,15 @@ ${SC.describeSelectionContext(anchor)}` : "");
             : CHAT.applyEdits(sentCode, edits, { loose: true });
           if (r.ok) { fence = [null, r.code]; logLine(`applied ${r.applied} edit${r.applied > 1 ? "s" : ""} to the code`); }
           else { editFail = r.error; logLine(`edit not applied — ${r.error}`); }
-          prose = CHAT.stripEditBlocks(answer);
+          prose = CHAT.splitReply(CHAT.stripEditBlocks(answer)).prose;
         } else {
-          fence = answer.match(/```[\w]*\n([\s\S]*?)```/);
-          // A reply cut off by the token limit has an OPENING fence and no closing
-          // one. Without this the code never applied and the user just saw the
-          // preamble stop dead mid-thought. Take what arrived and flag it.
-          if (!fence) {
-            const open = answer.match(/```[\w]*\n([\s\S]*)$/);
-            if (open && open[1].trim()) { fence = open; truncated = true; }
-          }
-          prose = answer
-            .replace(/```[\w]*\n[\s\S]*?```/g, "")
-            .replace(/```[\w]*\n[\s\S]*$/, "")
-            .trim();
+          // Words to the chat, code to the editor, whatever fence the model
+          // used (or none): CHAT.splitReply. A reply cut off by the token limit
+          // has an OPENING fence and no closing one; take what arrived and flag it.
+          const split = CHAT.splitReply(answer);
+          if (split.code) fence = [null, split.code];
+          truncated = split.truncated;
+          prose = split.prose;
         }
         clearInterval(tick);
         busy.remove();
@@ -34798,11 +34809,11 @@ ${SC.describeSelectionContext(anchor)}` : "");
         const unsafe = fence && aiCodeUnsafe(fence[1]);
         const replyEl = addMsg("bot", unsafe
           ? "That reply contained browser code, not a CAD model, so I didn't run it. If you actually trust it, review and paste it in yourself."
-          : (prose || (fence ? "Here you go — building it now." : answer)));
+          : (prose || (fence ? "Here you go: it's in the editor, building now." : answer)));
         // The models answer in light markdown (**bold**, `code`, "- " lists);
         // the bubble showed the asterisks, and a three-line hole where the
         // code had been. Only those marks are read, on escaped text.
-        if (!unsafe) replyEl.innerHTML = proseHtml(prose || (fence ? "Here you go — building it now." : answer));
+        if (!unsafe) replyEl.innerHTML = proseHtml(prose || (fence ? "Here you go: it's in the editor, building now." : answer));
         // Which model wrote this, so models can be compared in real use.
         if (cfg?.model) {
           const tag = document.createElement("small");
