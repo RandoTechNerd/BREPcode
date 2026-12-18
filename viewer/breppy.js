@@ -23,7 +23,9 @@
 // "Replay the intro". After that, on a mouse, he still names the control the
 // pointer is heading for, twice per control at most.
 //
-// LOOK (Settings > Breppy > Look). "bubble", the default: a small oil bubble
+// LOOK (Settings > Breppy > Look). "cube", the default: the BREPcode loading
+// cube with a small screen for a face (breppy-cube.js); it behaves exactly
+// like the bubble below, only the body differs. "bubble": a small oil bubble
 // in FreeFall's style (breppy-bubble.js) that keeps quiet. He says hello in a
 // black-glass capsule, then folds down to just the bubble; click the bubble for
 // the ask box, X it and he is flung into the Settings button, where he lives
@@ -44,14 +46,18 @@ const K_TOUR = "breppy-tour";          // "done" once the tour is finished or sk
 const K_PAL = "breppy-palette";        // the triple-click easter egg's colour
 const K_SEEN = "breppy-tips-seen";     // { spotId: times shown }
 const K_PRES = "breppy-presence";      // Settings > Breppy: "close" (default) | "corner" | "off"
-const K_LOOK = "breppy-look";          // Settings > Breppy > Look: "bubble" (default) | "boat"
+const K_LOOK = "breppy-look";          // Settings > Breppy > Look: "cube" (default) | "bubble" | "boat"
 const lsGet = (k) => { try { return localStorage.getItem(k); } catch { return null; } };
-export const LOOKS = ["bubble", "boat"];
-export const look = () => (LOOKS.includes(lsGet(K_LOOK)) ? lsGet(K_LOOK) : "bubble");
-const isBubble = () => look() === "bubble";
-// the bubble's drawing code, loaded once (breppy-bubble.js); the boat's moves only on demand
-let BUB = null;
-const bubbleKit = async () => (BUB ||= await import("./breppy-bubble.js"));
+export const LOOKS = ["cube", "bubble", "boat"];
+export const look = () => (LOOKS.includes(lsGet(K_LOOK)) ? lsGet(K_LOOK) : "cube");
+// the cube and the bubble share one way of being: the quiet capsule that folds away
+const isBubble = () => look() !== "boat";
+const isCube = () => look() === "cube";
+// the bubble's drawing code, loaded once (breppy-bubble.js), plus the cube's
+// (breppy-cube.js) for that look; the boat's moves only on demand
+let BUB = null, CUBE = null;
+const bubbleKit = async () => { BUB ||= await import("./breppy-bubble.js"); if (isCube()) CUBE ||= await import("./breppy-cube.js"); return BUB; };
+const kitMissing = () => isBubble() && (!BUB || (isCube() && !CUBE));
 const boatKit = () => import("./breppy-boat.js");
 // How much of him there is. close (the default): he says hello, and closing him puts him away in the Assistant (no
 // corner head). corner: as before, he can shrink to a head in the top right and stays there. off: no hello, no
@@ -73,7 +79,7 @@ const PAL_FACES = new Set(["hello", "happy", "thinking", "wink", "laugh", "toot"
 let palette = PALETTES.includes(lsGet(K_PAL)) ? lsGet(K_PAL) : "";
 const img = (name) => `${ASSET}${palette && PAL_FACES.has(name) ? `colors/${palette}/` : ""}${name}.webp`;
 // his picture in tips, notes and header buttons: a still bubble, or the boat
-const mascot = (name = "hello", px = 40) => (isBubble() && BUB ? BUB.orbIcon(px) || img(name) : img(name));
+const mascot = (name = "hello", px = 40) => (isCube() && CUBE ? CUBE.cubeIcon() : isBubble() && BUB ? BUB.orbIcon(px) || img(name) : img(name));
 
 const RELEASES = "https://github.com/RandoTechNerd/BREPcode/releases/latest";
 const AI_MORE = `<b>In a browser</b> an AI works well with your own API key (Gemini, Claude, OpenAI or OpenRouter): paste it in the gear. The free model that runs inside the browser is small and slow, fine for a try. <b>For a local AI</b> (Ollama, LM Studio) or to use your <b>Claude subscription</b> through Claude Code, get the desktop app for Windows or Mac: <a href="${RELEASES}" target="_blank" rel="noopener">download</a>.`;
@@ -138,7 +144,7 @@ export const FAQ = [
   { q: "What units does it use?", a: "Millimetres, everywhere.", words: ["unit", "units", "mm", "millimetre", "millimeter", "inch", "inches"] },
   { q: "How do I print it?", a: "Download an STL or 3MF and open it in your slicer: Bambu Studio, PrusaSlicer, OrcaSlicer or Cura.",
     words: ["print", "printing", "slicer", "bambu", "prusa", "orca", "cura", "printer"] },
-  { q: "How does the AI assistant work?", a: "Say what you want ('a hook for my yoga mat'). It looks for a tested design in the catalog first, then writes code you can edit. Pick its provider in the assistant's settings.",
+  { q: "How does the AI assistant work?", a: "Say what you want ('a hook for my yoga mat'). It looks for a tested design in the catalog first. Not what you wanted, or nothing found? Press Design it with AI (or Ask AI under the chat box) and the AI designs it from scratch; its code goes straight into the editor.",
     words: ["ai", "assistant", "chat", "key", "api", "claude", "openai", "gpt", "llm", "model"], spot: "chat-btn" },
   { q: "How do I connect an AI?", a: "Open the Assistant and press its gear. In a browser, your own API key (Gemini, Claude, OpenAI or OpenRouter) works best; the free in-browser model is small and slow. For a local AI (Ollama, LM Studio) or your Claude subscription through Claude Code, get the desktop app for Windows or Mac.",
     words: ["connect", "ai", "key", "api", "gemini", "claude", "openrouter", "openai", "provider", "llm"], spot: "gear-btn" },
@@ -653,7 +659,7 @@ async function act(res, text, ctx) {
   }
   if (res.kind === "launch") {
     const say = (html) => { const b = document.querySelector(".bp-mini .bp-say"); if (b) b.innerHTML = html; ctx.relayout?.(); };
-    if (isBubble()) { ctx.face?.("happy", 1500); say("No rocket in a bubble. Switch me to the boat in Settings and try again!"); return; }
+    if (isBubble()) { ctx.face?.("happy", 1500); say(`No rocket in a ${isCube() ? "cube" : "bubble"}. Switch me to the boat in Settings and try again!`); return; }
     return boatKit().then((K) => K.launch({ asset: ASSET, face: ctx.face, say })).catch(() => {});
   }
   if (res.kind === "do") return doIt(res, ctx);
@@ -879,7 +885,7 @@ async function goHome(el, R = 27) {
     const K = await bubbleKit();
     const from = el?.getBoundingClientRect();
     if (el) el.style.visibility = "hidden";
-    await K.flyInto(from, $("about-btn"), { R });
+    await (isCube() && CUBE ? CUBE.flyInto(from, $("about-btn")) : K.flyInto(from, $("about-btn"), { R }));
   } else {
     const K = await boatKit().catch(() => null);
     await K?.whirlpool(el, $("chat-btn"), img("hello"));
@@ -937,7 +943,7 @@ let introSay = null;          // while the intro is up, the guide narrates throu
 export function showIntro(hooks, { onDone, again = false } = {}) {
   if (introOpen) return;
   // the bubble's drawing code first (a few KB); if it will not load, he comes as the boat
-  if (isBubble() && !BUB) {
+  if (kitMissing()) {
     bubbleKit().catch(() => lsSet(K_LOOK, "boat")).then(() => showIntro(hooks, { onDone, again }));
     return;
   }
@@ -948,7 +954,7 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
   const bub = isBubble();
   if (bub) bubbleStyle();
   const box = document.createElement("div");
-  box.className = "bp-mini" + (bub ? " bp-bub" : "");
+  box.className = "bp-mini" + (bub ? " bp-bub" : "") + (isCube() ? " bp-cubelook" : "");
   box.setAttribute("role", "complementary");
   box.setAttribute("aria-label", "Breppy, your guide");
   const SEARCH = `
@@ -981,7 +987,9 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
   const boat = box.querySelector(".bp-boat"), boatImg = boat.querySelector("img") || { src: "" };
   const input = box.querySelector("input"), answer = box.querySelector(".bp-answer");
   const bubble = box.querySelector(".bp-say");
-  const orb = bub ? BUB.createOrb(boat.querySelector("canvas"), { w: 84, h: 84, R: 27 }) : null;
+  const cubeHost = isCube() && CUBE ? document.createElement("span") : null;
+  if (cubeHost) boat.querySelector("canvas").replaceWith(cubeHost);
+  const orb = cubeHost ? CUBE.createCube(cubeHost) : bub ? BUB.createOrb(boat.querySelector("canvas"), { w: 84, h: 84, R: 27 }) : null;
   if (!bub) for (const n of ["toot", "thinking", "wink", "laugh", "surprised"]) new Image().src = img(n);
   requestAnimationFrame(() => box.classList.add("on"));
   if (!reduced() && !bub) {
@@ -1194,6 +1202,7 @@ export function showIntro(hooks, { onDone, again = false } = {}) {
   // the bubble: one line at a time, popped in
   const say = (html) => {
     bubble.innerHTML = html;
+    orb?.talk?.(Math.min(2400, 500 + String(html).replace(/<[^>]*>/g, "").length * 28));
     bubble.classList.remove("pop"); void bubble.offsetWidth; bubble.classList.add("pop");
   };
   let faceT = 0;
@@ -1479,7 +1488,8 @@ function aboutBlock(hooks) {
       <option value="close">Says hello, then goes when closed</option>
       <option value="corner">Stays in the top right corner</option>
       <option value="off">Off</option></select></label>
-    <label class="bp-pres" title="A bubble keeps quiet and folds away after hello. The boat is Breppy the Benchy with his discovery tour.">Look <select data-k="look">
+    <label class="bp-pres" title="The cube and the bubble keep quiet and fold away after hello. The boat is Breppy the Benchy with his discovery tour.">Look <select data-k="look">
+      <option value="cube">The BREPcode cube</option>
       <option value="bubble">A bubble</option>
       <option value="boat">Breppy the Benchy (boat)</option></select></label>
     <label><input type="checkbox" data-k="tips" ${lsGet(K_TIPS) === "on" ? "checked" : ""}> Point things out as I move the mouse</label>
@@ -1506,17 +1516,17 @@ function aboutBlock(hooks) {
   });
 }
 
-/** Settings > Breppy > Look: "bubble" or "boat". If he is out, he comes back out in the new look. */
+/** Settings > Breppy > Look: "cube", "bubble" or "boat". If he is out, he comes back out in the new look. */
 export async function setLook(v) {
   if (!LOOKS.includes(v)) return look();
   const wasOut = introOpen;
   await closeNow?.();          // (if he was already on his way out, this waits for him to get there)
   lsSet(K_LOOK, v);
-  if (v === "bubble") await bubbleKit().catch(() => {});
+  if (v !== "boat") await bubbleKit().catch(() => {});
   // every picture of him follows the new look
   for (const im of document.querySelectorAll("#bp-out img, #bp-home-about img, #bp-about .bp-face")) im.src = mascot();
   const tour = document.querySelector("#bp-about [data-a=tour]");
-  if (tour) tour.hidden = v === "bubble";
+  if (tour) tour.hidden = v !== "boat";
   const sel = document.querySelector("#bp-about [data-k=look]");
   if (sel) sel.value = v;
   if ($("bp-dock")) { hideDock(); showDock(); }
@@ -1611,7 +1621,7 @@ let around = false;
 export function breppyAround(hooks, { welcomed = true } = {}) {
   if (around) return;
   // the bubble look draws his pictures: load that first (if it fails, the boat's pictures stand in)
-  if (isBubble() && !BUB) { bubbleKit().catch(() => lsSet(K_LOOK, "boat")).finally(() => breppyAround(hooks, { welcomed })); return; }
+  if (kitMissing()) { bubbleKit().catch(() => lsSet(K_LOOK, "boat")).finally(() => breppyAround(hooks, { welcomed })); return; }
   around = true;
   hooksRef = hooks;
   if (welcomed) showDock();
