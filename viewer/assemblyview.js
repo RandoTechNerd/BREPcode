@@ -19,7 +19,7 @@
 
 import * as THREE from "three";
 import {
-  instanceSoups, instanceLabel, checkFit, printPose, printMatrix, soupBounds, soupVolume, partsCSV, soupToBinarySTL, fileStem,
+  instanceSoups, instanceLabel, checkFit, printPose, splitSTL, transformSoup, printMatrix, soupBounds, soupVolume, partsCSV, soupToBinarySTL, fileStem,
 } from "../src/assembly.js";
 import { applySurface, surfaceOf } from "./surface.js";
 
@@ -268,7 +268,9 @@ export function createAssemblyView(ctx) {
     for (const m of modelGroup.children) {
       const k = m.userData?.asm;
       if (k === undefined) continue;
-      m.position.copy(explodeOffset(k, explodeT));
+      // explode slides the part from wherever the motion has it (viewer/motionplay.js)
+      m.userData.explodeOffset = explodeOffset(k, explodeT);
+      if (ctx.place) ctx.place(m, m.userData.explodeOffset); else m.position.copy(m.userData.explodeOffset);
       m.visible = !hidden.has(instances[k]?.name);
     }
     modelGroup.updateMatrixWorld(true);
@@ -313,6 +315,7 @@ export function createAssemblyView(ctx) {
 
   async function fit({ minVolume = 0.01, paint = true } = {}) {
     need();
+    ctx.beforeCheck?.();
     const list = await soups();
     const { loadManifold, weld } = await import("../src/fizzcore.js");
     const wasm = await loadManifold();
@@ -342,13 +345,31 @@ export function createAssemblyView(ctx) {
       note: "pairsChecked counts the pairs whose boxes overlap: only those can touch, so the rest are clear without being intersected",
       // clear means nothing OVERLAPS. A part that hangs in the air passes that
       // test perfectly, so say which parts come near nothing at all.
-      floating: floatingParts(),
+      floating: r.floating,
+      // the air between parts that come within 1 mm: closest approach, and the usual
+      // distance between the walls that face each other (tightest first)
+      gaps: r.gaps.slice(0, 40), gapsTotal: r.gaps.length,
       clashes: r.clashes.map(({ soup, ...c }) => c),
       notClosed: r.notClosed,
       totalOverlap: +r.clashes.reduce((n, c) => n + c.volume, 0).toFixed(3),
     };
     ctx.onChange?.();
     return lastFit;
+  }
+
+  // One of each part somebody prints, the way up it prints, solid by solid
+  // (src/printcheck.js reads them; bought parts are not printed).
+  async function printItems() {
+    need();
+    const byName = splitSTL(await ctx.exportSTL() || "");
+    return parts.filter((p) => !p.buy).map((p) => {
+      const inst = instances[p.first], own = new Set(inst.ids);
+      const soups = [...byName].filter(([n]) => own.has(n)).map(([, s]) => s);
+      const whole = new Float32Array(soups.reduce((n, s) => n + s.length, 0));
+      let o = 0; for (const s of soups) { whole.set(s, o); o += s.length; }
+      const m = whole.length ? printPose(whole, inst.world, p.print).matrix : null;
+      return { label: p.name, count: p.count, soups: m ? soups.map((s) => transformSoup(s, m)) : [] };
+    }).filter((it) => it.soups.length);
   }
 
   // ---- export parts ------------------------------------------------------
@@ -471,25 +492,6 @@ export function createAssemblyView(ctx) {
       { ...drawingOpts, title: p.name, material: p.material || drawingOpts.material, size: mn.map((v, k) => mx[k] - v), exploded: false, meshOf: async () => tris });
   }
 
-  // Parts whose box comes within 0.25 mm of no other part's box: nothing can
-  // be holding them. (A box test: a part inside another's box is not caught.)
-  function floatingParts() {
-    const boxes = instances.map(() => new THREE.Box3());
-    for (const m of modelGroup.children) { const k = m.userData?.asm; if (k !== undefined && m.geometry) { if (!m.geometry.boundingBox) m.geometry.computeBoundingBox(); boxes[k].union(m.geometry.boundingBox); } }
-    const out = [];
-    boxes.forEach((b, i) => {
-      if (b.isEmpty()) return;
-      let near = Infinity, who = -1;
-      boxes.forEach((o, j) => {
-        if (i === j || o.isEmpty()) return;
-        const g = Math.max(b.min.x - o.max.x, o.min.x - b.max.x, b.min.y - o.max.y, o.min.y - b.max.y, b.min.z - o.max.z, o.min.z - b.max.z, 0);
-        if (g < near) { near = g; who = j; }
-      });
-      if (near > 0.25 && who >= 0) out.push({ part: instanceLabel(instances[i]), nearest: instanceLabel(instances[who]), gap: +near.toFixed(2) });
-    });
-    return out;
-  }
-
   // ---- product shot ------------------------------------------------------
   function partOf(mesh) { const k = mesh.userData?.asm; return k === undefined ? null : instances[k]; }
 
@@ -559,6 +561,8 @@ export function createAssemblyView(ctx) {
     preset = "studio", cutaway = false, width = 1600, height = 1200, background = "#ffffff", view = null, explode = null,
     from = null, focus = null, zoom = 1, isolate = false, layers = true, backdrop = null, lens = null, hide = null, camera = null, glb = false,
     engine = "quick", samples = 256, onProgress = null, traceDebug = null,
+    // film: many frames of one shot (viewer/clip.js): { meshes, boxes, count, spin, pose(i), draw(canvas, i) }
+    film = null,
   } = {}) {
     if (!["quick", "real"].includes(engine)) throw new Error('engine is "quick" (seconds) or "real" (path-traced in the app); Blender Cycles is the MCP render cycles: true');
     if (engine === "real" && cutaway) throw new Error("cutaway is drawn by the quick engine only (the path tracer has no clipping): drop engine or cutaway");
@@ -596,7 +600,8 @@ export function createAssemblyView(ctx) {
     const shot = new THREE.Scene();
     shot.background = sweep ? null : new THREE.Color(background);
     shot.environment = env;
-    const whole = new THREE.Box3().setFromObject(modelGroup);
+    const whole = new THREE.Box3();
+    if (film) for (const b of film.boxes) whole.union(b); else whole.setFromObject(modelGroup);
     // focus: frame the shot on some of the parts (names, or kit names), the
     // rest still in the picture where the frame takes them in. A toolhead on
     // a 600 mm rail was 80 pixels wide in a shot of "the model".
@@ -605,7 +610,7 @@ export function createAssemblyView(ctx) {
     // Framed on each part's own box, not on the one box round all of them: a
     // machine seen from a corner fills far less of the picture than the box
     // it stands in, and the shot came out small with empty margins.
-    const boxes = subject.map((m) => new THREE.Box3().setFromObject(m)).filter((b) => !b.isEmpty());
+    const boxes = film ? film.boxes : subject.map((m) => new THREE.Box3().setFromObject(m)).filter((b) => !b.isEmpty());
     if (focus != null && active()) { box = new THREE.Box3(); for (const b of boxes) box.union(b); }
     const c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
     const r = Math.max(size.length() / 2, 1);
@@ -688,7 +693,8 @@ export function createAssemblyView(ctx) {
     // side is behind the other head; framing alone gave a picture of its back)
     const wanted = isolate && focus != null && active() ? new Set((Array.isArray(focus) ? focus : [focus]).map(String)) : null;
     const hidden = hide != null ? new Set((Array.isArray(hide) ? hide : [hide]).map(String)) : null;
-    for (const m of modelGroup.children) {
+    const follows = [];
+    for (const m of film ? film.meshes : modelGroup.children) {
       if (!m.isMesh || !m.visible || !m.geometry) continue;
       if (hidden) { const inst = partOf(m); if (inst && (hidden.has(inst.name) || (inst.spec?.kit && hidden.has(inst.spec.kit)) || (inst.spec?.group && hidden.has(inst.spec.group)))) continue; }
       if (wanted) { const inst = partOf(m); if (!inst || !(wanted.has(inst.name) || (inst.spec?.kit && wanted.has(inst.spec.kit)) || (inst.spec?.group && wanted.has(inst.spec.group)))) continue; }
@@ -703,6 +709,7 @@ export function createAssemblyView(ctx) {
         s.matrix.copy(m.matrixWorld);
         s.castShadow = true; s.receiveShadow = true;
         shot.add(s);
+        if (film) follows.push([s, m]);
       };
       add(mat);
       if (cutaway) add(section(m));      // inside faces, seen only through the cut: reads as a solid section
@@ -789,7 +796,7 @@ export function createAssemblyView(ctx) {
     try {
       // drawn at twice the size and scaled down: fine edges, small text and layer
       // lines stay crisp instead of stair-stepped
-      const SS = Math.min(2, Math.floor(8192 / Math.max(width, height)) || 1);
+      const SS = film ? 1 : Math.min(2, Math.floor(8192 / Math.max(width, height)) || 1);
       renderer.setPixelRatio(SS);
       renderer.setSize(width, height, false);
       renderer.localClippingEnabled = true;
@@ -798,7 +805,7 @@ export function createAssemblyView(ctx) {
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.05;
       renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.render(shot, cam);
+      if (!film) renderer.render(shot, cam);
       const out = document.createElement("canvas");
       out.width = width; out.height = height;
       const g = out.getContext("2d");
@@ -808,6 +815,22 @@ export function createAssemblyView(ctx) {
         g.fillStyle = grad; g.fillRect(0, 0, width, height);
       }
       g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+      if (film) {
+        // one picture after another from one set-up scene; the sweep is painted once
+        const behind = document.createElement("canvas");
+        behind.width = width; behind.height = height;
+        behind.getContext("2d").drawImage(out, 0, 0);
+        const stand = cam.position.clone().sub(c), up = new THREE.Vector3(0, 0, 1);
+        for (let i = 0; i < film.count; i++) {
+          film.pose(i);
+          for (const [s, m] of follows) s.matrix.copy(m.matrixWorld);
+          if (film.spin) { cam.position.copy(c).add(stand.clone().applyAxisAngle(up, (film.spin * Math.PI * i) / (180 * film.count))); cam.lookAt(c); }
+          renderer.render(shot, cam);
+          if (sweep) { g.drawImage(behind, 0, 0); g.drawImage(renderer.domElement, 0, 0, width, height); }
+          await film.draw(sweep ? out : renderer.domElement, i);
+        }
+        return { ok: true, width, height, frames: film.count };
+      }
       g.drawImage(renderer.domElement, 0, 0, width, height);
       const dataUrl = out.toDataURL("image/png");
       return { ok: true, width, height, preset, engine: "quick", cutaway: !!cutaway, ...(sweep ? { backdrop } : {}), png: dataUrl.slice(dataUrl.indexOf(",") + 1), shotCamera, ...(glbOut || {}) };
@@ -844,7 +867,7 @@ export function createAssemblyView(ctx) {
   }
 
   return {
-    update, attach, setExplode, setHidden, fit, exportParts, partDrawing, explodedDrawing, render, meshesFor, summary, clearClashes,
+    update, attach, setExplode, setHidden, fit, printItems, exportParts, partDrawing, explodedDrawing, render, meshesFor, summary, clearClashes,
     get active() { return active(); }, get parts() { return parts; }, get instances() { return instances; },
     get explode() { return explodeT; }, get hidden() { return hidden; }, get lastFit() { return lastFit; },
     get clashMeshes() { return clashGroup.children.filter((c) => c.isMesh).length; },

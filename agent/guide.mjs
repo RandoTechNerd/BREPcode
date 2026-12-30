@@ -183,7 +183,7 @@ WHEN A BUILD FAILS: status.kind is "err" and status.text says why. Fix that line
     a boolean is refused, or lane is "js"   two faces coincide or only graze. Overshoot the cutter, overlap the join by 0.5 mm, cut crossing cutters one at a time.
 A build can succeed and still be the wrong part. Check get_state's size against what was asked, then set_view and screenshot and LOOK before you say it is done.
 
-MORE, WHEN THE JOB NEEDS IT: guide("craft") how a professional designs the part: read it first. guide("reference") real sizes and trade rules by subject (screws, bearings, batteries, boards, brackets, vessels, holders and more): read the one for your subject before choosing a size from memory. guide("parts") every ready part and standard size. guide("assembly") several printed parts, fit checks, exports, renders. guide("exact") which verbs stay exact and how to keep a build fast. guide("organic") creatures and soft blends. guide("gears") machines with ratios. guide("sketch") building from a sketch, drawing or photo. guide("shots") pictures: studio renders, product shots, the GLB, and which finish each real material takes. guide("match") making the model and its render match a photo of the real thing: solved camera, overlay, path-traced render. guide("project") a machine or product round real bought parts: research, reference bodies, review against the real thing, the parts list and drawings. guide("screen") changing what is already on screen: a catalog design, their code, a dropped STL or STEP. guide("selection") a spot the user right-clicked. guide("mesh") editing an imported STL, OBJ or 3MF. guide("chat") answering in the app's own chat.`;
+MORE, WHEN THE JOB NEEDS IT: guide("craft") how a professional designs the part: read it first. guide("reference") real sizes and trade rules by subject (screws, bearings, batteries, boards, brackets, vessels, holders and more): read the one for your subject before choosing a size from memory. guide("parts") every ready part and standard size. guide("assembly") several printed parts, fit checks, exports, renders. guide("exact") which verbs stay exact and how to keep a build fast. guide("organic") creatures and soft blends. guide("motion") anything that moves, and its play button. guide("gears") machines with ratios. guide("sketch") building from a sketch, drawing or photo. guide("shots") pictures: studio renders, product shots, the GLB, and which finish each real material takes. guide("match") making the model and its render match a photo of the real thing: solved camera, overlay, path-traced render. guide("project") a machine or product round real bought parts: research, reference bodies, review against the real thing, the parts list and drawings. guide("screen") changing what is already on screen: a catalog design, their code, a dropped STL or STEP. guide("selection") a spot the user right-clicked. guide("mesh") editing an imported STL, OBJ or 3MF. guide("chat") answering in the app's own chat.`;
 
 const CRAFT = `Craft: the difference between a part that builds and a part someone would pay for.
 
@@ -432,7 +432,7 @@ return assembly({
 });
 \`\`\`
 
-Then, with the tools: get_state.assembly lists the parts. check_fit intersects every pair and reports each overlap in mm3 by name, painted red on screen: run it after every change and fix every clash before exporting. explode slides the parts apart to look inside. export_parts writes one STL per part in its print pose on the bed, plus parts.csv, and a STEP per part when the exact lane built it. With drawings: true it also writes a drawing sheet per part and the assembly drawing with its exploded view and parts list. A part with buy: "what to order" is a bought part: no STL, and the list says so; material: and note: go in the list too. render makes a white-studio product shot (each part's finish, optional cutaway); drawing returns the engineering sheet as a picture. For a machine built round bought parts: guide("project").`;
+Then, with the tools: get_state.assembly lists the parts. check_fit intersects every pair and reports each overlap in mm3 by name, painted red on screen: run it after every change and fix every clash before exporting. It also measures the air: gaps gives, for each two parts within 1 mm, the usual distance between their facing walls and what that feels like (tight, push fit, sliding, loose), and floating lists the parts that touch nothing. check_print then says whether each part prints: closed, one piece, flat on the bed, small enough, and what hangs past 45 degrees. explode slides the parts apart to look inside. export_parts writes one STL per part in its print pose on the bed, plus parts.csv, and a STEP per part when the exact lane built it. With drawings: true it also writes a drawing sheet per part and the assembly drawing with its exploded view and parts list. A part with buy: "what to order" is a bought part: no STL, and the list says so; material: and note: go in the list too. render makes a white-studio product shot (each part's finish, optional cutaway); drawing returns the engineering sheet as a picture. For a machine built round bought parts: guide("project").`;
 
 const EXACT = `Build EXACT. BREPcode builds on an exact B-rep kernel: true planes, cylinders and cones, fast booleans, STEP with real curves. A model stays on it only while every step is exact. One mesh step turns the rest of that branch into triangles, and a step the kernel refuses drops the whole model to a slow fallback. get_state.engine.lane says which happened: "exact", "mesh" or "js". When get_state.exactAdvice is set, the model left the exact lane for an avoidable reason: rewrite it as that says, keeping every size.
 
@@ -477,6 +477,40 @@ return group(
   translate([2, -4.2, 42], colorize("#111111", sphere({ r: 1 }))),
 );
 \`\`\``;
+
+const MOTION = `Anything that MOVES gets an animation dial: an engine, a gear train, a crank, a hinge, a lid, a door, a drawer, a latch, a folding stand, a wheel. The app sees the dial, puts a play button and a slider under the model, and carries the finished parts through the motion without rebuilding them.
+
+    /* [Animation] */
+    const OPEN = 0; // [0:5:110] lid angle, degrees
+
+- The heading is the word Animation, on its own line, just above the dial. The range and the words after it are read: [0:5:360] and "degrees" goes round and round; anything narrower swings there and back; no "degrees" is millimetres (a drawer: [0:1:80] how far it is out).
+- One dial drives everything. Every other angle and position is worked out from it: const PLANET = -OPEN * RATIO; a piston at R * Math.cos(a) + Math.sqrt(L * L - (R * Math.sin(a)) ** 2). Two dials only for two motions that really are independent.
+- Put the dial's rest value where the thing should stand when it is opened, printed or pictured: exports use the value in the code, never the playing position.
+- MOVE PARTS, DO NOT RESHAPE THEM. Draw each moving part once, about its own axis, with no dial inside its shape; then translate and rotate it with the dial. A part whose size, cut or tooth count depends on the dial cannot be carried, and the app says so.
+- Each moving part is its own body: an assembly() part placed by a function, place: (s) => translate(AXIS, rotate([-OPEN, 0, 0], s)), or a member of group(). Never union() a moving part to a still one: it is then one piece.
+- A hinge turns about its PIN: translate to the pin's axis, rotate, and draw the part measured from that axis.
+
+\`\`\`js
+/* [Box] */
+const W = 60;  // [40:1:90] width
+const D = 40;  // [30:1:70] depth
+const H = 22;  // [15:1:50] height
+/* [Animation] */
+const OPEN = 0; // [0:5:110] lid angle, degrees
+const PIN = [0, D + 2, H + 1.5];
+const box = difference(cube([W, D, H]), translate([2, 2, 2], cube([W - 4, D - 4, H])));
+const lid = cube([W, D, 3]);
+return assembly({
+  box: { shape: box, color: "#4a7bd0" },
+  lid: { shape: lid, color: "#e0b44c", place: (s) => translate(PIN, rotate([-OPEN, 0, 0], translate([0, -D - 2, -1.3], s))) },
+});
+\`\`\`
+
+Then, with the tools: animate({ check: true }) follows the whole motion and names what hits what and at which angle: run it on every mechanism, and fix each hit. animate({ at: 90 }) stands the parts there for a screenshot or a render; animate({ play: true }) sets it going for the user. Say in one line that the play button is under the model.
+
+PRINT IN PLACE (a hinge or a joint that comes off the bed already assembled) needs air all round every moving part: 0.4 mm, never under 0.3. Then run check_hinge: it measures the gap along the walls, turns the joint, tries to pull it apart, and says snug, locked, loose or fused. A hinge that comes back as ONE piece is fused solid; one that is not locked needs a head, a cone or an end wall on its pin. A snap catches by 0.3 to 0.6 mm.
+
+clip({ show: "motion" }) saves a video of it moving, clip({ show: "explode" }) of it coming apart.`;
 
 const GEARS = `Machines with parts that move against each other. The geometry is the easy half; the fit is the job.
 
@@ -747,6 +781,7 @@ export const TOPICS = {
   exact: { title: "Staying on the exact kernel", when: "a slow build, lane mesh or js, exactAdvice", text: EXACT },
   organic: { title: "Creatures and soft blends", when: "an animal, a mascot, anything fleshy", text: ORGANIC },
   gears: { title: "Gears and machines", when: "anything with a ratio or teeth", text: GEARS },
+  motion: { title: "Things that move: the animation dial and the play button", when: "ANYTHING with a hinge, a lid, a slide, a crank, wheels or gears", text: MOTION },
   sketch: { title: "From a sketch, drawing or photo", when: "they show you a picture of the part", text: SKETCH },
   shots: { title: "Pictures: studio renders, product shots, the GLB, and the right finish per material", when: "they ask for renders, product shots, pictures, a hero image, a turntable, the 3D scene for Blender; or a render looks like CAD", text: SHOTS },
   match: { title: "Matching a reference photo, and rendering it properly", when: "the model or its render should look like a photo of the real thing; a hero render; \"indistinguishable\"", text: MATCH },

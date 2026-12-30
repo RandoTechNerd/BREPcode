@@ -1436,6 +1436,50 @@
     #parts-list .sw { width: 11px; height: 11px; border-radius: 3px; flex: none; border: 1px solid rgba(255,255,255,.18); }
     #parts-list .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     #parts-list .q, #parts-list .pr { color: var(--muted2); font-variant-numeric: tabular-nums; }
+    /* the play bar: only there when the model has an animation dial */
+    #motion-bar {
+      position: absolute; left: 20px; bottom: 20px; z-index: 9;   /* motionplay.js settle() puts it in the free space */
+      display: flex; align-items: center; flex-wrap: wrap; gap: 8px 10px; width: 430px; box-sizing: border-box;
+      padding: 9px 12px; border: 1px solid var(--border); border-radius: 12px; background: var(--card);
+      color: var(--text); font: 12.5px/1.3 system-ui, sans-serif; box-shadow: 0 6px 20px rgba(0,0,0,.35);
+    }
+    #motion-bar[hidden], #motion-bar [hidden] { display: none; }
+    #motion-bar.mini { padding: 11px; }
+    #motion-bar.mini > :not(.mo-play) { display: none; }
+    html.theme-light #motion-bar { box-shadow: 0 4px 14px rgba(40,70,140,.22); }
+    #motion-bar .mo-play { flex: none; width: 34px; height: 34px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 50%;
+      background: var(--accent, #5b8cff); color: #fff; cursor: pointer; }
+    #motion-bar .mo-mid { flex: 1 1 130px; min-width: 0; display: grid; gap: 3px; }
+    #motion-bar .mo-top { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; min-width: 0; }
+    #motion-bar .mo-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    #motion-bar select { min-width: 0; max-width: 100%; background: var(--input-bg); color: inherit; border: 1px solid var(--border); border-radius: 6px; font: inherit; }
+    #motion-bar .mo-val { flex: none; color: var(--muted); font-variant-numeric: tabular-nums; }
+    #motion-bar input[type=range] { width: 100%; margin: 0; }
+    #motion-bar .mo-btn { flex: none; background: none; border: 1px solid var(--border); border-radius: 7px; color: var(--text2, inherit); font: inherit; padding: 4px 8px; cursor: pointer; }
+    #motion-bar .mo-btn:disabled { color: var(--disabled); cursor: default; }
+    #motion-bar .mo-note { flex: 1 0 100%; color: var(--muted); font-size: 11.5px; max-height: 8.2em; overflow-y: auto; }
+    /* Save a clip (viewer/clip.js) */
+    #clip-box { position: fixed; z-index: 60; left: 50%; bottom: 96px; transform: translateX(-50%); width: min(360px, calc(100vw - 24px)); box-sizing: border-box; padding: 12px 14px 14px;
+      border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--text); font: 13px/1.4 system-ui, sans-serif; box-shadow: 0 10px 30px rgba(0,0,0,.4); }
+    #clip-box header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+    #clip-box .cb-x { background: none; border: 0; color: var(--muted); font-size: 20px; line-height: 1; cursor: pointer; padding: 4px 6px; }
+    #clip-box .cb-row { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+    #clip-box .cb-row label { flex: 1 1 auto; cursor: pointer; }
+    #clip-box .cb-row input { position: absolute; opacity: 0; pointer-events: none; }
+    #clip-box .cb-row span { display: block; text-align: center; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; }
+    #clip-box .cb-row input:checked + span { border-color: var(--accent, #6ea8ff); background: color-mix(in srgb, var(--accent, #6ea8ff) 16%, transparent); }
+    #clip-box .cb-row input:focus-visible + span { outline: 2px solid var(--accent, #6ea8ff); outline-offset: 1px; }
+    #clip-box .cb-spin { display: flex; align-items: center; gap: 7px; cursor: pointer; }
+    #clip-box .cb-make { width: 100%; padding: 8px 10px; border: 0; border-radius: 8px; background: var(--accent, #5b8cff); color: #fff; font: 600 13px system-ui, sans-serif; cursor: pointer; }
+    #clip-box .cb-say { margin: 8px 0 10px; color: var(--muted); min-height: 1.4em; }
+    /* the AI's questions as boxes to fill in */
+    .quick-row.ask-form { display: grid; justify-items: stretch; gap: 8px; margin: 2px 0 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+    .ask-form label { display: grid; gap: 3px; font-size: 12.5px; color: var(--muted); }
+    .ask-form .af-in { display: flex; align-items: center; gap: 6px; }
+    .ask-form input, .ask-form select { flex: 1; min-width: 0; padding: 6px 8px; border: 1px solid var(--border); border-radius: 7px; background: var(--input-bg); color: var(--text); font: 13px system-ui, sans-serif; }
+    .ask-form.spent { opacity: .6; }
+    .ask-form .quick-chip { justify-self: start; }
+    .prm-play { background: none; border: 1px solid var(--border); border-radius: 6px; color: var(--text2, inherit); cursor: pointer; padding: 3px 6px; line-height: 0; flex: none; }
     #parts-explode-row { display: flex; align-items: center; gap: 8px; margin: 6px 0 8px; }
     #parts-explode { flex: 1; }
     #parts-cut-row { display: flex; align-items: center; gap: 6px; margin: 0 0 10px; cursor: pointer; }
@@ -2563,9 +2607,15 @@
     #cs-tabs button:hover { color: var(--text); }
     #cs-tabs button.sel { color: var(--text); border-bottom-color: var(--accent); }
     #chat-settings .row { display: flex; gap: 8px; align-items: center; margin-bottom: 7px; }
+    #chat-settings .row[hidden] { display: none; }
+    #chat-settings .ai-seg { flex: 1; display: flex; gap: 3px; padding: 3px; border: 1px solid var(--border); border-radius: 8px; background: var(--input-bg); }
+    #chat-settings .ai-seg button { flex: 1; min-width: 0; padding: 5px 8px; border: 0; border-radius: 6px; background: none; color: var(--muted); font: 12px system-ui, sans-serif; cursor: pointer; }
+    #chat-settings .ai-seg button[aria-pressed="true"] { background: var(--accent); color: #fff; font-weight: 600; }
+    /* the free models are answering: their own rows stand in for these */
+    #chat-settings.free-ai :is(.own-ai, #ai-key-row, #cc-effort-row, #browser-load-row, #ai-base-row, #openai-web-note, #ai-apply-row) { display: none !important; }
     #chat-settings label { min-width: 62px; color: var(--muted2); }
     #chat-settings select, #chat-settings input, #chat-settings textarea {
-      flex: 1; background: var(--input-bg); color: var(--text2); border: 1px solid var(--border);
+      flex: 1; min-width: 0; background: var(--input-bg); color: var(--text2); border: 1px solid var(--border);
       border-radius: 6px; padding: 5px 8px; font: 12px system-ui, sans-serif;
     }
     #chat-settings textarea { resize: vertical; line-height: 1.5; outline: none; }
@@ -3892,6 +3942,7 @@
           <!-- Notes (viewer/notes.js): pin a few words to a spot on the model -->
           <button id="notes-btn" hidden></button>
           <button id="section-btn" hidden></button>
+          <button id="check-btn" hidden></button>
           <button id="shave-btn" hidden></button>
           <button id="scale-btn" hidden></button>
           <button id="code-dm-btn" hidden></button>
@@ -3950,6 +4001,13 @@
               <path d="M4.4 7.4 5.8 8.8M6.6 5.2 8.7 7.3M8.8 3 10.2 4.4" />
             </svg>
             <span><b>Measure <small class="beta">beta</small></b><small>click corners, edges or faces for real numbers</small></span>
+          </button>
+          <button data-act="check-btn">
+            <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
+                 stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M2 13.500h12" /><path d="M4 13.500V7.500h8v6" /><path d="M8 5.500V2M6.200 3.700 8 5.500l1.800-1.800" />
+            </svg>
+            <span><b>Check print and hinges</b><small>will it print, is the hinge snug, locked and not fused</small></span>
           </button>
           <button data-act="notes-btn">
             <svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor"
@@ -4474,7 +4532,21 @@
         <div class="note" id="cc-firstrun" hidden
              style="margin:0 0 6px; padding:6px 9px; border:1px solid var(--border);
                     border-radius:8px; background:var(--input-bg); line-height:1.45"></div>
-        <div class="row"><label>Provider</label>
+        <!-- Own key or the free models, one click each way. The key, provider
+             and model stay saved underneath while the free models answer. -->
+        <div class="row" id="ai-source-row"><label>Answer with</label>
+          <span class="ai-seg" role="group" aria-label="Which AI answers">
+            <button type="button" id="ai-src-own" aria-pressed="true">My AI</button>
+            <button type="button" id="ai-src-free" aria-pressed="false">Free models</button>
+          </span>
+        </div>
+        <div class="row" id="ai-free-row" hidden><label>Free model</label><select id="ai-free-model"></select></div>
+        <div class="row" id="ai-free-key-row" hidden><label title="Free models run on OpenRouter. A key is free and needs no card.">OpenRouter</label>
+          <input id="ai-free-key" type="password" placeholder="paste a free OpenRouter key" />
+          <a href="https://openrouter.ai/keys" target="_blank" rel="noopener" style="color:inherit">Get one</a>
+        </div>
+        <div class="row" id="ai-free-note-row" hidden><span class="note" id="ai-free-note" style="flex:1" aria-live="polite"></span></div>
+        <div class="row own-ai"><label>Provider</label>
           <select id="ai-provider">
             <option value="builtin">Built-in (no key needed)</option>
             <!-- Above the three that want an API key, because in the desktop
@@ -4491,7 +4563,7 @@
             <option value="browser">In your browser - free, no key, no install (WebGPU)</option>
           </select>
         </div>
-        <div class="row"><label>Model</label><select id="ai-model"></select></div>
+        <div class="row own-ai"><label>Model</label><select id="ai-model"></select></div>
         <!-- The in-browser model is a ~1GB download the user must ask for by
              name — nothing auto-loads. Cached by the browser after the first
              time, so Load is instant on later visits. -->
@@ -4528,7 +4600,7 @@
           <option value="http://localhost:13305/api/v1">Lemonade (AMD Ryzen AI)</option>
           <option value="http://localhost:8080/v1">llama.cpp</option>
         </datalist>
-        <div class="row"><label id="ai-key-label" title="">API key</label><input id="ai-key" type="password" placeholder="paste your key" /><span id="ai-check"></span>
+        <div class="row" id="ai-key-row"><label id="ai-key-label" title="">API key</label><input id="ai-key" type="password" placeholder="paste your key" /><span id="ai-check"></span>
           <button id="gem-edit-btn" title="Edit the standing instructions (gem) sent with every AI request">
             <svg viewBox="0 0 16 16" width="13" height="13" fill="none"
                  stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
@@ -5118,13 +5190,15 @@
       <div class="card-body" id="parts-body">
         <ul id="parts-list"></ul>
         <label id="parts-explode-row" title="Slide the parts apart to see how it goes together">
-          <span>Explode</span><input type="range" id="parts-explode" min="0" max="1" step="0.01" value="0" />
+          <span>Explode</span><input type="range" id="parts-explode" min="0" max="1" step="0.002" value="0" />
         </label>
         <label class="set-check" id="parts-cut-row" title="Cut a quarter out of the assembly on the side facing you, so you can see inside. The product shot uses it too.">
           <input type="checkbox" id="parts-cutaway" /> <span>Cut view</span>
         </label>
         <div id="parts-btns">
           <button id="parts-fit" class="hist-btn" title="Intersect every pair of parts and show any overlap in red">Check fit</button>
+          <button id="parts-print" class="hist-btn" title="Will each part print? Closed, in one piece, flat on the bed, small enough, and what hangs">Check print</button>
+          <button id="parts-clip" class="hist-btn" title="Save a video or GIF of the parts coming apart, moving, or both">Save clip</button>
           <button id="parts-export" class="hist-btn" title="A zip of one STL per part in print orientation, parts.csv, and STEP per part when the exact kernel built it">Export parts</button>
           <button id="parts-shot" class="hist-btn" title="Render the assembled view on a white studio background as a PNG">Product shot</button>
         </div>
@@ -5651,8 +5725,8 @@
       </header>
       <div class="card-body" id="landing-body">
         <div id="landing-note">
-          It travelled inside the link — nothing was uploaded, and it is not
-          stored anywhere. Drag to spin it.
+          This is your own copy: changing it does not change the sender's.
+          Drag to spin it.
         </div>
         <div id="landing-acts">
           <button id="landing-export" class="dock-btn">Download it
@@ -5734,6 +5808,10 @@
     import { initNotes } from "./notes.js";
     import { createHandleDots } from "./handle-dots.js";
     import { boxCornerText, numberFieldsFor, writeNumbers } from "./design-edit.js";
+    import { createMotion } from "./motionplay.js";
+    import { createCarrier } from "./carrier.js";
+    import { animationDials } from "../src/motion.js";
+    import { findParams } from "./params.js";
     import { createAssemblyView, FINISH_TABLE, softboxStudio } from "./assemblyview.js";
     import { applySurface, clearSurface, surfaceUVs } from "./surface.js";
     import { initDev, isDev, setDev, LAB } from "./devmode.js";   // a lab <option> left selected goes back to the first regular one (its change event turns Real light off)
@@ -7424,7 +7502,7 @@
       fadeAxisLabels();
       measureRescale();       // markers and labels hold their size on screen
       sizeHandleDots?.();     // …and so do the selection's handle dots
-      followDragPreview?.();  // edges and the selection outline track a dragged mesh
+      if (!window.brepscript?.carrier?.on) followDragPreview?.();  // edges and the selection outline track a dragged mesh
       ringRescale();          // so do the rotate gizmo's rings
       // the path-traced view draws instead while it is on, and rests (draws nothing) once its picture is done
       surfaceUVs(modelGroup);   // a part with a textured finish gets its millimetre UVs before it draws (once per mesh)
@@ -7465,9 +7543,11 @@
     }
     function shadowCheck() {
       if (!renderer.shadowMap.enabled) { shadowKey = ""; return; }
-      modelGroup.updateMatrixWorld();
+      // while parts move, the few meshes that stand in for them are what counts
+      const shown = window.brepscript?.carrier?.group || modelGroup;
+      shown.updateMatrixWorld();
       let n = 0, a = 0, b = 0;
-      modelGroup.traverse((o) => {
+      shown.traverse((o) => {
         if (!o.isMesh) return;
         const e = o.matrixWorld.elements;
         n += o.visible ? 1 : 1000003;
@@ -7939,6 +8019,7 @@
     }
 
     function clearModel() {
+      window.brepscript?.carrier?.drop();   // the new model is drawn as itself from its first mesh
       for (const child of [...modelGroup.children]) {
         child.geometry?.dispose?.();
         modelGroup.remove(child);
@@ -13020,7 +13101,7 @@ ${c.after}`;
     }
 
     function paramValueOf(p) {
-      return p.kind === "vector" ? p.value.slice() : p.value;
+      return Array.isArray(p.value) ? p.value.slice() : p.value;
     }
     const sameValue = (a, b) => (Array.isArray(a) && Array.isArray(b))
       ? a.length === b.length && a.every((x, i) => x === b[i])
@@ -13061,8 +13142,7 @@ ${c.after}`;
       revert.addEventListener("click", () => {
         const b = paramBase.get(p.name);
         if (b === undefined) return;
-        if (Array.isArray(b)) b.forEach((v, i) => setParam(p.name, v, i));
-        else setParam(p.name, b);
+        setParam(p.name, b);
         setTimeout(refreshParams, 0);
       });
       row.appendChild(revert);
@@ -13096,6 +13176,16 @@ ${c.after}`;
         unit.textContent = p.unit || "";
 
         slider.addEventListener("pointerdown", dialDragStart);
+        // a dial made for playing gets a play button of its own, here too
+        if (animationDials(P.findParams(code.value)).some((d) => d.name === p.name)) {
+          const go = document.createElement("button");
+          go.className = "prm-play";
+          go.title = "Play this motion";
+          go.setAttribute("aria-label", "Play this motion");
+          go.innerHTML = '<svg width="12" height="12" viewBox="0 0 14 14" aria-hidden="true"><path d="M3.5 1.8v10.4L12 7z" fill="currentColor"/></svg>';
+          go.addEventListener("click", () => { const m = window.brepscript.motion; if (m?.choose(p.name)) m.play(); });
+          ctl.append(go);
+        }
         slider.addEventListener("input", () => {
           num.value = P.formatNumber(slider.value);
           setParam(p.name, +slider.value);
@@ -13173,7 +13263,8 @@ ${c.after}`;
 
       } else if (p.kind === "color") {
         // a swatch that opens the system picker, and the hex beside it for
-        // typing or pasting an exact colour
+        // typing or pasting an exact colour. An [r, g, b] list shows as its
+        // hex here and is written back as a list.
         const six = (v) => {
           const s = String(v);
           return s.length === 4 ? "#" + [...s.slice(1)].map((c) => c + c).join("") : s;
@@ -13181,11 +13272,11 @@ ${c.after}`;
         const pick = document.createElement("input");
         pick.type = "color"; pick.className = "prm-color";
         pick.style.cssText = "width:38px;height:26px;padding:0;border:1px solid var(--border);border-radius:6px;background:none;cursor:pointer;flex:none";
-        pick.value = six(p.value);
+        pick.value = six(p.hex ?? p.value);
         const hex = document.createElement("input");
         hex.type = "text"; hex.className = "prm-text";
         hex.style.cssText = "width:84px;flex:none;font-family:ui-monospace,monospace";
-        hex.value = String(p.value);
+        hex.value = String(p.hex ?? p.value);
         // the picker fires on every drag; the rebuild debounce takes care of that
         pick.addEventListener("input", () => { hex.value = pick.value; setParam(p.name, pick.value); });
         hex.addEventListener("change", () => {
@@ -13196,8 +13287,8 @@ ${c.after}`;
         });
         ctl.append(pick, hex);
         row._sync = (q) => {
-          if (document.activeElement !== hex) hex.value = String(q.value);
-          pick.value = six(q.value);
+          if (document.activeElement !== hex) hex.value = String(q.hex ?? q.value);
+          pick.value = six(q.hex ?? q.value);
         };
 
       } else {
@@ -13336,8 +13427,7 @@ ${c.after}`;
       for (const p of P.findParams(code.value)) {
         const b = paramBase.get(p.name);
         if (b === undefined || sameValue(paramValueOf(p), b)) continue;
-        if (Array.isArray(b)) b.forEach((v, i) => setParam(p.name, v, i));
-        else setParam(p.name, b);
+        setParam(p.name, b);
       }
       setTimeout(() => refreshParams(true), 0);
     });
@@ -14844,7 +14934,9 @@ ${joined}${SITE_TAIL}`), joined);
       snapView: (v) => snapView(v),
       setStatus: (cls, msg) => setStatus(cls, msg),
       onChange: () => paintParts(),
-      onVisibility: () => { refreshOutlines(); syncCutCaps(); },
+      onVisibility: () => { const on = carrier.on; if (on) carrier.pause(); refreshOutlines(); syncCutCaps(); if (on) carrier.resume(); },
+      place: (mesh, offset) => motion.place(mesh, offset),
+      beforeCheck: () => motion.home(),
       onExplode: (t) => {
         $("parts-explode").value = String(t);
         followParts();
@@ -14852,6 +14944,55 @@ ${joined}${SITE_TAIL}`), joined);
       },
     });
     window.brepscript.assembly = asm;
+
+    // ---- playing a model that moves (viewer/motionplay.js) --------------------
+    // Size lines, handles and cutter ghosts belong to the model as the code has
+    // it: they step aside while the parts are somewhere else.
+    let poseHid = null;
+    // what turns or slides as one: a body, and the assembly copy it is in
+    const movesWith = (m) => `${motion.ownerOf(m.userData.featureId) ?? "x"}/${m.userData.asm ?? "x"}`;
+    const carrier = createCarrier({
+      THREE, LineSegments2, LineSegmentsGeometry, scene, modelGroup, ownerOf: movesWith,
+      outlineGroup: () => outlineGroup, aside: () => [highlightGroup],
+      blocked: () => !!(cutGroup.children.length || pathView?.on || studioLook?.on || sdfPv?.active || !modelGroup.visible),
+    });
+    window.brepscript.carrier = carrier;
+    const motion = createMotion({
+      THREE, modelGroup, host: stage, wake, carrier,
+      check: () => showHingeCheck((s) => motion.tell(s)),
+      clip: () => clipBox("motion"),
+      // what evaluate() notes down is about the text that was BUILT: clicking a
+      // part maps through it, so running the code for a frame leaves no trace
+      evaluate: (src) => {
+        const was = [lastRunText, lastLang, autoReturned, autoGrouped];
+        const t = stripFences(src.trim());
+        try { return evaluate(exact.checked ? t : autoFix(t).code); }
+        finally { [lastRunText, lastLang, autoReturned, autoGrouped] = was; }
+      },
+      getCode: () => code.value,
+      setParam: (name, v) => setParam(name, v),
+      setStatus: (cls, msg) => setStatus(cls, msg),
+      obstacles: () => document.querySelectorAll(".card.open, #buttons > *, #viewnav, #hint-corner"),
+      showSdf: (tree) => {
+        if (!SDF_PREVIEW_ON) return false;
+        if (!sdfPv || !sdfModsSync) { sdfModules().catch(() => {}); return false; }
+        try { const r = sdfModsSync.shapeToSdf(tree); return r.ok ? !!sdfPv.show(r) : false; } catch { return false; }
+      },
+      hideSdf: () => { if (sdfPv?.active && !dialDragging) sdfPv.hide(); },
+      onPose: (away, light) => {
+        // as they were before, not simply on: size lines may be switched off
+        const aside = [dimsGroup, handleGroup, splitGroup];
+        if (away) { poseHid ??= aside.map((g) => g.visible); for (const g of aside) g.visible = false; }
+        else if (poseHid) { aside.forEach((g, i) => { g.visible = poseHid[i]; }); poseHid = null; }
+        if (light) return;               // playing: the carrier has the edges, and there is no cut
+        followDragPreview?.();
+        syncCutCaps();
+      },
+    });
+    window.brepscript.motion = motion;
+    window.__motionMeshes = () => modelGroup.children.filter((m) => m.isMesh);   // scripts/motion-check.cjs
+    // the code is about to say something else: show it from where it stands
+    code.addEventListener("input", () => motion.home());
     function paintParts() {
       const on = asm.active;
       partsBtn.hidden = !on;
@@ -14888,17 +15029,192 @@ ${joined}${SITE_TAIL}`), joined);
           : `<span class="bad">${f.clashes.length} clash${f.clashes.length === 1 ? "" : "es"}</span>, ${f.totalOverlap} mm³ in all (red on the model):<br>`
             + f.clashes.slice(0, 8).map((c) => `${esc(c.a)} ↔ ${esc(c.b)}: ${c.volume} mm³`).join("<br>")
             + (f.clashes.length > 8 ? `<br>…and ${f.clashes.length - 8} more` : "");
+        if (f.floating?.length) $("parts-out").innerHTML += `<br><span class="bad">Touching nothing</span>: ${f.floating.slice(0, 6).map((p) => `${esc(p.part)} (${p.gap} mm from ${esc(p.nearest)})`).join(", ")}${f.floating.length > 6 ? ` and ${f.floating.length - 6} more` : ""}`;
+        const gapRows = (f.gaps || []).filter((g) => g.fit !== "touching");
+        if (gapRows.length) $("parts-out").innerHTML += `<br>Gaps, tightest first:<br>` + gapRows.slice(0, 6).map((g) => `${esc(g.a)} and ${esc(g.b)}: ${(g.walls ?? g.closest).toFixed(2)} mm, ${g.fit}`).join("<br>")
+          + (gapRows.length > 6 ? `<br>and ${gapRows.length - 6} more` : "");
         if (f.notClosed.length) $("parts-out").innerHTML += `<br>Not checked (not a closed solid): ${esc(f.notClosed.join(", "))}`;
       }
     }
     partsBtn.addEventListener("click", () => toggleCard(partsCard, partsBtn));
-    $("parts-explode").addEventListener("input", (e) => asm.setExplode(e.target.value));
+    // The slider is a place to go, and the parts glide there: a mouse moves it
+    // in jumps, and jumping parts are hard to follow.
+    let explodeGoal = null, explodeAt = 0;
+    function glideExplode(now) {
+      if (explodeGoal === null) return;
+      const dt = Math.min(0.05, explodeAt ? (now - explodeAt) / 1000 : 0.016), left = explodeGoal - asm.explode;
+      explodeAt = now;
+      const there = Math.abs(left) < 0.0008, goal = explodeGoal;
+      asm.setExplode(there ? goal : asm.explode + left * (1 - Math.exp(-dt * 14)));
+      if (document.activeElement === $("parts-explode")) $("parts-explode").value = String(goal);
+      carrier.sync(); wake(200);
+      if (there) { explodeGoal = null; explodeAt = 0; setTimeout(() => { if (explodeGoal === null) carrier.stop("explode"); }, 350); return; }
+      requestAnimationFrame(glideExplode);
+    }
+    $("parts-explode").addEventListener("input", (e) => {
+      const still = explodeGoal === null;
+      explodeGoal = +e.target.value;
+      if (still) { explodeAt = 0; carrier.start("explode"); requestAnimationFrame(glideExplode); }
+    });
+    // ---- a clip of it moving or coming apart (viewer/clip.js) --------------
+    const clipParts = { asm, motion, modelGroup, ownerOf: movesWith };
+    async function makeClipNow(opts) {
+      if (!lastSolids.length) throw new Error("nothing built yet");
+      explodeGoal = null; carrier.drop();
+      const { makeClip } = await import("./clip.js");
+      return makeClip({ ...clipParts, ...opts });
+    }
+    async function clipBox(what) {
+      const { openClipBox } = await import("./clip.js");
+      openClipBox({
+        can: () => ({ motion: motion.ready, explode: asm.active }), make: makeClipNow,
+        save: (c) => download(`${safeModelName() || "model"}-clip.${c.ext}`, c.bytes, c.type),
+      }, what);
+    }
+    $("parts-clip").addEventListener("click", () => clipBox("explode"));
     $("parts-fit").addEventListener("click", async () => {
       try {
         setStatus("busy", "Checking fit…");
         const r = await asm.fit();
         setStatus(r.clear ? "ok" : "warn", r.clear ? "Fit check: no overlaps." : `Fit check: ${r.clashes.length} clash${r.clashes.length === 1 ? "" : "es"}, ${r.totalOverlap} mm³.`);
       } catch (e) { setStatus("err", `Check fit: ${e.message || e}`); }
+    });
+    // Will it print? (src/printcheck.js) Each part of an assembly the way up it
+    // prints; any other model as it stands.
+    async function printCheckNow({ bed = null, minGap = 0.25 } = {}) {
+      if (!lastSolids.length) throw new Error("nothing built — set_code or build first");
+      motion.home();
+      const [{ checkPrint }, { loadManifold, weld }, { splitSTL }] = await Promise.all([import("../src/printcheck.js"), import("../src/fizzcore.js"), import("../src/assembly.js")]);
+      const items = asm.active ? await asm.printItems() : [{ label: safeModelName() || "model", soups: [...splitSTL(await exportSTL() || "").values()].filter((s) => s.length) }];
+      if (!items.length || !items[0].soups.length) throw new Error("the kernel returned no mesh");
+      const box = Array.isArray(bed) && bed.length >= 2 ? [+bed[0], +bed[1], +(bed[2] ?? Math.max(bed[0], bed[1]))] : [256, 256, 256];
+      const r = await checkPrint(await loadManifold(), weld, items, { bed: box, minGap, onProgress: (n, of) => setStatus("busy", `Checking print… ${n} of ${of}`) });
+      setStatus(r.verdict === "pass" ? "ok" : "warn", r.verdict === "pass" ? "Print check: ready to print." : `Print check: ${r.failed ? `${r.failed} will not print as drawn` : ""}${r.failed && r.look ? ", " : ""}${r.look ? `${r.look} to look at` : ""}.`);
+      return r;
+    }
+    // The finished solids, body by body, in the order the play bar knows them.
+    async function bodySoups() {
+      const [{ splitSTL }] = await Promise.all([import("../src/assembly.js")]);
+      const soups = motion.bodies.map(() => []);
+      for (const [name, s] of splitSTL(await exportSTL() || "")) { const k = motion.ownerOf(name); if (k !== undefined) soups[k].push(s); }
+      return soups.map((list, k) => {
+        const soup = new Float32Array(list.reduce((n, s) => n + s.length, 0));
+        let o = 0;
+        for (const s of list) { soup.set(s, o); o += s.length; }
+        return { label: motionLabel(k), soup };
+      });
+    }
+    // Does it hit itself on the way round? The finished solids, turned.
+    async function motionCheckNow({ steps = null, minVolume = 0.05, budgetMs = 45000 } = {}) {
+      const d = motion.dial;
+      motion.home();
+      const [{ checkMotion, checkPoses }, { loadManifold, weld }, { closedSolid }] = await Promise.all([import("../src/motion.js"), import("../src/fizzcore.js"), import("../src/printcheck.js")]);
+      const poses = [], changing = new Set();
+      for (const v of [d.value, ...checkPoses(d, steps)]) {
+        const p = motion.movesAt(v);
+        if (!p) throw new Error(`the model has a different number of parts at ${d.name} = ${v}, so it cannot be followed`);
+        p.moves.forEach((m, k) => { if (!m) changing.add(k); });
+        poses.push({ value: v, moves: p.moves });
+      }
+      const items = await bodySoups(), wasm = await loadManifold();
+      const r = await checkMotion((s) => (s.length ? closedSolid(wasm, weld, s) : null), items, poses, { minVolume, budgetMs, travel: d.loop ? null : { min: d.min, max: d.max }, onProgress: (a, b) => setStatus("busy", `Checking the motion… ${a} of ${b}`) });
+      setStatus(r.hits.length ? "warn" : "ok", r.hits.length ? `Motion check: ${r.hits[0].a} hits ${r.hits[0].b} at ${r.hits[0].from}${d.unit}.` : "Motion check: nothing hits anything.");
+      return { clear: !r.hits.length, positions: poses.length - 1, hits: r.hits.slice(0, 20), hitsTotal: r.hits.length, ...(r.latches.length ? { catches: r.latches } : {}), overlappingAtRest: r.atRest.slice(0, 10), overlappingAtRestTotal: r.atRest.length,
+        ...(changing.size ? { notChecked: `${changing.size} parts change shape with the dial` } : {}), ...(r.notClosed.length ? { notClosed: r.notClosed } : {}), ...(r.stoppedAt != null ? { stoppedAt: r.stoppedAt } : {}) };
+    }
+    // Snug, free to turn, locked together, not fused, and clear all the way
+    // (src/joints.js). With a dial the pieces that move against each other are
+    // the joints; without one, the pieces that sit round each other are.
+    async function hingeCheckNow({ pieces = null, budgetMs = 45000, about = "" } = {}) {
+      if (!lastSolids.length) throw new Error("nothing built — set_code or build first");
+      motion.home();
+      const words = `${code.value}\n${about}\n${safeModelName() || ""}`;
+      const [J, { linksOf, checkPoses }, { loadManifold, weld }, { closedSolid, soupOf }, { splitSTL }] = await Promise.all([import("../src/joints.js"), import("../src/motion.js"), import("../src/fizzcore.js"), import("../src/printcheck.js"), import("../src/assembly.js")]);
+      const wasm = await loadManifold(), wants = { moves: J.meansToMove(words), latches: J.meansToLatch(words), pieces: pieces ? +pieces : null };
+      const kit = asm.active, solids = [];
+      let joints = null, count = null, sweep = null;
+      setStatus("busy", "Checking the joints…");
+      try {
+        const close = (soup) => { const s = soup.length ? closedSolid(wasm, weld, soup) : null; if (s) solids.push(s); return s; };
+        if (!kit) {
+          // what really comes off the bed: everything drawn, joined where it touches
+          const all = [...splitSTL(await exportSTL() || "").values()].map(close).filter(Boolean);
+          if (all.length) {
+            const one = wasm.Manifold.union(all), parts = one.decompose();
+            solids.push(one, ...parts);
+            count = parts.length;
+            if (!motion.ready && count > 1 && count <= 60) joints = await J.checkJoints(parts.map((solid) => { const b = solid.boundingBox(); return { label: `piece at ${[0, 1, 2].map((k) => +((b.min[k] + b.max[k]) / 2).toFixed(1)).join(", ")}`, solid, soup: soupOf(solid) }; }), { together: true });
+          }
+        }
+        if (motion.ready) {
+          const d = motion.dial, seen = checkPoses(d, 6).filter((v) => v !== d.value), sets = [0.35, 0.8].map((f) => motion.movesAt(seen[Math.floor(seen.length * f)])).filter(Boolean).map((p) => p.moves);
+          if (sets.length) {
+            const link = linksOf(sets), items = await bodySoups(), groups = new Map();
+            link.forEach((l, k) => { if (!groups.has(l)) groups.set(l, []); groups.get(l).push(k); });
+            const made = [];
+            for (const list of groups.values()) {
+              const parts = list.map((k) => close(items[k].soup)).filter(Boolean);
+              if (!parts.length) continue;
+              const solid = parts.length > 1 ? wasm.Manifold.union(parts) : parts[0];
+              if (parts.length > 1) solids.push(solid);
+              made.push({ label: items[list[0]].label + (list.length > 1 ? ` and ${list.length - 1} more` : ""), solid, soup: soupOf(solid) });
+            }
+            joints = await J.checkJoints(made, { together: !kit });
+          }
+          sweep = await motionCheckNow({ budgetMs });
+        } else if (kit) {
+          // each part on its own: a print-in-place joint inside one part
+          const p = await printCheckNow(), list = p.parts.filter((x) => x.joints);
+          joints = { joints: list.map((x) => ({ a: x.part, b: "itself", verdict: x.joints.verdict, say: x.joints.say })) };
+        }
+      } finally { for (const s of new Set(solids)) { try { s.delete(); } catch { /* already gone */ } } }
+      // moving links already say "fused" for themselves; the count is for what has no dial
+      const v = J.hingeVerdict({ joints, pieces: motion.ready && !wants.pieces ? null : count, wants, unit: motion.dial?.unit || "",
+        motion: sweep && { hits: sweep.hits, latches: sweep.catches || [], changing: !!sweep.notChecked, stoppedAt: sweep.stoppedAt ?? null } });
+      if (kit && !motion.ready && !joints?.joints.length) v.says = [{ verdict: "look", say: "separate parts and no animation dial: add one so the motion can be followed, and use check_fit for the gaps" }];
+      // measured behind a chat build, parts that are printed apart may touch: only a real hit is worth the status line
+      const apart = !!about && motion.ready && !wants.moves && !v.says.some((s) => s.verdict !== "pass" && !s.joint);
+      if (apart) setStatus("ok", "Built. Press play to see it move.");
+      else setStatus(v.verdict === "pass" ? "ok" : "warn", v.verdict === "pass" ? "Hinge check: snug, free and clear." : `Hinge check: ${v.says[0].say}`.slice(0, 220));
+      return { ok: true, verdict: v.verdict, says: v.says, ...(count != null ? { pieces: count } : {}), joints: (joints?.joints || []).slice(0, 12), ...(sweep ? { motion: sweep } : {}) };
+    }
+    const plainSay = (s) => { const t = String(s); return t.charAt(0).toUpperCase() + t.slice(1) + (/[.!?]$/.test(t) ? "" : "."); };
+    async function showHingeCheck(tell) {
+      try {
+        tell("Checking…");
+        const r = await hingeCheckNow();
+        tell(r.says.map((s) => plainSay(s.say)).join(" "));
+      } catch (e) { tell(`The check didn't work: ${e.message || e}`); setStatus("err", `Check: ${e.message || e}`); }
+    }
+    // Toolbox: any model, with or without parts or a dial. The answer is a chat
+    // line, where it can be read, copied and answered.
+    $("check-btn").addEventListener("click", async () => {
+      if (!lastSolids.length) { setStatus("warn", "Nothing is built yet."); return; }
+      try {
+        const p = await printCheckNow();
+        const rows = p.parts.flatMap((x) => (x.checks || []).filter((c) => c.check !== "joints").map((c) => `${p.parts.length > 1 ? `${x.part}: ` : ""}${c.detail}`));
+        const J = await import("../src/joints.js");
+        const h = motion.ready || p.parts.some((x) => x.joints) || J.meansToMove(code.value) ? await hingeCheckNow() : null;
+        if (!document.getElementById("chat")?.classList.contains("open")) $("chat-btn")?.click();
+        addMsg("bot", [rows.length ? `Print check: ${rows.slice(0, 6).map(plainSay).join(" ")}` : "Print check: ready to print.", ...(h ? [`Hinge check: ${h.says.map((s) => plainSay(s.say)).join(" ")}`] : [])].join("\n\n"));
+      } catch (e) { setStatus("err", `Check: ${e.message || e}`); }
+    });
+    // a body by the name a person would use: its part, or its name in the code
+    function motionLabel(k) {
+      const ids = new Set([...modelGroup.children].filter((m) => motion.ownerOf(m.userData.featureId) === k).map((m) => m.userData.featureId));
+      const inst = asm.instances.find((i) => i.ids.some((id) => ids.has(id)));
+      if (inst) return inst.count > 1 ? `${inst.name} #${inst.index + 1}` : inst.name;
+      const site = [...ids].map((id) => featureMap?.[id]).find(Boolean);
+      return site ? `${site.name || site.kind} (body ${k + 1}, line ${code.value.slice(0, site.start).split("\n").length})` : `body ${k + 1}`;
+    }
+    $("parts-print").addEventListener("click", async () => {
+      try {
+        setStatus("busy", "Checking print…");
+        const r = await printCheckNow(), rows = r.parts.filter((p) => p.verdict !== "pass");
+        $("parts-out").innerHTML = rows.length
+          ? rows.slice(0, 10).map((p) => `<span class="${p.verdict === "fail" ? "bad" : ""}">${esc(p.part)}</span>: ${p.checks.map((c) => esc(c.detail)).join("; ")}`).join("<br>") + (rows.length > 10 ? `<br>and ${rows.length - 10} more` : "")
+          : `<span class="good">Ready to print</span>: ${r.passed} part${r.passed === 1 ? "" : "s"}, each closed, in one piece and flat on the bed.`;
+      } catch (e) { setStatus("err", `Check print: ${e.message || e}`); }
     });
     $("parts-export").addEventListener("click", async () => {
       try {
@@ -14997,6 +15313,7 @@ ${joined}${SITE_TAIL}`), joined);
       for (const cap of cutGroup.children) {
         const src = cap.userData.source;
         cap.position.copy(src.position);
+        cap.quaternion.copy(src.quaternion);
         cap.visible = src.visible;
       }
     }
@@ -15456,6 +15773,7 @@ ${joined}${SITE_TAIL}`), joined);
         // Parts first, THEN the frame: the explode moves every copy, and
         // framing the assembled motor before it opened left the exploded one
         // hanging off the side of the view.
+        try { motion.update(shape, ph.bodies, code.value); } catch (e) { console.warn("motion:", e); }   // the play bar never fails a build
         asm.update(ph.assembly);              // named parts, if it is an assembly()
         refreshCut();
         modelGroup.updateMatrixWorld(true);
@@ -16715,14 +17033,14 @@ ${joined}${SITE_TAIL}`), joined);
     function followParts() {
       for (const o of outlineGroup.children) {
         const src = o.userData.source;
-        if (src) o.position.copy(src.position);
+        if (src) { o.position.copy(src.position); o.quaternion.copy(src.quaternion); }
       }
       try { syncCutCaps(); } catch { /* before the cut view exists */ }
       try { syncSkin(); } catch { /* before the model exists */ }
       applyHidden();
       // the selection outline moves with its piece; tracing its edges again on
       // every tick of the slider was the slow part of an explode
-      for (const o of highlightGroup.children) if (o.userData.source) o.position.copy(o.userData.source.position);
+      for (const o of highlightGroup.children) if (o.userData.source) { o.position.copy(o.userData.source.position); o.quaternion.copy(o.userData.source.quaternion); }
     }
 
     // Translucent stand-in for a cutter being dragged, so the hole's future
@@ -18477,6 +18795,9 @@ ${joined}${SITE_TAIL}`), joined);
       // …or a Design tool takes the press: a dialog picking faces or edges,
       // press-pull on a face, the sketcher (its own clicks and drags)
       if (designUI?.pressOwns(e)) { downAt = null; return; }
+      // parts away from where the code has them: a press turns the view, and
+      // never writes a move measured from the wrong place
+      if (motion.posed) { downAt = null; return; }
       // The left button only: a right-drag is the camera's pan, and a still
       // right-click is the shape menu (Ask about this…, swap, colour). Taking
       // it here moved the part under a pan and wrote a translate() for it.
@@ -21788,8 +22109,9 @@ ${joined}${SITE_TAIL}`), joined);
         // After the build, because the part's size is not known until it exists,
         // and after the card is open, because its height decides the framing.
         frameForLanding();
-        hint.innerHTML = `Opened a <b>shared model</b> — it travelled inside the link, nothing was `
-          + `uploaded. It is fully editable: change it, drill it, export it, or save your own copy.`;
+        // Says nothing about where the model came from: a short link's model is stored, a long one's is not.
+        hint.innerHTML = `Opened a <b>shared model</b>. This is your own copy: change it, drill it, export it or save it. `
+          + `The sender's stays as it was.`;
         // Scanned off a QR code: go straight to the desk view, on a phone that
         // has one (on a computer the landing card's button is enough).
         if (/[#&]ar=1(&|$)/.test(location.hash)) {
@@ -22476,6 +22798,7 @@ ${joined}${SITE_TAIL}`), joined);
       // does NOT build. A half-finished part you cannot get back is precisely
       // what you most need to keep, and refusing to save it would be the worst
       // possible moment to be strict.
+      window.brepscript.motion?.home();      // a file is the model as the code has it, not mid-swing
       if (fmt === "bcode") return exportProject();
       if (fmt === "slicer") return openInSlicer();
       if (fmt === "desk") return seeOnDesk();
@@ -23445,6 +23768,7 @@ ${joined}${SITE_TAIL}`), joined);
     }
 
     function worldTriangles() {
+      motion.home();
       const tris = [], tv = new THREE.Vector3();
       for (const m of modelGroup.children) {
         if (!m.isMesh || !m.visible) continue;
@@ -30892,6 +31216,7 @@ let SIMPLIFY_TARGET = 10000;
     // "Connect an AI" is the helper's best advice and noise to someone who has.
     function aiConnected() {
       const p = aiProvider.value;
+      if (freeOn()) return true;
       if (p === "builtin") return false;
       if (p === "claude-code") return !!ccHost && ccFound;
       return p === "local" || p === "browser" || !!aiKey.value.trim();
@@ -30909,7 +31234,7 @@ let SIMPLIFY_TARGET = 10000;
         + "<b>AI included:</b> tested catalog designs come first, and anything else goes to the BREPcode AI, free, no key. "
         + "Pick its model in the box under the chat. Then change it in words: “wider”, “round the edges”, “make it blue”. Say <b>undo</b> to step back.";
       else if (connected) helloEl.innerHTML = "Hi! Tell me what you want to print, in plain words, with sizes if you have them: <b>“a bracket for a 25 mm pipe with two M4 holes”</b>, <b>“a box for my Raspberry Pi”</b>. "
-        + `<b>${AI_NAMES[aiProvider.value] || "Your AI"} is connected.</b> Tested catalog designs come first, and anything else is designed by the AI. `
+        + `<b>${freeOn() ? "A free AI model" : AI_NAMES[aiProvider.value] || "Your AI"} is connected.</b> Tested catalog designs come first, and anything else is designed by the AI. `
         + "Then change it in words: “wider”, “add a slot for the cable”, “round the edges”. Paste a photo or sketch with Ctrl+V. Say <b>undo</b> to step back. "
         + "⚙ has <b>Test</b> to check the connection.";
       else helloEl.innerHTML = "Hi! Tell me what you want to print: <b>“a phone stand”</b>, <b>“a hook for my yoga mat”</b>, <b>“a cable clip for 3 cables”</b>. "
@@ -31206,7 +31531,7 @@ let SIMPLIFY_TARGET = 10000;
         "Qwen2.5-Coder-0.5B-Instruct-q4f16_1-MLC",
       ],
       gemini: ["gemini-2.5-pro", "gemini-2.5-flash", "gemini-2.0-flash"],
-      claude: ["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
+      claude: ["claude-fable-5-2", "claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"],
       // A starting list only — the real one comes from /v1/models the moment a
       // key checks out, which is the whole point of pasting one.
       openai: ["gpt-4o", "gpt-4o-mini", "gpt-4.1", "o4-mini"],
@@ -31216,7 +31541,7 @@ let SIMPLIFY_TARGET = 10000;
       // the day Fable 5.2 shipped, "fable" still meant 5.1 on the newest CLI
       // and 5 on an older one. The id needs Claude Code 2.1.290 or newer; an
       // older one says so (see friendly() in desktop/claude.cjs).
-      "claude-code": ["default", "claude-fable-5-2", "fable", "opus", "sonnet", "haiku"],
+      "claude-code": ["default", "claude-fable-5-2", "claude-opus-5-6", "fable", "opus", "sonnet", "haiku"],
     };
     // The last list a WORKING key actually returned, per provider — a network
     // blip on a later page load must not shrink the dropdown to the curated
@@ -31254,6 +31579,7 @@ let SIMPLIFY_TARGET = 10000;
         // ...and the header names the model the list landed on, not the one
         // stored for whatever provider was picked before
         saveAiCfg();
+        paintAiSource();
         // show the real default mission in the editor once it's available
         if (!aiHarness.value.trim()) aiHarness.value = CHAT.DEFAULT_HARNESS;
         refreshHarnessTags();          // chips need CHAT loaded to parse tags
@@ -31449,6 +31775,26 @@ let SIMPLIFY_TARGET = 10000;
       populateModels(cached.length ? cached : (AI_MODELS[provider] ?? []), keep);
     }
     const aiCfg = JSON.parse(localStorage.getItem("brepcode-ai") || "{}");
+    // MY KEY OR THE FREE MODELS (⚙ > Answer with). Free means OpenRouter's
+    // no-cost list (chatbot.js tier "nocost") and never a paid model. It is a
+    // switch beside the visitor's own AI, not a provider: their provider, model
+    // and key stay exactly as saved, so going back is one click.
+    // Whose key pays the (zero) bill, first match wins: an OpenRouter key they
+    // pasted here, the one they already use under OpenAI, the site's own.
+    let aiFree = !!aiCfg.free, aiFreeKey = aiCfg.freeKey || "", aiFreeModel = aiCfg.freeModel || "";
+    function freeCfg() {
+      const isOR = (k) => /^sk-or-/.test(String(k || "").trim());
+      const saved = (() => { try { return aiKeys.openai; } catch { return aiCfg.keys?.openai; } })();   // read once before aiKeys exists
+      const own = [aiFreeKey, aiProvider.value === "openai" ? aiKey.value : "", saved].find(isOR);
+      const house = LOCKED.mode === "premium" ? LOCKED : null;
+      const key = own ? own.trim() : house && (house.proxy ? "house" : house.key || house.open);
+      if (!key) return null;
+      return { provider: "openai", key, freeOnly: true, own: !!own, label: "The free model",
+        model: CHAT ? CHAT.houseModelFor(aiFreeModel, CHAT.NOCOST_DEFAULT_MODEL, ["nocost"]) : aiFreeModel || "z-ai/glm-5.3:free",
+        baseUrl: own ? "https://openrouter.ai/api/v1" : house.proxy || house.baseUrl || "https://openrouter.ai/api/v1" };
+    }
+    // on, and able to answer: without a key the visitor's own AI carries on
+    const freeOn = () => aiFree && !!freeCfg();
     // Builds before the house modes applied LOCKED.open as the visitor's OWN
     // AI and saved it. With the key now the house's (assist/premium), that
     // saved copy pins them to an old model, hides the house picker and skips
@@ -31810,12 +32156,14 @@ let SIMPLIFY_TARGET = 10000;
         emailTo: $("email-to").value,
         fixTries: $("ai-fixtries").value, ccEffort: $("cc-effort").value,
         harnessOff: [...harnessOff],
+        free: aiFree, freeKey: aiFreeKey, freeModel: aiFreeModel,
       }));
       // The local label reads the LIVE dropdown, never the stored fallback —
       // the fallback belongs to whatever provider was active before, and
       // "local · claude-opus-4-8" is exactly the confusion it caused.
       const liveModel = aiModel.value && !/^\(/.test(aiModel.value) ? aiModel.value : "";
-      $("chat-mode").textContent = aiProvider.value === "builtin" ? "built-in"
+      $("chat-mode").textContent = freeOn() ? `free · ${CHAT ? CHAT.modelLabel(freeCfg().model).replace(/ \(free\)$/, "") : "OpenRouter"}`
+        : aiProvider.value === "builtin" ? "built-in"
         : aiProvider.value === "claude-code"
           ? `Claude Code${model && model !== "default" ? " · " + model : ""}`
         : aiProvider.value === "local"
@@ -32002,6 +32350,46 @@ let SIMPLIFY_TARGET = 10000;
     if (aiCfg.provider && aiCfg.key && aiKeys[aiCfg.provider] == null) aiKeys[aiCfg.provider] = aiCfg.key;
     let aiPrevProvider = aiProvider.value;
     const aiName = () => $("chat-mode").textContent;
+    function paintAiSource() {
+      const cfg = freeCfg(), p = aiProvider.value;
+      $("chat-settings").classList.toggle("free-ai", aiFree);
+      $("ai-src-own").setAttribute("aria-pressed", String(!aiFree));
+      $("ai-src-free").setAttribute("aria-pressed", String(aiFree));
+      $("ai-src-own").textContent = p === "builtin" ? "Built-in helper" : ["claude-code", "local", "browser"].includes(p) ? "My AI" : "My key";
+      const sel = $("ai-free-model");
+      if (CHAT) {
+        if (!sel.options.length) sel.replaceChildren(...CHAT.houseModels(["nocost"]).map((m) => new Option(m.label, m.id)));
+        sel.value = CHAT.houseModelFor(aiFreeModel, CHAT.NOCOST_DEFAULT_MODEL, ["nocost"]);
+      }
+      $("ai-free-row").hidden = $("ai-free-note-row").hidden = !aiFree;
+      // asked for only when nothing else can answer, or to change the one given
+      $("ai-free-key-row").hidden = !aiFree || (!!cfg && !aiFreeKey);
+      if (document.activeElement !== $("ai-free-key")) $("ai-free-key").value = aiFreeKey;
+      $("ai-free-note").textContent = !cfg
+        ? "Not on yet: free models need an OpenRouter key (free, no card). Until then your own choice keeps answering."
+        : "On now. No cost, but shared and sometimes busy; a busy one hands over to the next free one. Your own key stays saved.";
+      // the standing instructions apply to both, so their button follows
+      (aiFree ? $("ai-free-row") : $("ai-key-row")).append($("gem-edit-btn"));
+    }
+    async function setAiFree(on) {
+      aiFree = on;
+      await ensureChat();
+      saveAiCfg();
+      paintAiSource();
+      $("ai-test-status").textContent = "";
+      if (!on) $("ai-apply-note").textContent = `Using ${aiName()}.`;
+      fillHousePicker();
+      refreshHello();
+    }
+    $("ai-src-own").addEventListener("click", () => setAiFree(false));
+    $("ai-src-free").addEventListener("click", () => setAiFree(true));
+    $("ai-free-model").addEventListener("change", (e) => { aiFreeModel = e.target.value; saveAiCfg(); $("ai-test-status").textContent = ""; });
+    $("ai-free-key").addEventListener("change", (e) => {
+      const k = e.target.value.trim();
+      if (k && !/^sk-or-/.test(k)) { $("ai-free-note").textContent = "That is not an OpenRouter key: those start with sk-or-."; return; }
+      aiFreeKey = k;
+      setAiFree(true);
+    });
     function markAiPending(on) {
       aiPending = on;
       $("ai-apply").classList.toggle("pending", on);
@@ -32042,7 +32430,8 @@ let SIMPLIFY_TARGET = 10000;
     // and model the next message would use, and reports what happened.
     async function testAiConnection() {
       const btn = $("ai-test-btn"), st = $("ai-test-status");
-      const provider = aiProvider.value, model = aiModel.value.trim();
+      const free = freeOn() ? freeCfg() : null;
+      const provider = free ? free.provider : aiProvider.value, model = free ? free.model : aiModel.value.trim();
       const say = (ok, text) => {
         st.textContent = text;
         st.style.color = ok == null ? "" : ok ? "var(--ok)" : "var(--err)";
@@ -32067,10 +32456,10 @@ let SIMPLIFY_TARGET = 10000;
           if (w.loadedBrowserModel() !== model) throw new Error("the in-browser model isn't loaded yet. Press Load first");
           answer = await w.browserChat({ model, system: SYSTEM, messages: [{ role: "user", text: ASK }], grammar: null, prior: [] });
         } else {
-          const key = aiKey.value.trim();
+          const key = free ? free.key : aiKey.value.trim();
           if (!key && provider !== "local") throw new Error("paste a key first");
           const { buildApiRequest, extractApiText } = await ensureChat();
-          const { url, options } = buildApiRequest({ provider, model, key, baseUrl: aiBase.value.trim() },
+          const { url, options } = buildApiRequest({ provider, model, key, baseUrl: free ? free.baseUrl : aiBase.value.trim() },
             [{ role: "user", text: ASK }], { harness: SYSTEM, lowReasoning: true });
           const resp = await aiFetch(url, options);
           const json = await resp.json().catch(() => null);
@@ -32080,8 +32469,8 @@ let SIMPLIFY_TARGET = 10000;
         const secs = ((performance.now() - t0) / 1000).toFixed(1);
         const heard = String(answer || "").trim().replace(/\s+/g, " ").slice(0, 40);
         if (!heard) throw new Error("an empty reply came back");
-        say(true, `✓ ${AI_NAMES[provider] || provider}${model && model !== "default" ? ` (${model})` : ""} answered “${heard}” in ${secs} s`);
-        aiCheck.textContent = "✓"; aiCheck.className = "ok";
+        say(true, `✓ ${free ? "The free model" : AI_NAMES[provider] || provider}${model && model !== "default" ? ` (${model})` : ""} answered “${heard}” in ${secs} s`);
+        if (!free) { aiCheck.textContent = "✓"; aiCheck.className = "ok"; }
       } catch (e) {
         say(false, `✗ ${String(e?.message || e).slice(0, 220)}`);
       } finally {
@@ -32241,6 +32630,8 @@ let SIMPLIFY_TARGET = 10000;
       if (CHAT) fillHousePicker();     // shown only while the house AI answers
       refreshHello();
     });
+    aiProvider.addEventListener("change", paintAiSource);
+    paintAiSource();
     aiBase.addEventListener("change", () => { reflectProviderUI(); markAiPending(true); verifyConnection(false); });
     reflectProviderUI();
     aiModel.addEventListener("change", () => {
@@ -32255,7 +32646,7 @@ let SIMPLIFY_TARGET = 10000;
     const closeAiPanel = () => { $("chat-settings").classList.remove("open"); if (aiPending) applyAiChoice({ quiet: true, close: false }); };
     $("gear-btn").addEventListener("click", () => {
       if ($("chat-settings").classList.contains("open")) closeAiPanel();
-      else { $("chat-settings").classList.add("open"); $("ai-apply-note").textContent = aiPending ? "Not in use yet." : `Using ${aiName()}.`; }
+      else { $("chat-settings").classList.add("open"); paintAiSource(); $("ai-apply-note").textContent = aiPending ? "Not in use yet." : `Using ${aiName()}.`; }
     });
     $("cs-close").addEventListener("click", closeAiPanel);
 
@@ -32287,12 +32678,14 @@ let SIMPLIFY_TARGET = 10000;
         const openSettings = { label: "Open AI settings", run: () => { $("chat-settings").classList.add("open"); } };
         const again = { label: "Check again", run: () => aiDoctor() };
 
-        const provider = aiProvider.value, model = aiModel.value.trim(), key = aiKey.value.trim();
+        const free = freeOn() ? freeCfg() : null;
+        const provider = free ? free.provider : aiProvider.value, model = free ? free.model : aiModel.value.trim(), key = free ? free.key : aiKey.value.trim();
+        const base = free ? free.baseUrl : aiBase.value.trim();
         const desktop = !!window.brepcodeDesktop;
         const cc = (typeof ccHost !== "undefined" && ccHost) || window.brepcodeDesktop || null;
         const inOrca = !!window.orca;
         const NAME = { builtin: "the built-in assistant", "claude-code": "Claude Code (your Claude subscription)", gemini: "Google Gemini", claude: "Anthropic Claude", openai: "OpenAI / OpenAI-compatible", local: "a local model server", browser: "a model in this browser (WebGPU)" };
-        add("info", `Chosen: <b>${esc(NAME[provider] || provider)}</b>${model && provider !== "builtin" ? `, model <b>${esc(model)}</b>` : ""}.`);
+        add("info", `Chosen: <b>${free ? "the free models" : esc(NAME[provider] || provider)}</b>${model && provider !== "builtin" ? `, model <b>${esc(model)}</b>` : ""}.`);
 
         if (provider === "builtin") {
           add("ok", "The built-in assistant is working. It needs no connection: it does simple edits, sizes and the catalog, but it cannot design a new part from a description.");
@@ -32352,10 +32745,10 @@ let SIMPLIFY_TARGET = 10000;
             const other = /^AIza/.test(key) ? "Google Gemini" : /^sk-ant-/.test(key) ? "Anthropic Claude" : /^sk-or-/.test(key) ? "OpenRouter (pick OpenAI and set Base URL to OpenRouter)" : /^https?:/.test(key) ? "a server address (pick Local model)" : null;
             add("warn", `That does not look like a ${esc(NAME[provider])} key.`, other ? `It looks like it is for ${other}.` : "Check it was copied whole, with no spaces.");
           }
-          const where = provider === "local" ? esc(CHAT.localBase(key)) : provider === "openai" && aiBase.value.trim() ? esc(aiBase.value.trim()) : esc(NAME[provider]);
+          const where = provider === "local" ? esc(CHAT.localBase(key)) : provider === "openai" && base ? esc(base) : esc(NAME[provider]);
           const r = add("busy", `Asking ${where} for its models…`);
           try {
-            const { url, options } = CHAT.buildModelsRequest({ provider, key, baseUrl: aiBase.value });
+            const { url, options } = CHAT.buildModelsRequest({ provider, key, baseUrl: base });
             const resp = await aiFetch(url, options);
             let json = null; try { json = await resp.json(); } catch { /* not JSON */ }
             if (!resp.ok) throw Object.assign(new Error(json?.error?.message || json?.error || `HTTP ${resp.status}`), { status: resp.status });
@@ -32378,7 +32771,7 @@ let SIMPLIFY_TARGET = 10000;
             set(r, "bad", `Could not reach it: ${esc(msg.slice(0, 160))}`, fix);
             acts.push(again, openSettings); paint(); return;
           }
-          if (provider === "openai" && !openaiChatPossible()) {
+          if (!free && provider === "openai" && !openaiChatPossible()) {
             add("bad", "OpenAI lists its models to a web page but refuses to chat with one (its own rule).", "Use the desktop app, or set Base URL to OpenRouter (works in a browser).");
             acts.push(openSettings); paint(); return;
           }
@@ -32398,7 +32791,7 @@ let SIMPLIFY_TARGET = 10000;
               if (!a?.ok) throw new Error(a?.error || "Claude Code did not answer");
               text = a.text || "";
             } else {
-              const { url, options } = CHAT.buildApiRequest({ provider, model, key, baseUrl: aiBase.value.trim() },
+              const { url, options } = CHAT.buildApiRequest({ provider, model, key, baseUrl: base },
                 [{ role: "user", text: "Connection test. Reply with the single word OK." }], { stream: false, lowReasoning: true });
               const ctl = new AbortController();
               const kill = setTimeout(() => ctl.abort(), 90000);
@@ -32651,7 +33044,7 @@ let SIMPLIFY_TARGET = 10000;
     // in the settings with no key behind it answers nothing, so it must not
     // stand in the way of the house AI (someone typed the code, saw "unlocked",
     // and still got the built-in helper's catalog guesses).
-    const ownAiUsable = () => aiProvider.value === "claude-code" || aiProvider.value === "local" || aiProvider.value === "browser"
+    const ownAiUsable = () => freeOn() || aiProvider.value === "claude-code" || aiProvider.value === "local" || aiProvider.value === "browser"
       || (aiProvider.value !== "builtin" && !!aiKey.value.trim());
     // A way to the AI under ANY reply the AI did not write, whenever one is
     // there to ask: the house AI (the code, or the demo), or the visitor's own.
@@ -32665,7 +33058,7 @@ let SIMPLIFY_TARGET = 10000;
       row.className = "quick-row ai-offer";
       row.setAttribute("role", "group");
       row.setAttribute("aria-label", "Ask the AI");
-      const free = !ownAiUsable() && !!houseCfg()?.freeOnly;
+      const free = freeOn() || (!ownAiUsable() && !!houseCfg()?.freeOnly);
       const note = document.createElement("span");
       note.className = "ai-offer-note";
       note.textContent = free ? "Not quite it? The AI can design it from scratch, free:" : "Not quite it? The AI can design it from scratch:";
@@ -32694,7 +33087,7 @@ let SIMPLIFY_TARGET = 10000;
       const sel = $("house-model");
       // Only while it decides the model: a visitor whose chat runs on their own
       // AI (⚙) is answered by that, and a picker naming another model lied.
-      const cfg = CHAT && aiProvider.value === "builtin" && houseCfg();
+      const cfg = CHAT && !freeOn() && aiProvider.value === "builtin" && houseCfg();
       sel.hidden = !cfg;
       // Ask AI beside Send: wherever the helper answers first (not once the
       // code has made the AI the chat itself)
@@ -33301,6 +33694,85 @@ let SIMPLIFY_TARGET = 10000;
       return row;
     }
 
+    // The AI's questions as boxes, its suggestions already in them: Enter or
+    // the button sends them all as one message.
+    let answersAI = false;
+    function askForm(fields, house = null) {
+      const form = document.createElement("form");
+      form.className = "ask-form quick-row";
+      const inputs = fields.map((f) => {
+        const label = document.createElement("label"), row = document.createElement("span");
+        label.append(f.label);
+        row.className = "af-in";
+        const el = document.createElement(f.options ? "select" : "input");
+        if (f.options) el.append(...f.options.map((o) => new Option(o, o)));
+        else { el.type = "text"; el.value = f.value; if (/^[\d.,]+$/.test(f.value)) el.inputMode = "decimal"; el.placeholder = "your choice"; }
+        row.append(el);
+        if (f.unit) row.append(f.unit);
+        label.append(row);
+        form.append(label);
+        return el;
+      });
+      const go = document.createElement("button");
+      go.type = "submit"; go.className = "quick-chip"; go.textContent = "Build it with these";
+      form.append(go);
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        if (go.disabled) return;
+        const msg = CHAT.askReply(fields, inputs.map((i) => i.value));
+        form.remove();
+        chatInput.value = msg;
+        answersAI = true;
+        if (house) houseNext = house;
+        sendChat();
+      });
+      chatMsgs.appendChild(form);
+      chatMsgs.scrollTop = chatMsgs.scrollHeight;
+      return form;
+    }
+
+    // THE BONUS OFFER. The model is done; one thing it could also do, asked in
+    // the chat (CHAT.takeBonus, or guessed from a part that moves). A yes, by
+    // button or typed, goes back to the AI that made it, and the joint it adds
+    // is measured by the repair pass like any other. Once per design.
+    let bonusIdea = "", bonusDone = false, bonusOpen = null;
+    function offerBonus(bonus, house) {
+      if (!bonus || bonusDone) return;
+      bonusDone = true;
+      addMsg("bot", `The model is done. Would you like to update it with ${bonus}?`);
+      const row = document.createElement("div");
+      row.className = "quick-row bonus-row";
+      row.setAttribute("role", "group");
+      row.setAttribute("aria-label", "Bonus for this model");
+      const answer = (yes) => {
+        row.remove();
+        bonusOpen = null;
+        if (!yes) { addMsg("bot", "No problem, it stays as it is."); return; }
+        answersAI = true;                        // for the AI, never the catalog
+        if (house) houseNext = house;
+        chatInput.value = CHAT.bonusReply(bonus);
+        sendChat();
+      };
+      for (const [label, yes] of [["Yes, add it", true], ["No thanks", false]]) {
+        const b = document.createElement("button");
+        b.className = "quick-chip";
+        b.textContent = label;
+        b.addEventListener("click", () => answer(yes));
+        row.appendChild(b);
+      }
+      bonusOpen = answer;
+      chatMsgs.appendChild(row);
+      chatMsgs.scrollTop = chatMsgs.scrollHeight;
+    }
+    // A new model that moves shows it: once round (or open and shut), then back
+    // to where the code has it. Any touch of the play bar takes over.
+    function showItMove() {
+      if (!motion.ready || motion.posed || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      const d = motion.dial;
+      if (!motion.play()) return;
+      setTimeout(() => { if (motion.playing && motion.dial === d) motion.home(); }, 4300);
+    }
+
     // A model heavy enough to be worth confirming waits in the editor behind a
     // Build button rather than starting unannounced.
     //
@@ -33479,6 +33951,57 @@ let SIMPLIFY_TARGET = 10000;
       return Number.isFinite(v) ? v : 2;
     };
     let autoFixTries = 0;
+    // The last try, when repairing has not worked: the plainest thing that does
+    // the job, and what was left out.
+    const PLAIN_TEXT = "Still not building. Give me the plainest version that does the job, and say what you left out.";
+    const FIX_TEXT = "That built, but the finished solids measure wrong. Fix what was found and return the complete model.";
+    // the app's own messages: never a new request, never one for the catalog
+    const isFollowUp = (t) => t === RETRY_TEXT || t === EXACT_TEXT || t === PLAIN_TEXT || t === FIX_TEXT;
+    let plainTried = false;
+
+    // THE REPAIR PASS, the exact pass's twin: a model that built is measured
+    // (closed, in one piece where it should be, joints snug and locked, nothing
+    // hitting anything), and what is really wrong goes back to the AI once. The
+    // first version returns unless the rewrite measures better.
+    let repairPass = null;       // { code, problems } while a rewrite is out
+    let repairTried = false;     // one per request
+    async function measureModel(about) {
+      const { problemsOf } = await import("../src/repair.js"), { meansToMove } = await import("../src/joints.js");
+      // it moves, and nothing says it comes off the bed assembled: parts to put together
+      const got = { print: null, hinge: null, fit: null, separate: motion.ready && !meansToMove(`${code.value}\n${about}`) }, quiet = async (f) => { try { return await f(); } catch (e) { console.info("[chat] repair check:", e.message || e); return null; } };
+      if (asm.active) got.fit = await quiet(() => asm.fit({ paint: false }));
+      got.print = await quiet(() => printCheckNow());
+      if (motion.ready || got.print?.parts.some((p) => p.joints) || meansToMove(`${code.value}\n${about}`)) got.hinge = await quiet(() => hingeCheckNow({ about, budgetMs: 8000 }));
+      return problemsOf(got);
+    }
+    async function repairFollowUp(r, house) {
+      const busyModel = /held behind/.test(r.detail || "") || !lastSolids.length;
+      if (repairPass) {
+        const was = repairPass;
+        repairPass = null;
+        const { isBetter } = await import("../src/repair.js");
+        const now = busyModel ? was.problems : await measureModel(lessonPrompt);
+        if (isBetter(was.problems, now)) { addMsg("bot", now.length ? `Better: ${was.problems.length - now.length > 0 ? `${was.problems.length - now.length} of ${was.problems.length} fixed` : "less of it is wrong"}. Still to look at: ${now[0].say}.` : "Measured again: fixed."); return false; }
+        await applyGeneratedCode(was.code);
+        addMsg("bot", `The rewrite measured no better, so I put the first version back. What I found in it: ${was.problems[0].say}.`);
+        chatLog.push({ role: "user", text: "That rewrite measured no better, so the previous model is back in the editor. Keep building on that one." });
+        return false;
+      }
+      if (repairTried || maxAutoFix() === 0 || busyModel) return false;
+      repairTried = true;
+      const note = addMsg("bot", "Built. Measuring it…");
+      let problems = [];
+      try { problems = await measureModel(lessonPrompt); } finally { note.remove(); }
+      const { worthFixing, repairAsk } = await import("../src/repair.js");
+      if (!worthFixing(problems)) return false;
+      repairPass = { code: code.value, problems };
+      addMsg("bot", `It built, but measuring it found: ${problems.slice(0, 3).map((p) => p.say).join("; ")}. Asking for a corrected version; this one stays unless that is better…`);
+      chatLog.push({ role: "user", text: repairAsk(problems) });
+      if (house) houseNext = house;
+      chatInput.value = FIX_TEXT;
+      await sendChat();
+      return true;
+    }
 
     // THE EXACT PASS. A model that BUILT, but off the exact B-rep lane for a
     // reason the AI could have avoided (hull() for a rounded box, a hole down
@@ -33715,6 +34238,7 @@ let SIMPLIFY_TARGET = 10000;
       try { localStorage.setItem(HOUSE_PICK_KEY, CHAT.PREMIUM_DEFAULT_MODEL); } catch { /* private mode */ }
       fillHousePicker();
       const own = ownAiUsable();
+      paintAiSource();
       addMsg("bot", own
         ? `Code accepted. BREPcode AI (${CHAT.modelLabel(CHAT.PREMIUM_DEFAULT_MODEL)}) is unlocked for this browser. Your own AI in ⚙ is still the one answering; the Try with AI button under a catalog answer sends a request to it, and switching ⚙ to the built-in helper makes BREPcode AI the one that answers.`
         : `Code accepted: BREPcode AI is on, running ${CHAT.modelLabel(CHAT.PREMIUM_DEFAULT_MODEL)}. Ask for anything; tested catalog designs still come first as shortcuts. You can pick another model beside the box below.`);
@@ -33731,13 +34255,18 @@ let SIMPLIFY_TARGET = 10000;
       if (modelRef) { openModelFromChat(modelRef); return; }
       // RTN2027: the code that turns this chat into the best house AI
       if (CHAT?.isPremiumCode(raw)) { chatInput.value = ""; unlockPremium(raw); return; }
+      // "yes" or "no thanks" typed under the bonus offer is its button; any
+      // other message leaves the offer behind
+      if (bonusOpen && (CHAT.isYes(raw) || CHAT.isNo(raw))) { chatInput.value = ""; addMsg("user", raw); bonusOpen(CHAT.isYes(raw)); return; }
+      bonusOpen = null;
       chatInput.value = "";
       // the house AI's one request (offerHouseAI), consumed here
       let house = houseNext;
       houseNext = null;
       // the premium door: the house AI is this chat's AI, for a visitor with
       // none of their own; the catalog still gets the first look (below)
-      const premiumHouse = !house && !ownAiUsable() && premiumOn() ? houseCfg() : null;
+      // ...and so are the free models, when ⚙ is switched to them
+      const premiumHouse = house ? null : freeOn() ? freeCfg() : !ownAiUsable() && premiumOn() ? houseCfg() : null;
 
       // #tags and /commands steer the request; they are not part of it. The
       // bubble keeps what was typed — it is their message and they should see
@@ -33762,7 +34291,9 @@ let SIMPLIFY_TARGET = 10000;
       // A message about a pinned spot ("Ask about this…") goes past the
       // catalog too: it is an edit of this model there, never a new design.
       const askedForAI = AI_INSTEAD.test(text);
-      const forceAI = askedForAI || !!selCtx;
+      // ...and so do the answers to a question the AI itself asked (askForm)
+      const forceAI = askedForAI || !!selCtx || answersAI;
+      answersAI = false;
       if (forceAI) text = text.replace(AI_INSTEAD, "").trim() || raw;
       // ...and when they have no AI of their own that can answer, the house
       // AI is the one being asked (typed, or the Try with AI button)
@@ -33785,12 +34316,15 @@ let SIMPLIFY_TARGET = 10000;
         steerNotes.push(`not a command, left in the message: ${dir.unknown.join(" ")}`);
       }
 
-      if (text !== RETRY_TEXT && text !== EXACT_TEXT) {
+      if (!isFollowUp(text)) {
+        repairTried = plainTried = false;          // each pass is once per request
+        repairPass = null;
         exactTried = false;                        // ...and a fresh exact pass
         exactPass = null;
         autoFixTries = 0;                          // a real request, fresh budget
         lessonPrompt = text;                       // ...and what it was actually for
         lessonFirstError = "";
+        bonusIdea = "";
       }
       // The say-this chips under earlier replies were answers to earlier
       // questions: once a new message is sent they are history, and must not
@@ -33884,7 +34418,7 @@ let SIMPLIFY_TARGET = 10000;
       // Claude Code needs no key, so it must not fall through the key test
       // into the built-in bot. And when it is selected but not yet installed,
       // the honest answer is the CONNECTION steps — not a shape parser's shrug.
-      if (!house && aiProvider.value === "claude-code") {
+      if (!house && !premiumHouse && aiProvider.value === "claude-code") {
         if (!ccHost) {
           addMsg("bot", window.orca
             ? "Claude Code chat needs version 0.4.0 or newer of the BREPcode plugin. Update it under Plugins in OrcaSlicer, restart OrcaSlicer, and it will be here."
@@ -33960,8 +34494,8 @@ let SIMPLIFY_TARGET = 10000;
       let withPicture = false;     // a catalog design just went up for a picture to be added to
       // THE IN-BROWSER MODEL AS INTERPRETER (see below): worked out here, so
       // the catalog's own "which did you mean?" guess can wait for it.
-      const librarianModel = (!house && !forceAI && !anchor && !pendingImgs.length && aiProvider.value === "browser"
-          && text !== RETRY_TEXT && text !== EXACT_TEXT && !/^Polish the current model\b/.test(text)
+      const librarianModel = (!house && !premiumHouse && !forceAI && !anchor && !pendingImgs.length && aiProvider.value === "browser"
+          && !isFollowUp(text) && !/^Polish the current model\b/.test(text)
           && !aiCfg.harness?.trim() && aiHarness.value.trim() === (CHAT.DEFAULT_HARNESS || "").trim()
           && (!code.value.trim() || code.value.trim() === code.defaultValue.trim() || CHAT.asksForNewThing(text))
           && (await getWebllm()).loadedBrowserModel() === aiModel.value.trim()) ? aiModel.value.trim() : null;
@@ -33970,7 +34504,7 @@ let SIMPLIFY_TARGET = 10000;
       // the model that wrote the code. The catalog read "Fix it and return the
       // corrected complete model" as a vague request and answered it with a
       // menu, so a failed build was never handed back to the AI at all.
-      if (!house && !forceAI && text !== RETRY_TEXT && text !== EXACT_TEXT) {
+      if (!house && !forceAI && !isFollowUp(text)) {
         const probe = { ...botState };
         const local = botRespond(text, probe, code.value, modelDims);
         // ...and a reply that ACTS on its own ("undo" steps the editor back)
@@ -34243,16 +34777,17 @@ let SIMPLIFY_TARGET = 10000;
         // outranking the surrounding scaffolding.
         // A change to the model on screen ("add a hole for the charger"), not a
         // new design: the AI is told to edit, and to think briefly.
-        const quickEdit = withPicture || (text !== RETRY_TEXT && text !== EXACT_TEXT && !!code.value.trim()
+        const quickEdit = withPicture || (!isFollowUp(text) && !!code.value.trim()
           && code.value.trim() !== code.defaultValue.trim() && !!CHAT?.isQuickEdit?.(text)) || !!anchor;
         if (quickEdit) logLine("quick edit of the model on screen: keep it, change only what was asked");
         // A wholly new design (nothing on the plate, or "make me a ..." with
         // another model open): a new project. Not the app's own follow-ups
         // (the retry, the exact pass, the polish), which belong to the one before.
-        const freshDesign = !quickEdit && text !== RETRY_TEXT && text !== EXACT_TEXT && !/^Polish the current model\b/.test(text)
+        const freshDesign = !quickEdit && !isFollowUp(text) && !/^Polish the current model\b/.test(text)
           && (!code.value.trim() || code.value.trim() === code.defaultValue.trim() || !!CHAT?.asksForNewThing?.(text));
+        if (freshDesign) bonusDone = false;
         if (freshDesign) { beginNewProject(text); logLine(`a new design: a new project${prefs.keepMaterial ? "" : ", starting in plain material"}`); }
-        else if (text !== RETRY_TEXT && text !== EXACT_TEXT) pendingProject = null;
+        else if (!isFollowUp(text)) pendingProject = null;
         // Attached pictures become geometry the app traced itself: the AI
         // places image("img-…") instead of redrawing a logo by eye.
         const imageNames = [];
@@ -34315,7 +34850,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
         // being written while this searches, so the answer costs no waiting —
         // and a failed search costs nothing at all. Only fires when the request
         // names something recognisable, and only on a retry-free first ask.
-        if (text !== RETRY_TEXT && text !== EXACT_TEXT) maybeOfferPriorArt(text, cfg);
+        if (!isFollowUp(text)) maybeOfferPriorArt(text, cfg);
 
         // Pull in only the reference material this message is actually about.
         // A miss costs nothing and must never block the request, so a broken
@@ -34416,6 +34951,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
           builtModel: reference.includes("THE BUILT MODEL"),
           // a catalog design is on screen: the #catalog section tells the
           // model to keep its header and dials so chat follow-ups keep working
+          animated: animationDials(findParams(code.value)).length > 0,
           catalogCode: /From the BREPcode catalog: [a-z0-9-]+\./.test(code.value),
           // a real model on screen, so SEARCH/REPLACE edits are worth offering
           editable: !!code.value.trim() && code.value.trim() !== code.defaultValue.trim(),
@@ -34781,6 +35317,11 @@ ${SC.describeSelectionContext(anchor)}` : "");
         // fix, the same as a build error, asking for the full code this time.
         let editFail = "";
         let fence = null, truncated = false, prose = "";
+        const whole = answer, extra = CHAT.takeBonus(answer);
+        answer = extra.text;
+        if (extra.bonus) bonusIdea = extra.bonus;      // kept through the retries and measuring
+        const asked = CHAT.takeAsk(answer);
+        if (asked.fields.length) answer = asked.text;
         if (CHAT.hasEditBlocks(answer)) {
           const { edits, incomplete } = CHAT.parseEditBlocks(answer);
           const r = incomplete ? { ok: false, error: "the reply was cut off in the middle of an edit block." }
@@ -34821,7 +35362,7 @@ ${SC.describeSelectionContext(anchor)}` : "");
           tag.textContent = `answered by ${CHAT.modelLabel(cfg.model)}`;
           replyEl.appendChild(tag);
         }
-        chatLog.push({ role: "assistant", text: answer });
+        chatLog.push({ role: "assistant", text: whole });
         if (editFail) {
           autoFixTries++;
           if (autoFixTries <= maxAutoFix()) {
@@ -34871,6 +35412,14 @@ ${SC.describeSelectionContext(anchor)}` : "");
             chatLog.push({ role: "user", text: "That rewrite did not build, so the previous working model is back in the editor. Keep building on that one." });
             return;
           }
+          if (!r.ok && repairPass) {
+            const keep = repairPass.code;
+            repairPass = null;
+            await applyGeneratedCode(keep);
+            addMsg("bot", "The corrected version didn't build, so I put the working one back.");
+            chatLog.push({ role: "user", text: "That rewrite did not build, so the previous working model is back in the editor. Keep building on that one." });
+            return;
+          }
           if (!r.ok) {
             // Hand the failure back and RETRY IT OURSELVES. A build error is
             // something the model can almost always repair from the message
@@ -34893,6 +35442,15 @@ ${SC.describeSelectionContext(anchor)}` : "");
               await sendChat();
               return;
             }
+            if (!plainTried && maxAutoFix() > 0) {
+              plainTried = true;
+              addMsg("bot", `Still not building after ${maxAutoFix()} tries: ${r.detail} Asking for the plainest version that does the job…`);
+              chatLog.push({ role: "user", text: (await import("../src/repair.js")).plainAsk(r.detail) });
+              if (house) houseNext = house;
+              chatInput.value = PLAIN_TEXT;
+              await sendChat();
+              return;
+            }
             addMsg("bot", `Still not building after ${maxAutoFix()} tries: ${r.detail}`);
             chatLog.push({ role: "user", text: `That code failed to build with: ${r.detail}\nFix it and return the corrected complete model.` });
             quickReplies([RETRY_TEXT], ["Try once more"], ["undo"]);
@@ -34910,6 +35468,12 @@ ${SC.describeSelectionContext(anchor)}` : "");
               attempts: autoFixTries + 1, code: fence[1].trim(),
             });
             if (await exactFollowUp(r, fence[1].trim(), house)) return;
+            if (await repairFollowUp(r, house)) return;
+            if (!/held behind/.test(r.detail || "") && lastSolids.length) {
+              const moves = animationDials(findParams(code.value)).length > 0;
+              if (moves && !quickEdit) showItMove();
+              if (cfg.provider !== "browser" && !CHAT.printsInPlace(code.value)) offerBonus(bonusIdea || (moves ? CHAT.guessBonus(code.value, lessonPrompt) : ""), house);
+            }
             // The sculptor's second pass, offered rather than automatic: at
             // in-browser token speeds an auto-polish would double every wait,
             // and a blocky part that IS what the user wanted needs no pass 2.
@@ -34926,6 +35490,8 @@ ${SC.describeSelectionContext(anchor)}` : "");
         if (truncated && !unsafe) {
           addMsg("bot", "That reply hit the length limit, so the model may be cut off — I built what arrived. Tap “continue” and I'll finish it.");
           quickReplies(["Continue from where you stopped and give me the complete model."], ["↻ Continue"]);
+        } else if (!fence && !unsafe && asked.fields.length) {
+          askForm(asked.fields, house);
         } else if (!fence && !unsafe) {
           // It answered in words instead of building (usually a dimensions
           // question). ✓ = proceed with its assumptions, ✗ = don't. Enter on an
@@ -35978,6 +36544,19 @@ ${SC.describeSelectionContext(anchor)}` : "");
           engine: lastEngine ? { lane: lastEngine.engine, fallback: lastEngine.fallback || null } : null,
           // An assembly() model's named parts (null for a single shape).
           assembly: asm.summary(),
+          // the dial the play bar turns, when the model has one
+          animation: motion.ready ? { dials: motion.dials.map((d) => d.name), dial: motion.dial.name, range: [motion.dial.min, motion.dial.max], playing: motion.playing, ...(motion.posed ? { standsAt: motion.value } : {}) } : null,
+          // what is still unchecked about what is on screen, so it is not forgotten
+          next: await (async () => {
+            if (!lastSolids.length || !/^(?:ok|warn)\b/.test($("status").className)) return null;
+            const { meansToMove } = await import("../src/joints.js");
+            const todo = [];
+            if (motion.ready || meansToMove(code.value)) todo.push("check_hinge: snug, locked, not fused, and clear all the way");
+            if (asm.active && !asm.lastFit) todo.push("check_fit: overlaps and gaps between the parts");
+            todo.push("look_around: one picture of every side");
+            todo.push("check_print before exporting");
+            return todo;
+          })(),
           exactAdvice: await (async () => {
             try { return (await import("../src/exactlane.js")).exactAdvice(lastEngine, code.value)?.ask || null; }
             catch { return null; }
@@ -36275,6 +36854,51 @@ ${SC.describeSelectionContext(anchor)}` : "");
         setStatus(r.clear ? "ok" : "warn", r.clear ? "Fit check: no overlaps." : `Fit check: ${r.clashes.length} clash${r.clashes.length === 1 ? "" : "es"}, ${r.totalOverlap} mm³.`);
         return r;
       },
+      // Will it print, part by part (src/printcheck.js).
+      check_print(args = {}) { return printCheckNow(args); },
+      // Snug, free, locked, not fused, and clear all the way round.
+      check_hinge(args = {}) { return hingeCheckNow(args); },
+      // One picture: every side, taken apart, and at the far end of the motion.
+      async look_around({ size = 420, apart = true, moved = true } = {}) {
+        if (!lastSolids.length) throw new Error("nothing built — set_code or build first");
+        explodeGoal = null; carrier.drop();
+        const { lookAround } = await import("./clip.js");
+        const r = lookAround({ ...clipParts, size: Math.max(200, Math.min(800, +size || 420)), apart, moved });
+        return { ok: true, png: r.canvas.toDataURL("image/png").split(",")[1], shows: r.tiles, width: r.canvas.width, height: r.canvas.height };
+      },
+      // A video or GIF of the motion, the explode, or both; the bridge writes it.
+      async clip({ show = null, format = "mp4", width = null, height = null, fps = null, spin = false, backdrop = null } = {}) {
+        const c = await makeClipNow({ what: show || (motion.ready ? "motion" : "explode"), format, width, height, fps, spin, backdrop, onProgress: (n, of) => setStatus("busy", `Drawing the clip… ${n} of ${of}`) });
+        setStatus("ok", `Clip: ${c.seconds} s, ${c.width} × ${c.height}.`);
+        let bin = "";
+        for (let i = 0; i < c.bytes.length; i += 32768) bin += String.fromCharCode.apply(null, c.bytes.subarray(i, i + 32768));
+        const { bytes, type, ...rest } = c;
+        return { ok: true, ...rest, name: safeModelName(), size: bytes.length, data: btoa(bin) };
+      },
+      // The play bar, for an assistant: play, stop, stand at a position, and
+      // follow the whole motion for collisions.
+      async animate({ dial = null, play = null, at = null, reset = false, check = false, steps = null } = {}) {
+        if (!lastSolids.length) throw new Error("nothing built — set_code or build first");
+        if (!motion.ready) return { ok: false, error: 'no animation dial. Put one in the code, under its own heading, and place the moving parts with it:\n/* [Animation] */\nconst OPEN = 0; // [0:5:110] lid angle, degrees' };
+        if (dial && !motion.choose(dial)) throw new Error(`no animation dial "${dial}": have ${motion.dials.map((d) => d.name).join(", ")}`);
+        if (reset) motion.home();
+        const d = motion.dial, out = { ok: true, dial: d.name, range: [d.min, d.max], unit: d.unit, goesRound: d.loop };
+        if (check) out.check = await motionCheckNow({ steps });
+        // what moves is judged a third of the way along, not where it stands
+        const probe = at != null ? +at : d.min + (d.max - d.min) * (Math.abs(d.value - (d.min + (d.max - d.min) / 3)) < 1e-6 ? 0.4 : 1 / 3);
+        const was = motion.value, away = motion.posed;
+        const s = motion.pose(probe);
+        out.moving = s.moving; out.changing = s.changing; out.bodies = motion.bodies.length;
+        if (s.error) out.error = s.error;
+        else if (!s.moving && !s.changing) out.note = "nothing moves when this dial turns: place the moving parts with it";
+        else if (s.changing) out.note = `${s.changing} bodies change SHAPE with the dial, so they cannot simply be moved: draw each part once and only translate / rotate it with the dial`;
+        if (at == null) { if (away) motion.pose(was); else motion.home(); }
+        if (play === true) motion.play();
+        if (play === false) motion.stop();
+        out.playing = motion.playing;
+        out.at = motion.value;
+        return out;
+      },
       // Files come back base64; the bridge writes them where the assistant
       // asked (a folder, or a .zip) — the page never picks a path.
       async export_parts({ step = "auto", drawings = false } = {}) {
@@ -36445,11 +37069,14 @@ ${SC.describeSelectionContext(anchor)}` : "");
     // { error } rather than rejecting: the bridge awaits this across a process
     // boundary, and an unhandled rejection there reads as "the app is dead"
     // when it was only a bad parameter.
+    const POSE_SAFE = new Set(["animate", "look_around", "clip", "get_state", "screenshot", "render", "shots", "set_view", "fit", "live_view", "explode", "chat_wait", "chat_reply", "chat_send"]);
     window.__brepAgent = {
       actions: Object.keys(agentActions),
       async run(cmd) {
         try {
           const fn = agentActions[cmd?.action];
+          // files, checks and edits are about the model as the code has it; only looking may see it mid-motion
+          if (!POSE_SAFE.has(cmd?.action)) motion.home();
           if (!fn) return { error: `unknown action "${cmd?.action}" — have: ${Object.keys(agentActions).join(", ")}` };
           return await fn(cmd || {});
         } catch (e) { return { error: String(e?.message || e) }; }

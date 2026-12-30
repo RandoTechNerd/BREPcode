@@ -960,7 +960,7 @@ console.log("\nmodel ranking\n");
     ask("claude-fable-5-2").max_tokens === 32000);
   for (const [m, adaptive, summary] of [
     ["claude-fable-5-2", true, true], ["claude-mythos-5-2", true, true], ["claude-fable-5", true, true],
-    ["claude-opus-5-5", true, true], ["claude-sonnet-5-5", true, true], ["claude-haiku-5-5", true, true],
+    ["claude-opus-5-6", true, true], ["claude-opus-5-5", true, true], ["claude-sonnet-5-5", true, true], ["claude-haiku-5-5", true, true],
     ["claude-opus-4-8", true, true], ["claude-opus-4-6", true, false], ["claude-sonnet-4-6", true, false],
     ["claude-haiku-4-5", false, false], ["claude-haiku-4-5-20251001", false, false],
     ["claude-sonnet-4-5", false, false], ["some-future-thing", false, false]]) {
@@ -1001,7 +1001,7 @@ console.log("\nmodel ranking\n");
   check("...and its reply is read with the provider named",
     /CHAT\.parsePriorArt\(CHAT\.extractApiText\(cfg\.provider, await resp\.json\(\)\)/.test(HTMLp));
   check("the fallback list names models that exist",
-    /claude: \["claude-fable-5-2", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"\]/.test(HTMLp));
+    /claude: \["claude-fable-5-2", "claude-opus-5-6", "claude-opus-5-5", "claude-sonnet-5-5", "claude-haiku-5-5"\]/.test(HTMLp));
   check("the effort row shows for the Claude API as well as Claude Code",
     /\$\("cc-effort-row"\)\.style\.display = cc \|\| aiProvider\.value === "claude" \? "" : "none";/.test(HTMLp));
   check("...and its value reaches the request", /lowReasoning: !!house \|\| quickEdit,\s*\n\s*effort: \$\("cc-effort"\)\.value,/.test(HTMLp));
@@ -1291,6 +1291,36 @@ console.log("\nwires are swept, not chained\n");
 
 // ---- the mission, painted as source ---------------------------------------
 //
+// The bonus: one more thing a moving model could do, asked in the chat.
+{
+  console.log("\nthe print-in-place bonus\n");
+  const reply = "A tank.\n```js\nconst A = 1;\nreturn cube(A);\n```\n```bonus\na print in place turret that turns.\n```";
+  const t = CB.takeBonus(reply);
+  check("the bonus block is read", t.bonus === "a print in place turret that turns", t.bonus);
+  check("...and never reaches the code or the words", CB.splitReply(t.text).code === "const A = 1;\nreturn cube(A);" && !/bonus|turret/.test(CB.splitReply(t.text).prose));
+  check("a reply without one is untouched", CB.takeBonus("hi\n").text === "hi\n" && CB.takeBonus("hi").bonus === "");
+  check("markup in it is dropped and it is kept short", CB.takeBonus("```bonus\n<img src=x> " + "y".repeat(300) + "\n```").bonus.length <= 90 && !/[<>]/.test(CB.takeBonus("```bonus\n<b>x</b>\n```").bonus));
+  check("a turret is offered when the model did not say", /turret/.test(CB.guessBonus("const tankTurret = cylinder({ r: 9, h: 5 });")));
+  check("what was asked for beats a name in the code", /wheels/.test(CB.guessBonus("const door = cube(1);", "a toy car with wheels")));
+  check("nothing is offered twice over", CB.guessBonus("// print in place turret\nconst turret = 1;") === "" && CB.guessBonus("const x = cube(3);") === "");
+  const V = (text) => CB.composeSystemParts({ context: { text } }).volatile;
+  check("a mini tank brings the dial and the bonus", /ANIMATION DIAL/.test(V("a mini tank")) && /ONE BONUS, OFFERED/.test(V("a mini tank")));
+  check("a yes brings the print-in-place rules, not another bonus", /hourglass spindle/.test(V(CB.bonusReply("a print in place turret"))) && !/ONE BONUS/.test(V(CB.bonusReply("a print in place turret"))));
+  check("a plain part gets neither", !/ONE BONUS|hourglass/.test(V("a 30mm cube with a hole")));
+  check("yes and no are read, a new request is not", CB.isYes("yes please") && CB.isYes("Sure!") && CB.isNo("no thanks") && !CB.isYes("yes but make it bigger") && !CB.isNo("no holes in it"));
+  check("the yes is an update, not a new design", CB.isQuickEdit(CB.bonusReply("a print in place turret that turns")));
+}
+
+// The free models beside the visitor's own key.
+{
+  const { readFileSync } = await import("node:fs");
+  const H = readFileSync(new URL("../viewer/index.html", import.meta.url), "utf8");
+  check("the settings switch between the own key and the free models", /id="ai-src-own"/.test(H) && /id="ai-src-free"/.test(H));
+  check("free only ever asks the no-cost list", /freeOnly: true, own: !!own/.test(H) && /houseModelFor\(aiFreeModel, CHAT\.NOCOST_DEFAULT_MODEL, \["nocost"\]\)/.test(H)
+    && CB.houseModels(["nocost"]).every((m) => /:free$|^openrouter\/free$/.test(m.id)));
+  check("Opus 5.6 can be picked", CB.HOUSE_MODELS.some((m) => m.id === "anthropic/claude-opus-5.6") && /"claude-opus-5-6"/.test(H));
+}
+
 // Context-gated harness sections. Six situational sections (a third of the
 // prompt) leave the stable prefix and ride the volatile half only when their
 // trigger fires. Two invariants matter more than the savings:
@@ -1984,11 +2014,11 @@ console.log("\nhearing a newcomer\n");
       && /else if \(act === "undo"\) \{/.test(HTML));
     // ...except the app's own retry and exact-pass follow-ups, which the
     // catalog used to answer with a menu instead of handing back to the AI
-    check("the catalog answers first whatever the provider", /if \(!house && !forceAI && text !== RETRY_TEXT && text !== EXACT_TEXT\) \{\s*const probe = \{ \.\.\.botState \};/.test(HTML)
+    check("the catalog answers first whatever the provider", /if \(!house && !forceAI && !isFollowUp\(text\)\) \{\s*const probe = \{ \.\.\.botState \};/.test(HTML)
       && /if \(\(local\.fromCatalog && \(local\.code !== undefined \|\| !local\.cantDo\)\) \|\| acts\) \{/.test(HTML));
     // a catalog question or "it already has that" stays in the chat; only a
     // request the catalog cannot do reaches the AI, and then as an edit
-    check("...and an open model's change goes to the AI as a quick edit", /const quickEdit = withPicture \|\| \(text !== RETRY_TEXT/.test(HTML)
+    check("...and an open model's change goes to the AI as a quick edit", /const quickEdit = withPicture \|\| \(!isFollowUp\(text\)/.test(HTML)
       && /lowReasoning: !!house \|\| quickEdit,/.test(HTML) && /This is an EDIT of the model above, not a new design/.test(HTML));
     check("...and so does a reply that acts on its own (undo)", /const acts = !!local\.run\?\.length;/.test(HTML)
       && /if \(!acts\) tryWithAI\(/.test(HTML));
@@ -2011,7 +2041,7 @@ console.log("\nhearing a newcomer\n");
     check("...and Back / Forward put a step's project name and filament back", (HTML.match(/restoring = false;\s*restoreProject\(\);/g) || []).length === 2
       && /if \(!restoring && hist\.stack\[hist\.i\] !== v\) noteProject\(v\);/.test(HTML));
     check("the code unlocks the house AI for anyone whose own AI cannot answer (a provider with no key)",
-      /const premiumHouse = !house && !ownAiUsable\(\) && premiumOn\(\) \? houseCfg\(\) : null;/.test(HTML)
+      /const premiumHouse = house \? null : freeOn\(\) \? freeCfg\(\) : !ownAiUsable\(\) && premiumOn\(\) \? houseCfg\(\) : null;/.test(HTML)
       && /\(aiProvider\.value !== "builtin" && !!aiKey\.value\.trim\(\)\)/.test(HTML));
     check("the catalog-first block sits before the gem policy",
       HTML.indexOf("if (!house && !forceAI) {") < HTML.indexOf("if (!house && gemWantsLocalFirst()) {"));

@@ -1,0 +1,190 @@
+/* [Engine] */
+const AXIS_H = 62;      // [50:1:80] shaft height above base
+const CASE_R = 18;      // [14:1:24] crankcase outer radius
+const CASE_WALL = 3;    // crankcase ring wall
+const CASE_L = 14;      // [10:1:20] crankcase depth
+const CYL_COUNT = 9;    // [5:2:9] cylinders
+const BARREL_IN = 15;   // barrel start radius from axis
+const BARREL_OUT = 38;  // [32:1:44] barrel end radius
+const BARREL_R = 6.5;   // barrel outer radius
+const BORE_R = 5;       // bore radius
+const FIN_R = 8.5;      // cooling fin radius
+const FIN_T = 1.2;      // fin thickness
+const FIN_N = 6;        // [3:1:8] fins per cylinder
+const HEAD_R = 7.2;     // head radius
+const HEAD_H = 6;       // head height
+/* [Motion] */
+const THETA = 30;       // [0:5:360] crank angle, degrees
+const THROW = 5;        // [3:0.5:7] crank throw
+const ROD_L = 21;       // connecting rod length
+const ROD_R = 1.4;      // rod radius
+const PISTON_R = 4.6;   // piston radius
+const PISTON_H = 7;     // piston height
+/* [Valve gear] */
+const PUSH_R = 0.8;     // pushrod radius
+const PUSH_GAP = 3.5;   // pushrod spacing either side of the cylinder
+const PUSH_Z = 9;       // pushrod height in front of the cylinder axis
+/* [Gears] */
+const GEAR_M = 1.5;     // gear module
+const GEAR_BIG = 36;    // ring gear teeth (fixed)
+const GEAR_SMALL = 12;  // sun gear teeth (crankshaft)
+const GEAR_PLANET = (GEAR_BIG - GEAR_SMALL) / 2;   // ring = sun + 2 x planet
+const PLANET_N = 3;     // planets on the carrier
+const RING_RIM = 3;     // ring gear rim
+const GEAR_H = 4;       // gear thickness
+/* [Propeller] */
+const PROP_SPAN = 110;  // [70:2:120] tip to tip
+const PROP_W = 9;       // [6:0.5:14] max blade width
+const PROP_T = 2.4;     // blade thickness
+const PROP_PITCH = 22;  // [0:1:40] blade pitch angle
+/* [Crank & Stand] */
+const CRANK_ARM = 20;   // [12:1:30] hand crank throw
+const HANDLE_L = 16;    // handle length
+const BASE_X = 90;      // base width
+const BASE_Y = 70;      // base depth
+const BASE_T = 5;       // base step thickness
+const POST_R = 6;       // stand post radius
+const EPS = 0.01;
+
+const CASE_IN = CASE_R - CASE_WALL;
+const BARREL_LEN = BARREL_OUT - BARREL_IN;
+const FIN_PITCH = (BARREL_LEN - 6) / FIN_N;
+const STEP = 360 / CYL_COUNT;
+const FRONT = CASE_L / 2;
+const REAR = -CASE_L / 2;
+const GZ = REAR - 16;
+const HALF = PROP_SPAN / 2;
+
+// ---- one finned cylinder with rocker box ----
+let barrel = cylinder({ r: BARREL_R, h: BARREL_LEN, $fn: 32 });
+for (let i = 0; i < FIN_N; i++)
+  barrel = union(barrel, translate([0, 0, 4 + i * FIN_PITCH], cylinder({ r: FIN_R, h: FIN_T, $fn: 32 })));
+barrel = union(barrel,
+  translate([0, 0, BARREL_LEN - EPS], cylinder({ r: HEAD_R, h: HEAD_H, $fn: 32 })),
+  translate([-PUSH_Z - 2, -PUSH_GAP - 1.5, BARREL_LEN + HEAD_H - 3], cube([PUSH_Z + 4, 2 * PUSH_GAP + 3, 4])));
+barrel = difference(barrel, translate([0, 0, -EPS], cylinder({ r: BORE_R, h: BARREL_LEN - 1, $fn: 32 })));
+barrel = difference(barrel, translate([-FIN_R - 1, -3.2, 3], cube([FIN_R - 1.5, 6.4, BARREL_LEN - 6])));
+const oneCyl = translate([BARREL_IN, 0, 0], rotate([0, 90, 0], barrel));
+const cylParts = [];
+for (let i = 0; i < CYL_COUNT; i++) cylParts.push(rotate([0, 0, i * STEP], oneCyl));
+
+// ---- pushrods: cam ring to rocker box ----
+const rodBetween = (a, b, r) => {
+  const dx = b[0] - a[0], dz = b[2] - a[2];
+  return translate(a, rotate([0, Math.atan2(dx, dz) * 180 / Math.PI, 0],
+    cylinder({ r, h: Math.hypot(dx, dz), $fn: 10 })));
+};
+const pushrods = [];
+for (let i = 0; i < CYL_COUNT; i++)
+  for (const sy of [-1, 1])
+    pushrods.push(rotate([0, 0, i * STEP], rodBetween(
+      [CASE_R - 3, sy * PUSH_GAP, FRONT + 1.5], [BARREL_OUT + HEAD_H - 2, sy * PUSH_GAP, PUSH_Z], PUSH_R)));
+
+// ---- crankcase ----
+let caseRing = translate([0, 0, REAR], difference(
+  cylinder({ r: CASE_R, h: CASE_L, $fn: 64 }),
+  translate([0, 0, 3], cylinder({ r: CASE_IN, h: CASE_L, $fn: 64 }))));
+for (let i = 0; i < CYL_COUNT; i++)
+  caseRing = difference(caseRing, rotate([0, 0, i * STEP],
+    translate([CASE_IN - 1, 0, 0], rotate([0, 90, 0], cylinder({ r: BORE_R, h: CASE_WALL + 3, $fn: 32 })))));
+const camRing = translate([0, 0, FRONT - EPS], difference(
+  cylinder({ r: CASE_R - 1, h: 3, $fn: 64 }),
+  translate([0, 0, -EPS], cylinder({ r: CASE_IN - 2, h: 3 + 2 * EPS, $fn: 64 }))));
+const struts = [90, 210, 330].map((a) =>
+  rotate([0, 0, a], translate([0, -1.5, FRONT - 3], cube([CASE_IN + 1, 3, 3]))));
+const nose = translate([0, 0, FRONT - 3], cylinder({ r: 5, h: 8, $fn: 32 }));
+const rearCase = translate([0, 0, REAR - 10], cylinder({ r: 11, h: 10 + EPS, $fn: 48 }));
+
+// ---- planetary gearing: carrier (hand crank) in, sun (crankshaft) out, ring fixed ----
+const gm = gearMath(GEAR_M, GEAR_SMALL, GEAR_PLANET);
+const C = gm.centre;                               // planet orbit radius, computed
+const PLANET_RATIO = 1 + GEAR_BIG / GEAR_SMALL;     // carrier -> sun step-up
+const PSI = THETA / PLANET_RATIO;                   // carrier angle
+const RING_OUT = GEAR_M * GEAR_BIG / 2 + GEAR_M * 1.25 + RING_RIM;
+const ringFixed = translate([0, 0, GZ], ringGear({ module: GEAR_M, teeth: GEAR_BIG, h: GEAR_H, rim: RING_RIM }));
+const ringStruts = [30, 150, 270].map((a) => rotate([0, 0, a],
+  translate([9, -2, GZ + GEAR_H - EPS], cube([RING_OUT - 9.5, 4, REAR - 9 - GZ - GEAR_H]))));
+const engineBody = union(caseRing, camRing, ...struts, nose, rearCase, ...ringStruts);
+
+const smallGear = translate([0, 0, GZ], rotate([0, 0, THETA],
+  gear({ module: GEAR_M, teeth: GEAR_SMALL, h: GEAR_H, bore: 5 })));
+const planets = [];
+for (let i = 0; i < PLANET_N; i++) {
+  const al = i * 360 / PLANET_N + PSI;
+  const spin = 180 / GEAR_PLANET + al * (1 + GEAR_SMALL / GEAR_PLANET) - THETA * GEAR_SMALL / GEAR_PLANET;
+  const ar = al * Math.PI / 180;
+  planets.push(translate([C * Math.cos(ar), C * Math.sin(ar), GZ], rotate([0, 0, spin],
+    gear({ module: GEAR_M, teeth: GEAR_PLANET, h: GEAR_H, bore: 3.2 }))));
+}
+
+// ---- pistons and rods ----
+const th = THETA * Math.PI / 180;
+const cp = [THROW * Math.cos(th), THROW * Math.sin(th)];
+const pistons = [], rods = [];
+for (let i = 0; i < CYL_COUNT; i++) {
+  const a = i * STEP, ar = a * Math.PI / 180, d = th - ar;
+  const s = THROW * Math.cos(d) + Math.sqrt(ROD_L * ROD_L - Math.pow(THROW * Math.sin(d), 2));
+  const pin = [s * Math.cos(ar), s * Math.sin(ar)];
+  pistons.push(rotate([0, 0, a], rotate([0, 90, 0], translate([0, 0, s - 2], cylinder({ r: PISTON_R, h: PISTON_H, $fn: 32 })))));
+  const dx = pin[0] - cp[0], dy = pin[1] - cp[1];
+  rods.push(translate([cp[0], cp[1], 0], rotate([0, 0, Math.atan2(dy, dx) * 180 / Math.PI],
+    rotate([0, 90, 0], cylinder({ r: ROD_R, h: Math.hypot(dx, dy), $fn: 12 })))));
+}
+const crank = union(
+  translate([cp[0], cp[1], -2], cylinder({ r: 4.5, h: 4, $fn: 32 })),
+  translate([cp[0], cp[1], -4.5], cylinder({ r: 2.5, h: 7, $fn: 24 })),
+  rotate([0, 0, THETA], translate([-6, -5, -6], cube([THROW + 9, 10, 2.5]))),
+  translate([0, 0, GZ], cylinder({ r: 2.5, h: -GZ - 4 + EPS, $fn: 24 })),
+  translate([0, 0, -4], cylinder({ r: 2.5, h: FRONT + 12, $fn: 24 })));
+const carrierPins = [];
+for (let i = 0; i < PLANET_N; i++)
+  carrierPins.push(rotate([0, 0, i * 360 / PLANET_N],
+    translate([C, 0, GZ - 1], cylinder({ r: 1.5, h: GEAR_H + 1, $fn: 16 }))));
+const handCrank = rotate([0, 0, PSI], union(
+  translate([0, 0, GZ - 3.5], cylinder({ r: C + 4, h: 2.5, $fn: 48 })),
+  ...carrierPins,
+  translate([0, 0, GZ - 12], cylinder({ r: 3, h: 9, $fn: 24 })),
+  translate([-4, -3.5, GZ - 14], cube([CRANK_ARM + 4, 7, 3])),
+  translate([CRANK_ARM - 1, 0, GZ - 13.5 - HANDLE_L], cylinder({ r: 3.2, h: HANDLE_L, $fn: 24 }))));
+
+// ---- propeller: shaped, pitched blades ----
+const w = PROP_W / 2;
+const bladeOutline = polygon([
+  [-0.55 * w, 5], [-0.9 * w, 0.25 * HALF], [-1.0 * w, 0.5 * HALF], [-0.8 * w, 0.75 * HALF],
+  [-0.45 * w, 0.93 * HALF], [0, HALF], [0.4 * w, 0.95 * HALF], [0.7 * w, 0.75 * HALF],
+  [0.85 * w, 0.45 * HALF], [0.7 * w, 0.2 * HALF], [0.55 * w, 5]]);
+const blade = rotate([0, PROP_PITCH, 0],
+  translate([0, 0, -PROP_T / 2], linearExtrude({ h: PROP_T }, bladeOutline)));
+const cuff = rotate([-90, 0, 0], translate([0, 0, 5], cylinder({ r1: 3.2, r2: 2.2, h: 9, $fn: 24 })));
+const oneBlade = union(blade, cuff);
+const hubZ = FRONT + 6;
+const propeller = union(
+  translate([0, 0, hubZ], cylinder({ r: 7, h: 8, $fn: 48 })),
+  translate([0, 0, hubZ + 8 - EPS], cone({ r1: 7, r2: 1.5, h: 10, $fn: 48 })),
+  translate([0, 0, hubZ + 4], rotate([0, 0, THETA], union(oneBlade, rotate([0, 0, 180], oneBlade)))));
+
+const place = (s) => translate([0, 0, AXIS_H], rotate([-90, 0, 0], s));
+
+// ---- stand ----
+const postY = REAR - 5;
+const stand = union(
+  translate([-BASE_X / 2, postY - BASE_Y / 2, 0], fillet({ r: 4, edges: "z" }, cube([BASE_X, BASE_Y, BASE_T]))),
+  translate([-BASE_X / 2 + 8, postY - BASE_Y / 2 + 8, BASE_T - EPS], fillet({ r: 3, edges: "z" }, cube([BASE_X - 16, BASE_Y - 16, BASE_T]))),
+  translate([0, postY, 2 * BASE_T - EPS], cone({ r1: POST_R + 4, r2: POST_R, h: 8, $fn: 48 })),
+  translate([0, postY, 2 * BASE_T], cylinder({ r: POST_R, h: AXIS_H - 2 * BASE_T, $fn: 48 })));
+
+const DARK = "#3a3d42", WHITE = "#f2f0ea", BRASS = "#c9a24a", WOOD = "#8a5a32";
+return group(
+  ...pistons.map((p) => colorize(DARK, place(p))),
+  ...rods.map((r) => colorize(DARK, place(r))),
+  colorize(DARK, place(crank)),
+  ...pushrods.map((p) => colorize(DARK, place(p))),
+  colorize(BRASS, place(smallGear)),
+  ...planets.map((p) => colorize(BRASS, place(p))),
+  colorize(BRASS, place(ringFixed)),
+  colorize(DARK, place(handCrank)),
+  colorize(WOOD, place(propeller)),
+  colorize(WHITE, place(engineBody)),
+  ...cylParts.map((c) => colorize(WHITE, place(c))),
+  colorize(WHITE, stand)
+);

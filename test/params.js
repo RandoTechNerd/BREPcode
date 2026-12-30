@@ -292,6 +292,41 @@ console.log("\nit does not fall over on real input\n");
   check("...and keeps its own quote style", applyParam(src, "short", "#000").includes(`const short = '#000';`));
 }
 
+// a colour written as [r, g, b] is one picker, not X / Y / Z in millimetres
+{
+  const src = `const wheelColor = [0.12, 0.12, 0.12];\nconst AXLE_COLOUR = [200, 30, 0];\nconst red = [1, 0, 0, 0.5];\nconst size = [1, 1, 0.5];\nconst colorOffset = [1, 0, 0];\ncolorize(red, cube(size))`;
+  const p = (n, s = src) => findParams(s).find((x) => x.name === n);
+  check("an [r, g, b] named as a colour is a colour", p("wheelColor").kind === "color" && p("wheelColor").hex === "#1f1f1f" && !p("wheelColor").unit);
+  check("...so are 0-255 bytes", p("AXLE_COLOUR").kind === "color" && p("AXLE_COLOUR").hex === "#c81e00");
+  check("...and one only known by colorize(name, ...)", p("red").kind === "color");
+  check("a size stays three boxes, and so does an offset", p("size").kind === "vector" && p("colorOffset").kind === "vector");
+  const picked = applyParam(src, "wheelColor", "#ff8000");
+  check("a pick is written as fractions", picked.includes("wheelColor = [1, 0.502, 0];"), picked.split("\n")[0]);
+  check("...and reads back as the same colour", p("wheelColor", picked).hex === "#ff8000");
+  check("a pick over bytes is written as bytes", applyParam(src, "AXLE_COLOUR", "#0a141e").includes("[10, 20, 30]"));
+  check("near-black over bytes does not turn white", p("AXLE_COLOUR", applyParam(src, "AXLE_COLOUR", "#010101")).hex === "#010101");
+  check("the alpha is left alone", applyParam(src, "red", "#00ff00").includes("red = [0, 1, 0, 0.5];"));
+  check("revert writes the original numbers back exactly", applyParam(picked, "wheelColor", [0.12, 0.12, 0.12]) === src);
+  check("a whole vector can be written at once", applyParam(src, "size", [10, 20, 30]).includes("size = [10, 20, 30];"));
+  check("half a colour changes nothing", applyParam(src, "wheelColor", "#12") === src);
+}
+
+// a list of words written as a sentence is a dropdown
+{
+  const p = (s, n = "SHOW") => findParams(s).find((x) => x.name === n);
+  const src = `const SHOW = "assembled"; // "assembled" or "plate"`;
+  check("\"a\" or \"b\" is a dropdown", p(src).kind === "choice" && p(src).choices.join() === "assembled,plate" && p(src).note === null);
+  check("...and picking the other keeps both", p(applyParam(src, "SHOW", "plate")).choices.join() === "assembled,plate"
+    && applyParam(src, "SHOW", "plate").startsWith(`const SHOW = "plate";`));
+  check("so is a | b | c", p(`SHOW = "b"; // a | b | c`).choices?.join() === "a,b,c");
+  check("quotes inside [ ] are not part of the words", p(`SHOW = "a"; // ["a", "b"]`).choices.join() === "a,b");
+  check("the words the code compares against count too",
+    p(`const SHOW = "plate";\nif (SHOW === "assembled") f(); else if (SHOW === "plate") g();`).choices?.join() === "assembled,plate");
+  check("one comparison is not a list", p(`const SHOW = "x";\nif (SHOW === "x") f();`).kind === "text");
+  check("free text with examples stays free", p(`const SHOW = "Bob"; // e.g. "Bob" or "Ann"`).kind === "text");
+  check("a plain description stays a description", p(`const SHOW = "Bob"; // name or nickname`).kind === "text");
+}
+
 // the name tag example: every setting is a control of the right kind
 {
   const { EXAMPLES } = await import("../viewer/welcome.js");

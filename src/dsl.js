@@ -5267,7 +5267,21 @@ export async function compile(root, partHistory, trace = null, opts = {}) {
   // A `style` (colour + optional emissive glow, from colorize()/glow()) threads
   // down the tree and is recorded in the trace against every feature it reaches,
   // so the viewer can paint and light them.
+  // Every piece that becomes a solid of its own, with the features it emitted
+  // (partHistory.bodies): what lies under groups and moves only, in the order
+  // src/motion.js bodiesOf() lists them. Playing a model needs to know which
+  // meshes are the connecting rod.
+  let within = 0;
   const emit = async (n, matrix, style = null) => {
+    if (within || n.kind === "group" || n.kind === "xform") return emitNode(n, matrix, style);
+    const from = partHistory.features.length;
+    let id;
+    within++;
+    try { id = await emitNode(n, matrix, style); } finally { within--; }
+    (partHistory.bodies ??= []).push({ solid: id, ids: partHistory.features.slice(from).map((f) => f.inputParams.id) });
+    return id;
+  };
+  const emitNode = async (n, matrix, style = null) => {
     const col = n.color ?? style?.color ?? null;
     const em = n.emissive ?? style?.emissive ?? null;
     const emi = n.emissiveInt ?? style?.emissiveInt ?? 1;

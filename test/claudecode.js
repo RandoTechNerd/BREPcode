@@ -120,7 +120,7 @@ console.log("\nthe CLI is run lean, and the newest one on the machine is the one
   check("a CLI too old for the model says to update, not 'returned nothing'",
     /does not support this model/.test(MAIN) && /claude update/.test(MAIN));
   check("the model list carries Fable 5.2 by id, since the alias lags",
-    /"claude-code": \["default", "claude-fable-5-2", "fable", "opus", "sonnet", "haiku"\]/.test(HTML));
+    /"claude-code": \["default", "claude-fable-5-2", "claude-opus-5-6", "fable", "opus", "sonnet", "haiku"\]/.test(HTML));
 
   const { createRequire } = await import("node:module");
   const cc = createRequire(import.meta.url)("../desktop/claude.cjs");

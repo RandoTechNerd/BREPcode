@@ -124,6 +124,24 @@ return assembly({
 });
 ```
 
+### Things that move
+
+An engine, gears, a crank, a hinge, a lid or a drawer: anything that moves gets one
+**animation dial** under its own heading. The app then shows a play button and a
+slider under the model.
+
+```
+/* [Animation] */
+const OPEN = 0;   // [0:5:110] lid angle, degrees
+```
+
+`[0:5:360]` with the word degrees goes round and round; a narrower range swings there and
+back; without "degrees" it is millimetres. Work every other angle and position out from
+that one dial. Draw each moving part once, about its own axis, with no dial inside its
+shape, and only `translate` and `rotate` it with the dial. Keep each moving part its own
+body, in an `assembly()` (`place: (s) => translate(PIN, rotate([-OPEN, 0, 0], s))`) or a
+`group()`, never in a `union()` with a part that stands still.
+
 ### Rounding and offsets
 
 ```

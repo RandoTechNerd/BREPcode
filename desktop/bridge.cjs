@@ -40,7 +40,7 @@ const PORT = Number(process.env.BREPCODE_AGENT_PORT || 5757);
 // Long jobs get their own ceiling. A kernel build of a heavy part legitimately
 // runs for minutes and the default would report a timeout on a build that was
 // going perfectly well — the same mistake VidHelm's bridge made on exports.
-const LONG = new Set(["live_view", "set_code", "edit_code", "build", "set_param", "get_stl", "catalog_find", "check_fit", "export_parts", "render", "drawing", "chat_wait", "strength_check"]);
+const LONG = new Set(["live_view", "set_code", "edit_code", "build", "set_param", "get_stl", "catalog_find", "check_fit", "check_print", "check_hinge", "look_around", "clip", "animate", "export_parts", "render", "drawing", "chat_wait", "strength_check"]);
 // a set of path-traced shots can take a while: each is a minute or two
 const timeoutFor = (action) => (action === "shots" ? 40 * 60 * 1000 : LONG.has(action) ? 10 * 60 * 1000 : 20000);
 
@@ -318,7 +318,18 @@ const server = http.createServer(async (req, res) => {
         out.bytes = out.svg.length;
         delete out.svg;
       }
-      if ((cmd.action === "render" || cmd.action === "ruler_view") && out?.png && cmd.savePath) {
+      // clip: a video or GIF, always a file: <Documents>/BREPcode/<model>-clip.mp4 unless a path is given
+      if (cmd.action === "clip" && out?.data) {
+        try {
+          const file = path.resolve(cmd.savePath || path.join(app.getPath("documents"), "BREPcode", `${(out.name || "model").replace(/[^\w.-]+/g, "-")}-clip.${out.ext}`));
+          fs.mkdirSync(path.dirname(file), { recursive: true });
+          fs.writeFileSync(file, Buffer.from(out.data, "base64"));
+          out.saved = file;
+        } catch (e) { out.saveError = `could not write the clip: ${e.message}`; }
+        delete out.data;
+        return send(res, 200, out);
+      }
+      if ((cmd.action === "render" || cmd.action === "ruler_view" || cmd.action === "look_around") && out?.png && cmd.savePath) {
         try {
           const file = path.resolve(cmd.savePath);
           fs.mkdirSync(path.dirname(file), { recursive: true });

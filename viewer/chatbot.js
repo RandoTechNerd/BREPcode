@@ -1920,6 +1920,7 @@ MOVE: translate([x,y,z], shape) · rotate([rx,ry,rz], shape) degrees.
 RULES: sizes as named const at the top · cutters poke THROUGH faces (start 1mm below, end 1mm past) · keep it blocky and correct — rounding and colour come in a later Polish pass · there is no hole()/screw()/text()/fillet() here — build from the shapes above · a row or grid of holes is a loop (Array.from), not a line per hole.
 SIZES: "N mm across" or "N mm diameter" is cylinder({ r: N / 2, h }) — r is HALF the size; every cylinder needs h. A hexagon N mm across flats is cylinder({ r: N / 1.732, h, $fn: 6 }).
 SHAPES FROM PIECES: an L, T or cross shape is a union() of cubes placed edge to edge; a stepped round part is a union() of cylinders stacked with translate([0, 0, z]); a hollow box is difference() of the outer cube and an inner cube moved in by the wall; a wedge, triangle or any flat outline is linearExtrude({ h }, polygon([[x, y], ...])), stood up with rotate([90, 0, 0]) when the outline is a side view.
+MOVING PARTS (hinge, lid, wheel, crank): two lines at the top, /* [Animation] */ then const OPEN = 0; // [0:5:110] lid angle, degrees. rotate() or translate() the moving part by OPEN, keep it a separate member of group(); the app adds a play button.
 THIS IS JAVASCRIPT: call the functions and nest shapes as arguments. NEVER OpenSCAD-style {} blocks after translate/rotate, NEVER shapes inside a string — return the shape object itself.
 EXAMPLE (a plate with one screw hole):
 const W = 40, D = 20, T = 5;
@@ -2048,6 +2049,68 @@ export function splitReply(answer) {
   // stray fence marks left in the words (an empty block, a lone ```)
   prose = prose.replace(/`{3,}[^\n]*|~{3,}[^\n]*/g, "").replace(/\n{3,}/g, "\n\n").trim();
   return { code: code !== null && code.trim() ? code.replace(/\s+$/, "") : null, prose, truncated };
+}
+
+// A QUESTION AS FIELDS. The AI asks for sizes in a block of its own:
+//   ```ask
+//   Width of the phone (mm) = 78
+//   Material = PLA | PETG | TPU
+//   ```
+// and the chat shows boxes with the suggestions already in them. Read before
+// splitReply, which would take the block for code.
+export function takeAsk(answer) {
+  const src = String(answer || "").replace(/\r\n?/g, "\n"), fields = [];
+  const text = src.replace(/(^|\n)[ \t]*```[ \t]*ask[ \t]*\n([\s\S]*?)(?:\n[ \t]*```[ \t]*(?=\n|$)|$)/i, (m, lead, body) => {
+    for (const line of body.split("\n")) {
+      const r = /^\s*(?:[-*]\s*)?([^=]{2,80}?)\s*(?:=\s*(.*?))?\s*$/.exec(line);
+      if (!r || fields.length >= 8) continue;
+      const u = /^(.*?)\s*\(([^()]{1,12})\)$/.exec(r[1]), opts = (r[2] || "").split("|").map((s) => s.trim()).filter(Boolean);
+      fields.push({ label: (u ? u[1] : r[1]).replace(/[?:]$/, ""), unit: u ? u[2] : "", value: opts[0] || "", options: opts.length > 1 ? opts : null });
+    }
+    return fields.length ? lead : m;
+  });
+  return { text: fields.length ? text.trim() : String(answer || ""), fields };
+}
+// THE BONUS. A model that moves can end its reply with one thing it could do
+// next, and the chat asks the user (a yes sends bonusReply back to the AI):
+//   ```bonus
+//   a print in place turret that turns
+//   ```
+// Read before splitReply, like takeAsk. Only the first line counts, held to a
+// short plain phrase: it is put into a sentence of the app's own.
+export function takeBonus(answer) {
+  const src = String(answer || "").replace(/\r\n?/g, "\n");
+  let bonus = "";
+  const text = src.replace(/(^|\n)[ \t]*```[ \t]*bonus[ \t]*\n([\s\S]*?)(?:\n[ \t]*```[ \t]*(?=\n|$)|$)/i, (_m, lead, body) => {
+    const line = body.split("\n").map((l) => l.trim()).find(Boolean) || "";
+    bonus = line.replace(/^(?:[-*]\s*|(?:offer|bonus)\s*:\s*)/i, "").replace(/[<>`*"]/g, "").replace(/[.?!\s]+$/, "").slice(0, 90);
+    return lead;
+  });
+  return { text: bonus || text !== src ? text.trim() : String(answer || ""), bonus };
+}
+// The same offer when the model did not think of it (the free ones often do
+// not follow a second format): read off the names in code that has a moving part.
+const BONUSES = [
+  [/turret/i, "a print in place turret that turns"],
+  [/turntable|carousel|lazy.?susan/i, "a print in place turntable"],
+  [/\blid|hinge/i, "a print in place hinge for the lid"],
+  [/door|gate/i, "a print in place hinge for the door"],
+  [/wheel/i, "print in place wheels that roll"],
+  [/propeller|rotor|\bfan\b/i, "a print in place propeller that spins"],
+];
+export function guessBonus(code, request = "") {
+  if (PRINT_IN_PLACE.test(`${code}\n${request}`)) return "";
+  const names = String(code).replace(/([a-z\d])([A-Z])/g, "$1 $2").replace(/_/g, " ");
+  // what was asked for comes first: a car with a hinged door is about its wheels
+  return (BONUSES.find(([re]) => re.test(request)) || BONUSES.find(([re]) => re.test(names)))?.[1] || "";
+}
+export const bonusReply = (bonus) => `Change this model: add ${bonus}${PRINT_IN_PLACE.test(bonus) ? "" : ", printed in place"}. Keep everything else as it is.`;
+export const printsInPlace = (code) => PRINT_IN_PLACE.test(String(code || ""));
+export const isYes = (text) => /^\s*(?:yes|yeah|yep|yup|sure|ok(?:ay)?|please|do it|go (?:ahead|for it)|add it)(?:[\s,]+(?:please|do it|add it|go ahead|thanks?|sure))*\s*[.!]*\s*$/i.test(String(text || ""));
+export const isNo = (text) => /^\s*(?:no|nope|nah|not now|no thanks?|no thank you|skip(?: it)?)\s*[.!]*\s*$/i.test(String(text || ""));
+
+export function askReply(fields, values) {
+  return `Go ahead with these: ${fields.map((f, i) => { const v = String(values[i] ?? "").trim(); return `${f.label}: ${v ? v + (f.unit && /^[\d.,\s-]+$/.test(v) ? ` ${f.unit}` : "") : "your choice"}`; }).join("; ")}. Give me the complete model now.`;
 }
 
 // Two or more sizes in millimetres: a custom part, not a vague ask.
@@ -2206,6 +2269,30 @@ Say which parts, which colour each, how many pins and what glues to what — som
 #colorheight
 COLOUR BY HEIGHT AND SEALING — colorByHeight({ every: 10, colors: […] }, model), or { at: [8, 22] } to name the cuts; it measures the model. NEVER hand-roll it: union() fuses the bands into ONE solid, so it prints one colour with nothing to show why. Sealing is that fork reversed — union() = one sealed body, group() = separate. Read #colorheight.
 
+#motion
+ANYTHING THAT MOVES GETS AN ANIMATION DIAL. An engine, gears, a hinge, a lid, a drawer, a wheel: one dial under its own heading, exactly like this, and the app shows a play button under the model:
+/* [Animation] */
+const OPEN = 0; // [0:5:110] lid angle, degrees
+[0:5:360] with the word degrees goes round and round (a crank); a narrower range swings there and back (a hinge); without "degrees" it is mm (a drawer). Its value is the pose the user prints: rest a lid shut. Work every other angle out from that ONE dial. Draw each moving part once, about its own axis, then only translate() and rotate() it with the dial: a part whose SHAPE depends on it cannot be played. Each stays its own body in group() or assembly(), never union()ed to a still part. A hinged part turns about its pin: translate(PIN, rotate([-OPEN, 0, 0], partMeasuredFromThePin)). Mention the play button.
+
+#bonus
+ONE BONUS, OFFERED, NOT BUILT. When the model you finish has a part that turns or swings and could come off the printer already assembled (a tank's turret, a box's lid, a toy's wheels), build it the ordinary way, then END the reply, after the code, with this block and nothing after it. The app asks the user and sends you their yes. Do not mention the bonus in your sentence. Leave the block out when the model already prints in place or nothing in it moves.
+\`\`\`bonus
+a print in place turret that turns
+\`\`\`
+
+#printinplace
+PRINT IN PLACE: it comes off the bed assembled, moving, and cannot fall apart. Three things make it work. AIR all round every moving part: 0.4 mm, never under 0.3 (on a 45 degree wall that is 0.6 sideways). LOCKED: the moving part is wider inside than the opening it passes through. NO SUPPORTS: everything starts on the bed or grows at 45 degrees, because a support inside a joint can never be taken out. The two parts stay separate in group(), never union().
+SOMETHING THAT TURNS ON TOP (a turret, a turntable, a dial): an hourglass spindle straight through the body, from the bed up. It widens below and above its waist, so it cannot lift out or drop through, and every wall prints at 45 degrees:
+const H = 16, R = 12, N = 8, GAP = 0.6; // body height, spindle end, waist, sideways gap
+const spindle = (g) => union(cylinder({ r1: R + g, r2: N + g, h: R - N }), translate([0, 0, R - N], cylinder({ r: N + g, h: H - 2 * (R - N) })), translate([0, 0, H - (R - N)], cylinder({ r1: N + g, r2: R + g, h: R - N })));
+const hull = difference(translate([-25, -18, 0], cube([50, 36, H])), spindle(GAP));
+const turret = union(spindle(0), translate([0, 0, H], cylinder({ r: R, h: 9 })));
+return group(hull, rotate([0, 0, TURN], turret));
+What sits above stays inside R, or flares out at 45 degrees; a gun barrel starts well clear of the body and stays short, or slopes up.
+A HINGE: a pin fixed to one half at both ends, a barrel of the other half round it with the gap on every side, axis level, both halves flat on the bed (print the lid OPEN, lying beside the box). A WHEEL: the same hourglass lying on its side, or a cone pin at each side.
+Keep the animation dial and the words "print in place" in a comment: the app then measures the joint. Say in one sentence to turn it firmly once to free it after printing.
+
 #machine
 MACHINES AND GEARS — when the thing being asked for has parts that MOVE against each other (a gearbox, a winch, a trebuchet, a crank, a rack and pinion, anything with a ratio), the geometry is the easy half and the fit is the whole job. Two rules cover most of it:
 1. CALL THE GEAR FUNCTIONS, never draw teeth. gear({ module, teeth, h, bore }), gearWithHub(...), ringGear(...), rack(...), gearPair({ module, teeth1, teeth2, h }). Their teeth are real involutes; a gear drawn as a cylinder with bumps binds or skips, and a render cannot show that.
@@ -2252,7 +2339,11 @@ export const SYSTEM_PROMPT = DEFAULT_HARNESS;
 
 // Appended to the harness depending on the ⚙ "ask for dimensions" checkbox.
 export const DIMS_ASK = `
-DIMENSIONS POLICY: Before modeling an object whose critical size you do not know, ask ONE short question listing the measurements you need (with your best-guess defaults in brackets so the user can just say "go ahead"). If the user says go ahead / yes / build it, use your stated defaults immediately.`;
+DIMENSIONS POLICY: Before modeling an object whose critical size you do not know, ask ONE short question listing the measurements you need (with your best-guess defaults in brackets so the user can just say "go ahead"). If the user says go ahead / yes / build it, use your stated defaults immediately. Put the measurements in a block the app shows as boxes to fill in, one per line, your best guess after the equals sign, choices split by |:
+\`\`\`ask
+Phone width (mm) = 78
+Mounting = screws | tape
+\`\`\``;
 export const DIMS_ASSUME = `
 DIMENSIONS POLICY: Never ask about sizes. Use the reference table or a stated estimate, put every size in a named variable, mention your assumptions in one sentence, and always deliver the complete model in the same reply.`;
 
@@ -2480,6 +2571,10 @@ export function claudeTraits(model) {
 }
 const CLAUDE_EFFORTS = ["low", "medium", "high"];
 
+const MOVES = /\b(gears?|gearbox|crank\w*|engines?|pistons?|mechanism|linkage|hinges?|hinged|lids?|doors?|drawers?|latch\w*|fold(s|ing|able)?|swing\w*|slid(e|es|ing)|pivot\w*|wheels?|propellers?|turbines?|fans?|windmill|clock\w*|cams?|winch|trebuchet|catapult|scissors?|pliers|robot\w*|moves?|moving|motion|animat\w+|spin(s|ning)?|rotat\w+|tanks?|turrets?|cars?|trucks?|tractors?|excavators?|bulldozers?|cranes?|trains?|locomotives?|helicopters?|(?:air)?planes?|drones?|wagons?|carts?|carousel|turntable|cannons?)\b/i;
+const PRINT_IN_PLACE = /print[\s_-]*(?:ed|s)?[\s_-]*in[\s_-]*place/i;
+const moving = (c) => !!c.animated || MOVES.test(c.text || "");
+
 export const AUTO_SECTIONS = {
   // #speed and #deep are the same advice pointed in opposite directions, so
   // exactly one of them ships. #speed's "iterating in follow-ups beats one
@@ -2494,6 +2589,11 @@ export const AUTO_SECTIONS = {
   seeing: (c) => !!c.builtModel,
   splitting: (c) => /\b(split|halves|in half|two parts|separate (parts|pieces|colou?rs)|on the plate|build plate|print bed|dowel|glue|keyed|section it|too (big|tall|wide|large)|fit (my|the|a) printer|multi.?part)\b/i.test(c.text || ""),
   machine: (c) => /\b(gear|gears|gearbox|rack|pinion|ratio|winch|crank|trebuchet|mechanism|linkage|hinge|axle|pulley|cam|motor|drivetrain|bearing|shaft)\b/i.test(c.text || ""),
+  // a play button for whatever moves; also when the model on screen has the dial already
+  motion: moving,
+  // offered once the thing moves, and not for one that prints in place already
+  bonus: (c) => moving(c) && !PRINT_IN_PLACE.test(c.text || ""),
+  printinplace: (c) => PRINT_IN_PLACE.test(c.text || ""),
   organic: (c) => /\b(animal|creature|character|mascot|figurine|cute|plush|toy|pet|dog|puppy|cat|kitten|bear|giraffe|elephant|bunny|rabbit|duck|dino(saur)?|dragon|monster|snowman|gnome|owl|fox|frog|pig|cow|horse|unicorn|whale|octopus|penguin|smoothUnion|blob)\b/i.test(c.text || ""),
   languages: (c) => !!c.pastedCode
     || /\b(openscad|jscad|cadquery|build123d|python|\.scad)\b/i.test(c.text || ""),
@@ -2643,6 +2743,7 @@ export const HOUSE_MODELS = [
   // strongest models, checked against OpenRouter's /models 2026-11-28. The
   // first premium one is that door's default.
   { id: "anthropic/claude-opus-5.5", label: "Claude Opus 5.5", tier: "premium" },
+  { id: "anthropic/claude-opus-5.6", label: "Claude Opus 5.6", tier: "premium" },
   { id: "anthropic/claude-fable-5.2", label: "Claude Fable 5.2", tier: "premium" },
   { id: "anthropic/claude-sonnet-5.5", label: "Claude Sonnet 5.5", tier: "premium" },
   // NO COST: OpenRouter's ":free" models, the chat AI for every visitor when

@@ -175,10 +175,73 @@ function readAnnotation(text) {
     return { note };
   }
   if (body.includes(",")) {
-    const choices = body.split(",").map((s) => s.trim()).filter(Boolean);
+    const choices = body.split(",").map((s) => s.trim().replace(/^(["'])(.*)\1$/, "$2")).filter(Boolean);
     if (choices.length > 1) return { choices, note };
   }
   return { note };
+}
+
+// ----------------------------------------------------- choices nobody listed
+//
+// `const SHOW = "assembled"; // "assembled" or "plate"` is a choice written as
+// a sentence. Typing one of two words into a text box is how you get
+// "asembled" and an empty screen, so it is read as the dropdown it means.
+// The current value has to be one of the words: that is what separates a list
+// of settings from a sentence that happens to quote something.
+function choicesInNote(note, value) {
+  if (!note || /\b(?:e\.?g|example|such as|like|any)\b/i.test(note)) return null;
+  const quoted = [...note.matchAll(/(["'`])([^"'`]+)\1/g)].map((m) => m[2]);
+  if (quoted.length > 1) {
+    return quoted.includes(value) ? { choices: [...new Set(quoted)],
+      // nothing but the list: the dropdown says it, so the note need not
+      whole: !note.replace(/(["'`])[^"'`]+\1/g, "").replace(/\bor\b|[\s,|/.]/g, "") } : null;
+  }
+  // assembled | plate, assembled or plate: only when that is the whole comment
+  const bare = note.split(/\s*(?:\||\/|,\s*or\b|,|\bor\b)\s*/).filter(Boolean);
+  return bare.length > 1 && bare.includes(value) && bare.every((w) => /^[\w-]+$/.test(w))
+    ? { choices: [...new Set(bare)], whole: true } : null;
+}
+
+// ...or the code itself says: SHOW === "plate" in one place and
+// SHOW === "assembled" in another. Again only when the current value is among
+// them, so the list is the same whichever one is picked.
+function choicesInCode(src, masked, name, value) {
+  const found = new Set();
+  const re = new RegExp(`(?<![\\w$.])${name.replace(/\$/g, "\\$")}\\s*[=!]==?\\s*(["'])([^"']*)\\1`, "g");
+  for (const m of masked.matchAll(re)) {
+    const end = m.index + m[0].length - 1;
+    const word = src.slice(end - m[2].length, end);
+    if (word.trim() && !word.includes("\\")) found.add(word);
+  }
+  return found.size > 1 && found.has(value) ? [...found] : null;
+}
+
+// ------------------------------------------------------------------ colours
+//
+// [0.12, 0.12, 0.12] called wheelColor is a colour, not three lengths. Known
+// by its name, or by being handed to color() / colorize(). The scale follows
+// normaliseColor in src/dsl.js: anything above 1 means 0-255 bytes.
+const COLOR_WORDS = new Set(["color", "colour", "colors", "colours", "rgb", "rgba", "tint"]);
+const NOT_COLOR_WORDS = new Set(["offset", "pos", "position", "size", "gap", "spacing", "grid", "count", "origin"]);
+function isColorVector(masked, name, v) {
+  if (v.length < 3 || v.some((x) => x < 0 || x > 255) || (v.length > 3 && v[3] > 1 && Math.max(...v.slice(0, 3)) <= 1)) return false;
+  if (hasWord(name, COLOR_WORDS) && !hasWord(name, NOT_COLOR_WORDS)) return true;
+  return new RegExp(`(?<![\\w$])colou?r(?:ize)?\\s*\\(\\s*${name.replace(/\$/g, "\\$")}(?![\\w$])`).test(masked);
+}
+function rgbToHex(v) {
+  const k = Math.max(v[0], v[1], v[2]) <= 1 ? 255 : 1;
+  return "#" + v.slice(0, 3).map((x) => Math.round(x * k).toString(16).padStart(2, "0")).join("");
+}
+// The picked colour in the notation the author used. The one exception: bytes
+// that all land on 0 or 1 would read back as fractions (near-black [1, 1, 1]
+// is white), so those are written as fractions.
+function hexToRgb(hex, was) {
+  let h = String(hex).trim().replace("#", "");
+  if (h.length === 3) h = [...h].map((c) => c + c).join("");
+  if (!/^[0-9a-f]{6}$/i.test(h)) return null;
+  const b = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const bytes = Math.max(was[0], was[1], was[2]) > 1 && Math.max(...b) > 1;
+  return bytes ? b : b.map((x) => +(x / 255).toFixed(b.some((y) => y > 1) ? 3 : 6));
 }
 
 // ------------------------------------------------------------------- ranges
@@ -203,7 +266,7 @@ const words = (name) => String(name).replace(/^\$/, "")
   .replace(/[_-]+/g, " ").replace(/([a-z\d])([A-Z])/g, "$1 $2")
   .toLowerCase().split(/\s+/).filter(Boolean);
 const ANGLE_WORDS = new Set(["ang", "angle", "angles", "deg", "degrees", "rot",
-  "rotation", "rotate", "tilt", "slope", "lean", "twist", "sweep", "arc"]);
+  "rotation", "rotate", "tilt", "slope", "lean", "twist", "sweep", "arc", "theta", "phi"]);
 const COUNT_WORDS = new Set(["count", "num", "number", "qty", "quantity", "sides",
   "teeth", "segments", "holes", "cells", "rows", "cols", "columns", "fn", "copies",
   "layers", "steps", "slots", "spokes", "divisions", "n"]);
@@ -367,11 +430,17 @@ function findParamsUncached(src) {
       // A range or a description annotates ONE value: on a line that declares
       // several it would be a guess which, so none of them takes it.
       const ann = note && decls.length === 1 ? readAnnotation(note.text) : {};
+      if (val.kind === "text" && !ann.choices) {
+        const said = choicesInNote(ann.note, val.value);
+        if (said) { ann.choices = said.choices; if (said.whole) ann.note = null; }
+        else ann.choices = choicesInCode(src, masked, name, val.value);
+      }
+      const rgb = val.kind === "vector" && isColorVector(masked, name, val.value);
       const p = {
         name,
         label: humanLabel(name),
         // a "#rrggbb" string is a colour, and gets a picker rather than a text box
-        kind: ann.choices ? "choice"
+        kind: rgb ? "color" : ann.choices ? "choice"
           : val.kind === "text" && /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(val.value) ? "color"
           : val.kind,
         value: val.value,
@@ -383,15 +452,18 @@ function findParamsUncached(src) {
         declared: m[2] || null,
       };
       if (val.kind === "vector") p.parts = val.parts;
+      if (rgb) p.hex = rgbToHex(val.value);
       if (val.kind === "text") p.quote = val.quote;
       if (val.py) p.py = true;
       if (ann.choices) p.choices = ann.choices;
-      if (val.kind === "number" || val.kind === "vector") {
+      if (!rgb && (val.kind === "number" || val.kind === "vector")) {
         const base = inferRange(val.kind === "vector" ? Math.max(...val.value.map(Math.abs)) : val.value, name);
         p.min = ann.min ?? base.min;
         p.max = ann.max ?? base.max;
         p.step = ann.step ?? base.step;
         p.unit = unitFor(name, val.kind);
+        // the line says what it is: "crank angle, degrees" is not millimetres
+        if (val.kind === "number" && /\bdeg(?:ree)?s?\b/i.test(p.note || "")) p.unit = "°";
         // An annotated range that does not contain the value it annotates is
         // worse than none: the slider would snap the model on first touch.
         const v = val.kind === "vector" ? Math.max(...val.value) : val.value;
@@ -415,7 +487,20 @@ export function applyParam(src, name, value, index = null) {
   if (!found) return src;
   const p = exactRanges(src, found);
   let text, start, end;
-  if (p.kind === "vector") {
+  // [r, g, b] takes a "#rrggbb" from the picker, in the author's own notation
+  if (p.kind === "color" && p.parts && typeof value === "string" && index === null) {
+    value = hexToRgb(value, p.value);
+    if (!value) return src;
+  }
+  if (p.parts && Array.isArray(value)) {
+    // all of it at once: one edit, one undo step. Last first, so the earlier
+    // offsets stay good; anything not supplied (an alpha) is left as it was.
+    for (let i = Math.min(value.length, p.parts.length) - 1; i >= 0; i--) {
+      src = src.slice(0, p.parts[i].start) + formatNumber(value[i]) + src.slice(p.parts[i].end);
+    }
+    return src;
+  }
+  if (p.parts) {
     const part = p.parts[index ?? 0];
     if (!part) return src;
     text = formatNumber(value, p.parts[index ?? 0].end - p.parts[index ?? 0].start);
@@ -446,7 +531,7 @@ function exactRanges(src, p) {
   try { d = paramNamed(src, p.name); } catch { return p; }
   const lit = d?.literal;
   if (!lit) return p;
-  if (p.kind === "vector") {
+  if (p.parts) {
     if (lit.kind !== "vector" || lit.parts.length !== p.parts.length) return p;
     return { ...p, start: d.valueStart, end: d.valueEnd, parts: lit.parts.map((x) => ({ ...x })) };
   }
@@ -471,5 +556,5 @@ export function formatNumber(v) {
 // the numbers when it does not, so dragging a slider cannot pull the slider out
 // from under the finger doing the dragging.
 export function paramsSignature(params) {
-  return params.map((p) => `${p.name}:${p.kind}:${p.parts?.length ?? 0}:${p.group ?? ""}`).join("|");
+  return params.map((p) => `${p.name}:${p.kind}:${p.parts?.length ?? 0}:${p.group ?? ""}:${p.choices ?? ""}`).join("|");
 }

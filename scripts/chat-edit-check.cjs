@@ -175,6 +175,65 @@ app.whenReady().then(async () => {
     replies.push(["Shorter.", "```js", FULL2, "```"].join("\n"));
     const s3 = await ask("now go back down to something short and squat", 1);
     check("a whole-file reply still applies", s3.code === FULL2 && Math.abs(s3.size?.[2] - 12) < 0.5, JSON.stringify(s3.size));
+
+    // 4. A hinge that built, but fused: measured, sent back once, and the
+    //    rewrite is kept because it measures better.
+    const PIP = (gap) => `const pin = union(translate([0, 0, 5], rotate([0, 90, 0], cylinder({ r: 2, h: 30 }))), translate([-3, 0, 5], rotate([0, 90, 0], cylinder({ r: 4, h: 3 }))), translate([30, 0, 5], rotate([0, 90, 0], cylinder({ r: 4, h: 3 }))));
+const fixed = union(pin, translate([-3, -24, 0], cube([36, 15, 4])), translate([-3, -10, 0], cube([3, 11, 5])), translate([30, -10, 0], cube([3, 11, 5])));
+const barrel = translate([0.4, 0, 5], rotate([0, 90, 0], cylinder({ r: 5, h: 29.2 })));
+const leaf = difference(union(barrel, translate([0.4, 0, 0], cube([29.2, 25, 4]))), translate([-1, 0, 5], rotate([0, 90, 0], cylinder({ r: ${2 + gap}, h: 34 }))));
+return ${gap ? "group(fixed, leaf)" : "union(fixed, leaf)"}; // print in place hinge`;
+    const say = (words, src) => [words, "```js", src, "```"].join("\n");
+    replies.push(say("A hinge.", PIP(0)), say("With air round the pin.", PIP(0.35)));
+    let from = asked.length;
+    const s4 = await ask("ask the AI: a print in place hinge with a captive pin", 2);
+    await wait(1500);
+    const fix = JSON.stringify(asked[asked.length - 1]?.messages?.slice(-2) || []);
+    check("a fused hinge goes back to the AI once, with what was measured", asked.length === from + 2 && /fused solid/.test(fix) && /Fix exactly these/.test(fix), `${asked.length - from} calls ${fix.slice(-500)}`);
+    const s4b = await js(`window.__brepAgent.run({ action: "get_state" })`);
+    check("...and the better version stays", s4b.code === PIP(0.35), s4b.code.slice(-200));
+    check("...and the user is told", /measuring it found/.test(await chatText()) && /Measured again: fixed/.test(await chatText()), (await chatText()).slice(-500));
+
+    // 5. A rewrite that is no better: the first version comes back.
+    replies.push(say("A hinge.", PIP(0)), say("Fixed it.", PIP(0).replace("h: 34", "h: 35")));
+    from = asked.length;
+    await ask("ask the AI: another print in place hinge with a captive pin", 2);
+    await wait(3000);
+    const s5 = await js(`window.__brepAgent.run({ action: "get_state" })`);
+    check("a rewrite that measures no better is put back", asked.length === from + 2 && s5.code === PIP(0), `${asked.length - from} calls ${s5.code.slice(-160)}`);
+
+    // 6. A plain good part is measured and left alone.
+    replies.push(say("A block.", "return cube([30, 20, 10]);"));
+    from = asked.length;
+    await ask("ask the AI: a simple block to put under my desk leg", 1);
+    await wait(2500);
+    check("a good part is not sent back", asked.length === from + 1, `${asked.length - from} calls`);
+
+    // 7. It never builds: two repairs, then the plainest version.
+    const BAD = "return cube([30, 20, 10]).frobnicate(3);";
+    replies.push(say("One.", BAD), say("Two.", BAD), say("Three.", BAD), say("I left out the ribs.", "return cube([30, 20, 11]);"));
+    from = asked.length;
+    await ask("ask the AI: a ribbed bracket for the shed", 4);
+    await wait(2500);
+    const s7 = await js(`window.__brepAgent.run({ action: "get_state" })`), plain = JSON.stringify(asked[asked.length - 1]?.messages?.slice(-2) || []);
+    check("after the repairs run out it asks for the plainest version", asked.length === from + 4 && /PLAINEST/.test(plain) && /left out/.test(plain), `${asked.length - from} calls`);
+    check("...which builds, and says what was left out", s7.code === "return cube([30, 20, 11]);" && /left out the ribs/.test(await chatText()));
+
+    check("...under the name of what was asked for, not of the repair", !/still not|failed to build|measure/i.test(s7.name || "") , s7.name);
+
+    // 8. Questions come as boxes to fill in, and one press answers them all.
+    replies.push("I need two things.\n```ask\nShelf thickness (mm) = 18\nMounting = screws | tape\n```", say("Done.", "return cube([18, 20, 12]);"));
+    from = asked.length;
+    await ask("ask the AI: a clip for my shelf edge", 1);
+    const form = await js(`(() => { const f = document.querySelector(".ask-form"); return f && { n: f.querySelectorAll("input,select").length, v: f.querySelector("input").value, t: f.innerText }; })()`);
+    check("an ask block becomes boxes with the suggestions in them", form?.n === 2 && form.v === "18" && /Shelf thickness/.test(form.t) && !/```/.test(await chatText()), JSON.stringify(form));
+    try { require("node:fs").writeFileSync(require("node:path").join(require("node:os").tmpdir(), "brepcode-ask-form.png"), (await win.webContents.capturePage()).toPNG()); } catch { /* proof only */ }
+    await js(`(() => { const f = document.querySelector(".ask-form"); f.querySelector("input").value = "19"; f.querySelector("select").value = "tape"; f.requestSubmit(); })()`);
+    for (let i = 0; i < 80 && asked.length < from + 2; i++) await wait(250);
+    await wait(3000);
+    const sent = JSON.stringify(asked[asked.length - 1]?.messages?.slice(-1) || []);
+    check("...and sending them is one plain message", /Shelf thickness: 19 mm; Mounting: tape/.test(sent), sent.slice(0, 500));
+    check("...and the AI still sees what it asked", /Mounting = screws/.test(JSON.stringify(asked[asked.length - 1]?.messages || [])));
   } catch (e) {
     check("the run completed", false, String(e?.stack || e));
   }

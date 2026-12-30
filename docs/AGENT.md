@@ -127,7 +127,12 @@ nothing can spawn a script out of an archive.
 | `save_stl` | write the built mesh to a path |
 | `catalog_find` | ask the app's catalog of 200+ tested designs for a plain-words request; `apply: true` puts it on screen |
 | `catalog_list` | what the catalog covers, all of it or one category |
-| `check_fit` | for an `assembly()`: intersect every pair of placed parts, report each overlap by part name in mm³, paint it red; `floating` lists parts that come within 0.25 mm of nothing (clear only means nothing overlaps) |
+| `check_fit` | for an `assembly()`: intersect every pair of placed parts, report each overlap by part name in mm³, paint it red; `floating` lists parts that come within 0.25 mm of nothing (clear only means nothing overlaps); `gaps` gives the measured clearance between neighbours |
+| `check_print` | will it print: closed, separate pieces and the narrowest gap, bed size, what stands flat, what hangs past 45 degrees |
+| `check_hinge` | joints: snug, free to turn, locked together, not fused, snaps that catch, nothing hitting on the way |
+| `look_around` | one picture of six sides, taken apart, and at the far end of the motion |
+| `clip` | save an MP4 or GIF of the motion, the explode, or both |
+| `animate` | play a model with an `/* [Animation] */` dial, stand it at a position, or `check: true` to follow the whole motion for collisions |
 | `export_parts` | for an `assembly()`: one STL per printed part in print pose on the bed, `parts.csv` (what to buy, what to print, materials, kits), a true-curve STEP per printed part; `drawings: "printed"` adds the drawing set; to a folder or a `.zip` |
 | `render` | a product shot: white studio, floor shadow, each part's finish; `from` (front, iso, a direction), `focus` (a part or kit to frame), `isolate`, `zoom`, optional `cutaway` wedge; returns the PNG and can save it |
 | `explode` | slide an assembly's parts apart on screen, 0 to 1 |

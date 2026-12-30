@@ -312,7 +312,66 @@ export const fileStem = (s) => String(s).replace(/[^A-Za-z0-9_.-]+/g, "_").repla
 // `wasm` is a set-up manifold-3d module (fizzcore.loadManifold()); `weld`
 // turns a soup into shared vertices (fizzcore.weld). Returns the clashes,
 // largest first, each with its overlap as a soup so the page can paint it.
-export async function checkFit(wasm, weld, items, { minVolume = 0.01, onProgress = null } = {}) {
+//
+// It also measures the AIR: for every two parts that come within `reach` mm of
+// each other without overlapping, the closest they get, and the usual distance
+// between the walls that face each other there. A lid resting on its box has a
+// closest gap of 0, which says nothing about whether its lip slides in; the
+// facing walls 0.3 mm apart do. And a part with nothing within 0.25 mm of it
+// is floating, by measurement: a screw hanging in mid-air INSIDE a housing
+// passes any test made with boxes.
+export const FIT_WORDS = [[0.02, "touching"], [0.15, "tight"], [0.35, "push fit"], [0.6, "sliding"], [Infinity, "loose"]];
+export const fitWord = (mm) => FIT_WORDS.find(([lim]) => mm < lim)[1];
+
+// The distances between two soups' facing walls, up to `reach` mm: rays from
+// sampled points on a, straight out along the wall, to b. Sorted, one entry
+// per ray, weighted by nothing: samples are spread by area.
+// hits: give an array to have each ray's start, wall normal and length put in it.
+export function facingGaps(a, b, reach = 1, samples = 500, hits = null) {
+  const [bn, bx] = soupBounds(b), [an, ax] = soupBounds(a);
+  const inside = (s, t, lo, hi) => [0, 1, 2].every((k) => Math.max(s[t + k], s[t + 3 + k], s[t + 6 + k]) > lo[k] - reach && Math.min(s[t + k], s[t + 3 + k], s[t + 6 + k]) < hi[k] + reach);
+  const A = [], B = [];
+  let area = 0;
+  for (let t = 0; t < a.length; t += 9) {
+    if (!inside(a, t, bn, bx)) continue;
+    const u = [a[t + 3] - a[t], a[t + 4] - a[t + 1], a[t + 5] - a[t + 2]], v = [a[t + 6] - a[t], a[t + 7] - a[t + 1], a[t + 8] - a[t + 2]];
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], len = Math.hypot(...n);
+    if (len < 1e-9) continue;
+    A.push({ t, u, v, n: n.map((x) => x / len), area: len / 2 });
+    area += len / 2;
+  }
+  for (let t = 0; t < b.length; t += 9) if (inside(b, t, an, ax)) B.push(t);
+  if (!A.length || !B.length) return [];
+  const out = [];
+  let seed = 7, owed = 0;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const budget = Math.min(samples, Math.max(60, Math.floor(4e6 / B.length)));
+  for (const { t, u, v, n, area: w } of A) {
+    for (owed += (w / area) * budget; owed >= 1; owed--) {
+      let p = rnd(), q = rnd();
+      if (p + q > 1) { p = 1 - p; q = 1 - q; }
+      const o = [0, 1, 2].map((k) => a[t + k] + u[k] * p + v[k] * q);
+      let best = Infinity;
+      for (const s of B) {
+        const e1x = b[s + 3] - b[s], e1y = b[s + 4] - b[s + 1], e1z = b[s + 5] - b[s + 2], e2x = b[s + 6] - b[s], e2y = b[s + 7] - b[s + 1], e2z = b[s + 8] - b[s + 2];
+        const px = n[1] * e2z - n[2] * e2y, py = n[2] * e2x - n[0] * e2z, pz = n[0] * e2y - n[1] * e2x;
+        const det = e1x * px + e1y * py + e1z * pz;
+        if (det < 1e-12) continue;            // only walls that face back
+        const tx = o[0] - b[s], ty = o[1] - b[s + 1], tz = o[2] - b[s + 2];
+        const U = (tx * px + ty * py + tz * pz) / det;
+        if (U < 0 || U > 1) continue;
+        const qx = ty * e1z - tz * e1y, qy = tz * e1x - tx * e1z, qz = tx * e1y - ty * e1x;
+        const V = (n[0] * qx + n[1] * qy + n[2] * qz) / det;
+        if (V < 0 || U + V > 1) continue;
+        const d = (e2x * qx + e2y * qy + e2z * qz) / det;
+        if (d > -1e-3 && d < best) best = d;
+      }
+      if (best <= reach) { out.push(Math.max(0, best)); hits?.push({ p: o, n, d: Math.max(0, best) }); }
+    }
+  }
+  return out.sort((x, y) => x - y);
+}
+export async function checkFit(wasm, weld, items, { minVolume = 0.01, reach = 1, onProgress = null } = {}) {
   const boxes = items.map((it) => soupBounds(it.soup));
   const solids = new Array(items.length).fill(null);
   const notClosed = [];
@@ -329,12 +388,21 @@ export async function checkFit(wasm, weld, items, { minVolume = 0.01, onProgress
     } catch { notClosed.push(items[k].label); }
     return solids[k];
   };
-  const overlap = (a, b) => [0, 1, 2].every((k) => a[0][k] < b[1][k] && b[0][k] < a[1][k]);
-  const pairs = [];
+  const overlap = (a, b, d = 0) => [0, 1, 2].every((k) => a[0][k] - d < b[1][k] && b[0][k] - d < a[1][k]);
+  const pairs = [], close = [];
   for (let i = 0; i < items.length; i++) {
-    for (let j = i + 1; j < items.length; j++) if (overlap(boxes[i], boxes[j])) pairs.push([i, j]);
+    for (let j = i + 1; j < items.length; j++) {
+      if (overlap(boxes[i], boxes[j])) pairs.push([i, j]);
+      if (overlap(boxes[i], boxes[j], reach)) close.push([i, j]);
+    }
   }
-  const clashes = [];
+  const clashes = [], gaps = [], clashing = new Set();
+  // the closest anything comes to each part
+  const nearest = items.map(() => ({ gap: Infinity, who: -1 }));
+  const met = (i, j, gap) => {
+    if (gap < nearest[i].gap) nearest[i] = { gap, who: j };
+    if (gap < nearest[j].gap) nearest[j] = { gap, who: i };
+  };
   let done = 0;
   for (const [i, j] of pairs) {
     const a = solidOf(i), b = solidOf(j);
@@ -342,6 +410,7 @@ export async function checkFit(wasm, weld, items, { minVolume = 0.01, onProgress
       const x = a.intersect(b);
       const volume = x.volume();
       if (volume > minVolume) {
+        clashing.add(`${i},${j}`); met(i, j, 0);
         const m = x.getMesh(), P = m.numProp, V = m.vertProperties, T = m.triVerts;
         const soup = new Float32Array(T.length * 3);
         for (let t = 0; t < T.length; t++) { const v = T[t] * P; soup.set([V[v], V[v + 1], V[v + 2]], t * 3); }
@@ -353,7 +422,49 @@ export async function checkFit(wasm, weld, items, { minVolume = 0.01, onProgress
     }
     if (++done % 8 === 0) { onProgress?.(done, pairs.length); await new Promise((r) => setTimeout(r, 0)); }
   }
+  done = 0;
+  for (const [i, j] of close) {
+    if (clashing.has(`${i},${j}`)) continue;
+    const a = solidOf(i), b = solidOf(j);
+    if (a && b) {
+      const gap = a.minGap(b, reach);
+      if (gap < reach) {
+        met(i, j, gap);
+        // from the smaller part's walls: a pin in a plate, not the plate's far side
+        const [small, big] = items[i].soup.length <= items[j].soup.length ? [i, j] : [j, i];
+        const face = facingGaps(items[small].soup, items[big].soup, reach);
+        const apart = face.filter((g) => g >= 0.02);
+        // a few stray rays past an edge are not a wall
+        const walls = apart.length >= Math.max(4, face.length * 0.05) ? apart[apart.length >> 1] : null;
+        gaps.push({ a: items[i].label, b: items[j].label, closest: +gap.toFixed(3), walls: walls == null ? null : +walls.toFixed(3),
+          touching: gap < 0.02, fit: fitWord(walls ?? gap) });
+      }
+    }
+    if (++done % 8 === 0) { onProgress?.(done, close.length); await new Promise((r) => setTimeout(r, 0)); }
+  }
+  // nothing within `reach`: look further, so the answer names a distance
+  const floating = [];
+  for (let i = 0; i < items.length && items.length > 1; i++) {
+    if (nearest[i].gap <= 0.25) continue;
+    const a = solidOf(i);
+    if (!a) continue;
+    if (nearest[i].who < 0) {
+      const apart = (j) => Math.hypot(...[0, 1, 2].map((k) => Math.max(0, boxes[i][0][k] - boxes[j][1][k], boxes[j][0][k] - boxes[i][1][k])));
+      const order = items.map((_, j) => j).filter((j) => j !== i).sort((p, q) => apart(p) - apart(q));
+      for (const j of order.slice(0, 12)) {
+        const far = Math.min(nearest[i].gap, 1e4);
+        if (apart(j) >= far) break;
+        const b = solidOf(j);
+        if (!b) continue;
+        const limit = Math.min(far, apart(j) + Math.max(...[0, 1, 2].map((k) => Math.max(boxes[i][1][k] - boxes[i][0][k], boxes[j][1][k] - boxes[j][0][k]))) * 2);
+        const gap = a.minGap(b, limit);
+        if (gap < nearest[i].gap) nearest[i] = { gap, who: j };
+      }
+    }
+    if (nearest[i].who >= 0) floating.push({ part: items[i].label, nearest: items[nearest[i].who].label, gap: +nearest[i].gap.toFixed(2) });
+  }
   for (const s of solids) if (s) s.delete();
   clashes.sort((p, q) => q.volume - p.volume);
-  return { parts: items.length, pairsChecked: pairs.length, pairsTotal: (items.length * (items.length - 1)) / 2, clashes, notClosed };
+  gaps.sort((p, q) => (p.walls ?? p.closest) - (q.walls ?? q.closest));
+  return { parts: items.length, pairsChecked: pairs.length, pairsTotal: (items.length * (items.length - 1)) / 2, clashes, gaps, floating, notClosed };
 }

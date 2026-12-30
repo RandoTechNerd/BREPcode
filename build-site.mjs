@@ -128,6 +128,10 @@ const VIEWER_JS = ["assist.js", "exporters.js", "chatbot.js", "inventory.js", "c
   "params.js",
   // assembly() models: the Parts card, explode, check fit, export parts, product shot
   "assemblyview.js",
+  // the play bar for a model with an animation dial
+  "motionplay.js",
+  // parts in motion drawn as a few meshes, and the clip and many-angle pictures
+  "carrier.js", "clip.js",
   "pathview.js", "studiolook.js", "surface.js", "studiotrace.js", "studio.json", "devmode.js", "flatpack.js",
   // the Section view (lazy, from the Toolbox): the cut's lengths, angles and gaps
   "section.js",
