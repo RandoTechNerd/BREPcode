@@ -22,8 +22,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { label: "Mac (Apple Silicon)",       os: macos-14,       script: "desktop:build:mac",       nvidia: false, out: "dist-desktop/*.dmg" }
-          - { label: "Mac Alpha (NVIDIA kernel)",  os: macos-14,       script: "desktop:build:mac:alpha", nvidia: true,  out: "dist-desktop/*.dmg" }
+          - { label: "Mac (Apple Silicon)",       os: macos-15,       script: "desktop:build:mac",       nvidia: false, out: "dist-desktop/*.dmg" }
+          - { label: "Mac Alpha (NVIDIA kernel)",  os: macos-15,       script: "desktop:build:mac:alpha", nvidia: true,  out: "dist-desktop/*.dmg" }
           - { label: "Windows",                    os: windows-latest, script: "desktop:build:public",    nvidia: false, out: "dist-desktop/*.exe" }
           - { label: "Windows Alpha (NVIDIA kernel)", os: windows-latest, script: "desktop:build:alpha", nvidia: true,  out: "dist-desktop/*.exe" }
           - { label: "Linux (AppImage)",           os: ubuntu-22.04,   script: "desktop:build:linux",     nvidia: false, out: "dist-desktop/*.AppImage" }
